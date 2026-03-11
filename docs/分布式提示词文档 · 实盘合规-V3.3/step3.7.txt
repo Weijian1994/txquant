@@ -1,0 +1,19 @@
+【任务】生成“主力识别页”（MainContract.vue），展示各品种的主力合约信息。数据从 `/api/maincontract` 获取。
+
+### 页面要求
+- 使用卡片列表（el-card）展示每个品种的主力信息，包含：
+  - 品种名称
+  - 当前主力合约代码（如 `KQ.m@SHFE.rb`）
+  - 换月倒计时（天）
+  - “应用”按钮：点击后跳转到策略配置页，并将该品种自动添加到配置中（或选中该品种）。
+- **数据来源说明**：优先从 TQSDK 获取（通过 `/api/maincontract`），若无法获取则显示“手动维护”提示，并允许用户手动输入主力合约代码（可增加一个备选手动输入框）。
+- 换月时自动推送提醒（由 WebSocket 模拟推送）。
+
+### 数据与 API 模拟
+- Mock 拦截 `GET /api/maincontract`：返回主力合约信息数组（示例：`[{ symbolCode: 'rb', symbolName: '螺纹钢', mainContract: 'KQ.m@SHFE.rb', nextChangeDays: 15 }]`）
+
+### 其他要求
+- 使用组合式 API。
+- 点击“应用”时，跳转路由到 `/strategy-config`，并携带参数（如 `?add=rb`），策略配置页应监听该参数并自动添加该品种（可在第二阶段实现此功能，或在路由钩子中处理）。
+
+请生成 MainContract.vue 及 Mock 拦截。

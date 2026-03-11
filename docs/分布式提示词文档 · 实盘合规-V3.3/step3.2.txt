@@ -1,0 +1,23 @@
+【任务】生成“仪表盘页”（Dashboard.vue），展示账户总览、策略卡片、最新信号流，所有盈亏数字按中国期货市场惯例着色（红涨绿跌）。
+
+### 页面要求
+- **账户卡片**（使用 el-row/col 或 flex 布局）：
+  - 总资产、可用资金、持仓保证金、浮动盈亏、今日盈亏
+  - 浮动盈亏和今日盈亏需按红涨绿跌显示：正值红色，负值绿色
+- **策略卡片**：显示当前策略名称、状态、最新信号时间。
+- **最新信号流**：滚动列表展示最近 5 条信号（时间、品种、方向、价格），价格变动可用颜色提示（涨红色，跌绿色）。
+- 所有数据通过 WebSocket 实时更新（模拟）。
+
+### 数据与 API 模拟
+- 创建 `stores/account.ts`，定义 state 包含 `totalAsset`, `available`, `margin`, `floatingPnl`, `todayPnl`，并提供 actions（如 updateFromWS）。
+- 创建 `stores/signal.ts`，定义 state 包含 `signals` 数组，并提供 actions。
+- Mock 拦截：
+  - `GET /api/account/summary`：返回账户总览
+  - `GET /api/signals/live`：返回最新信号列表
+- WebSocket 模拟将在第四阶段统一实现。
+
+### 其他要求
+- 使用组合式 API + `<script setup>`。
+- 页面加载时先请求初始数据，然后监听 WebSocket 更新。
+
+请生成 Dashboard.vue、stores/account.ts、stores/signal.ts 及对应 Mock 拦截。

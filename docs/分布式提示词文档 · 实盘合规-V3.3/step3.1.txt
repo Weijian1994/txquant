@@ -1,0 +1,13 @@
+【任务】生成登录页（Login.vue），包含用户名/密码输入框，调用 `/api/auth/login` 接口，成功后保存 JWT 到 sessionStorage，并跳转到仪表盘。
+
+### 页面要求
+- 居中布局，使用 el-card 包裹。
+- 表单包含：用户名（el-input）、密码（el-input type="password"）、登录按钮。
+- 登录按钮点击时调用 store 中的 login action，成功后跳转。
+- 登录失败时弹窗提示错误信息。
+
+### 数据与 API 模拟
+- Mock 拦截 `POST /api/auth/login`：验证用户名密码（可固定 admin/123456），成功返回 `{ token: 'mock-jwt-token', expires: 3600 }`。
+- 在 user store 中实现 login action，保存 token 到 sessionStorage，并更新状态。
+
+请生成 Login.vue，并更新 user store（如果之前未生成）。

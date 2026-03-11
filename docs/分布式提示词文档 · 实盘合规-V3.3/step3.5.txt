@@ -1,0 +1,28 @@
+【任务】生成“持仓列表页”（Positions.vue），展示实时持仓，支持手动平仓（单个平仓）。盈亏列按中国期货市场惯例着色（红涨绿跌）。单个平仓调用 `/api/positions/{id}/close`。
+
+### 页面要求
+- 使用 el-table 展示持仓数据，列包括：
+  - 品种（显示中文名，如“螺纹钢”）
+  - 方向（做多/做空）
+  - 手数
+  - 开仓价
+  - 现价
+  - 盈亏（显示正负，按红涨绿跌着色：正值红色，负值绿色）
+  - 止损止盈价（可选）
+  - 操作：平仓按钮
+- 平仓按钮点击后，弹出二次确认框（需输入操作令牌），确认后调用 `/api/positions/{id}/close` 接口（携带令牌）。
+- **操作令牌在生产环境应由后端生成并校验，前端模拟阶段可暂用 sessionStorage 存储**。
+- 数据需实时更新（通过 WebSocket 推送，见第四阶段）。
+
+### 数据与 API 模拟
+- 创建 `stores/position.ts`，定义 state 为 `positions` 数组。
+- Mock 拦截：
+  - `GET /api/positions`：返回持仓列表（示例：`[{ id: '1', symbolCode: 'rb', symbolName: '螺纹钢', direction: 'long', volume: 2, entryPrice: 3500, currentPrice: 3520, unrealizedPnl: 40, stopLoss: 3480, takeProfit: 3600 }]`）
+  - `POST /api/positions/{id}/close`：平仓，需校验 `X-Operation-Token` 头，成功返回 `{ code: 0 }`。
+
+### 其他要求
+- 使用组合式 API。
+- 页面加载时获取持仓数据，并监听 WebSocket 更新。
+- 平仓操作前需检查操作令牌（从 sessionStorage 获取），若无则先调用 `/api/auth/token` 获取。
+
+请生成 Positions.vue、stores/position.ts 以及对应的 Mock 拦截。

@@ -1,0 +1,44 @@
+【任务】生成 Vue 3 + TypeScript + Vite 项目的初始化代码，包含路由、Pinia 基础框架，并安装以下依赖：
+- 核心：vue, vue-router, pinia
+- UI 库：element-plus, vant（按需导入）
+- 网络：axios, mockjs
+- 离线缓存：dexie
+- 工具：@vitejs/plugin-vue, typescript, unplugin-vue-components（用于按需导入）
+
+【新增要求】
+- 增加登录页路由，所有页面必须登录后访问。
+- JWT 存储于 sessionStorage（模拟阶段），生产环境应使用 HttpOnly Cookie。
+
+【具体要求】
+1. 生成 package.json，包含上述依赖（版本请使用最新稳定版）。
+2. 生成 vite.config.ts，配置：
+   - 使用 @vitejs/plugin-vue
+   - 配置 unplugin-vue-components 自动导入 Element Plus 和 Vant 的组件
+   - 配置代理，将 `/api` 请求转发到后端开发服务器（假设为 `http://localhost:8000`）
+3. 生成 main.ts：
+   - 创建 Vue 应用
+   - 注册路由（router）
+   - 使用 Pinia
+   - 挂载 Element Plus 和 Vant
+   - 根据环境引入 Mock（开发环境下导入 `./api/mock`）
+4. 生成 App.vue，只包含 `<router-view>` 和基本样式。
+5. 生成 router/index.ts：
+   - 配置路由表，包含：
+     * `/login`：登录页（组件待后续生成）
+     * `/dashboard`：仪表盘
+     * `/strategy-config`：策略配置
+     * `/compliance`：合规管理
+     * `/broker-config`：接入配置
+     * `/positions`：持仓
+     * `/orders`：订单
+     * `/maincontract`：主力识别（注意路径与需求文档一致）
+     * `/logs`：日志审计
+     * `/mobile`：移动应急面板
+   - 添加全局前置守卫：检查是否有 JWT（从 sessionStorage 获取），如果没有且不在登录页，则重定向到登录页。
+6. 生成 stores/index.ts，导出 Pinia 实例。
+7. 生成 stores/user.ts，定义：
+   - state：token, userInfo
+   - actions：login（调用 `/api/auth/login`，保存 token 到 sessionStorage），logout
+8. 在 src 下创建 api/mock.ts，导出一个空函数，并添加注释“Mock 拦截将在此文件配置”。
+
+请输出所有文件的完整代码，并给出运行命令（yarn dev）。

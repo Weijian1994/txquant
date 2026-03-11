@@ -1,0 +1,37 @@
+【任务】生成“合规管理页”（Compliance.vue）完整代码，采用“表单填写 + 附件上传 + 状态跟踪”方案。
+
+### 页面详细要求
+- 分为四个区域：
+  1. **报告信息表单**（el-form）：
+     - 期货公司名称（el-input）
+     - 期货账户（el-input）
+     - 软件名称（el-input）
+     - 软件版本（el-input）
+     - 开发主体（el-input）
+     - 基本功能描述（el-textarea）
+  2. **委托协议签署**：
+     - 显示静态协议文本（el-card 包裹简单文本）
+     - 签署按钮（el-button），点击后记录签署状态和时间（调用 `/api/compliance/agreement`），签署后按钮禁用
+  3. **系统测试记录**：
+     - 列表展示已有测试记录（el-table），列：测试时间、内容、结果、附件、操作（删除）
+     - “新增记录”按钮，弹出对话框（el-dialog）填写测试时间、内容、结果（通过/失败），并支持附件上传（el-upload，模拟上传，返回文件 URL）
+     - 每条记录右侧有删除按钮，点击后调用 `DELETE /api/compliance/tests/:id` 删除
+  4. **期货公司确认状态**：
+     - 显示当前状态（待提交/已提交/已确认/已拒绝），用 el-tag 展示
+     - 状态可手动选择（el-select，用户根据线下情况更新）
+     - 上传确认函按钮（el-upload），上传后调用 `/api/compliance/confirmation` 保存文件，并可自动将状态改为“已提交”或“已确认”（可让用户选择）
+     - 已上传的确认函可显示文件名和下载链接（模拟）
+
+### 数据与 API 模拟
+- 创建 `stores/compliance.ts`，定义 state 包含 `report`（表单数据）、`agreementSigned`、`testRecords`、`status`、`confirmationFile` 等。
+- Mock 拦截：
+  - `GET /api/compliance/report`：返回报告信息
+  - `PUT /api/compliance/report`：保存报告
+  - `POST /api/compliance/agreement`：签署协议，记录时间
+  - `GET /api/compliance/tests`：返回测试记录列表
+  - `POST /api/compliance/tests`：添加测试记录（支持附件上传，返回记录对象）
+  - `DELETE /api/compliance/tests/:id`：删除记录
+  - `POST /api/compliance/confirmation`：上传确认函，返回文件 URL
+  - `GET /api/compliance/status`：获取状态
+
+请生成 Compliance.vue、stores/compliance.ts 及对应 Mock。

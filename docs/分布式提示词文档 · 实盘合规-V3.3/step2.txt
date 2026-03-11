@@ -1,0 +1,41 @@
+【任务】生成期货程序化交易系统的“策略配置页”（StrategyConfig.vue）完整代码，并使用 Pinia 管理配置数据，Mock.js 模拟相关 API。
+
+### 页面详细要求
+- 顶部显示策略名称、状态（运行/暂停）、保存按钮、版本历史按钮、导入/导出按钮。
+- **新增：在策略名称旁增加“启动”/“暂停”按钮，根据当前状态显示：**
+  - 若状态为“暂停”，显示“启动”按钮，点击调用 `/api/strategies/1/start`。
+  - 若状态为“运行”，显示“暂停”按钮，点击调用 `/api/strategies/1/pause`。
+- 主体为动态表格，表格列依次为：
+  - 启用开关（el-switch，绑定 `enabled`）
+  - 品种（el-select，选项从 `/api/symbols` 获取，显示格式“螺纹钢 (rb) - SHFE”，值保存 `symbolCode`）
+  - 流动性系数（el-input-number, step=0.1, min=0.1, max=2.0），需带 Tooltip（见下文）
+  - 趋势性系数（el-input-number, 同范围），带 Tooltip
+  - 波动性系数（el-input-number, 同范围），带 Tooltip
+  - 删除按钮（el-button）
+- 底部“添加品种”按钮，点击新增一行空白（启用 true，系数默认 1.0，品种为空）。
+- “预览效果”按钮：点击弹出对话框，根据当前系数显示对开仓阈值、止损宽度的 **趋势说明**，并可简单提示当前系数对应的市场阶段倾向（例如“流动性系数 >1.2 → 开仓更积极”）。非精确数值模拟。
+- 版本历史：对话框展示版本列表（从 `/api/strategies/1/versions` 获取），支持选择两个版本对比，差异字段高亮。回滚需二次确认，并调用 `/api/strategies/1/rollback`。
+- 导入/导出：导出当前配置为 JSON 文件；导入 JSON 文件填充表格。
+
+### 三个系数的 Tooltip 说明（根据 V3.2 表格）
+- **流动性系数**：“影响开仓阈值：该系数将乘以成交量倍数（源码默认 0.8），值越大，成交量条件越容易满足，开仓更积极。例如系数 1.2 时，阈值变为 0.96。”
+- **趋势性系数**：“影响持仓周期：在趋势市中，该系数会放大动态系数（公式：动态系数 = 1.0 + (市场强度/10) × 趋势性系数 × 0.3），值越大，持仓周期倾向延长；在震荡市中则降低系数，缩短持仓周期。”
+- **波动性系数**：“影响止损宽度：该系数会乘以 ATR 或关键位偏移量，值越大，止损位置越宽，容错率越高。源码中止损位基于支撑/阻力计算，可扩展为 ATR 倍数。”
+
+### 数据与 API 模拟
+- 创建 `stores/strategy.ts`，定义 state 包含 `symbols: SymbolConfig[]`、`version`、`status` 等，并提供 actions（如 addRow, removeRow, updateField, saveConfig, loadConfig, fetchVersions, rollback, startStrategy, pauseStrategy）。
+- 使用 Mock.js 拦截：
+  - `GET /api/symbols`：返回品种列表
+  - `GET /api/strategies/1`：返回当前策略配置（包含 `status` 字段）
+  - `PUT /api/strategies/1`：保存配置
+  - `GET /api/strategies/1/versions`：返回版本历史
+  - `POST /api/strategies/1/rollback`：回滚到指定版本
+  - `POST /api/strategies/1/start`：启动策略
+  - `POST /api/strategies/1/pause`：暂停策略
+
+### 其他要求
+- 使用组合式 API + `<script setup>`，TypeScript 类型完整。
+- 保存前校验系数范围，品种不能为空。
+- 操作令牌模拟：保存、回滚、启动、暂停等敏感操作时，需在请求头添加 `X-Operation-Token`（从 sessionStorage 获取，若无则调用 `/api/auth/token` 获取）。
+
+请生成 StrategyConfig.vue、stores/strategy.ts 以及 mock.ts 中相关的拦截代码。
