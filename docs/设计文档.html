@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>天行量化 · 综合设计文档</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            line-height: 1.6;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+            background: #f9f9fc;
+            color: #1e2b3c;
+        }
+        h1 {
+            font-size: 2.5rem;
+            border-bottom: 3px solid #2563eb;
+            padding-bottom: 0.5rem;
+        }
+        h2 {
+            font-size: 1.8rem;
+            margin-top: 2rem;
+            border-left: 6px solid #2563eb;
+            padding-left: 1rem;
+            background: #f0f4ff;
+            line-height: 2.2rem;
+        }
+        h3 {
+            font-size: 1.4rem;
+            margin-top: 1.5rem;
+            color: #1e2b3c;
+            border-bottom: 1px solid #ccc;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 1rem 0;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+        th, td {
+            border: 1px solid #e2e8f0;
+            padding: 12px;
+            background: white;
+            vertical-align: top;
+        }
+        th {
+            background: #f1f5f9;
+            font-weight: 600;
+        }
+        code, pre {
+            background: #1e2b3c;
+            color: #f8f8f2;
+            padding: 0.2rem 0.4rem;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+        }
+        pre {
+            padding: 1rem;
+            overflow-x: auto;
+        }
+        .note-box {
+            background: #fef9e7;
+            border-left: 6px solid #f1c40f;
+            padding: 1rem;
+            margin: 1rem 0;
+        }
+        .warning-box {
+            background: #fdeded;
+            border-left: 6px solid #b31b1b;
+            padding: 1rem;
+            margin: 1rem 0;
+        }
+        .success-box {
+            background: #e6f7e6;
+            border-left: 6px solid #1d7a46;
+            padding: 1rem;
+            margin: 1rem 0;
+        }
+        .parallel-note {
+            background: #e0f2fe;
+            border-left: 6px solid #0284c7;
+            padding: 1rem;
+            margin: 1rem 0;
+        }
+        .badge {
+            background: #2563eb;
+            color: white;
+            padding: 0.2rem 0.6rem;
+            border-radius: 20px;
+            font-size: 0.8rem;
+        }
+        hr {
+            border: none;
+            border-top: 1px dashed #aaa;
+            margin: 2rem 0;
+        }
+        footer {
+            margin-top: 3rem;
+            text-align: center;
+            color: #64748b;
+        }
+    </style>
+</head>
+<body>
+<h1>天行量化 · 综合设计文档</h1>
+<p><strong>版本</strong>：7.0 | <strong>日期</strong>：2026-03-15 | <strong>适用</strong>：团队并行开发 + 完整架构设计</p>
+
+<div class="parallel-note">
+    <strong>⚡ 综合说明</strong><br>
+    本文档融合了并行开发所需的接口约定、Mock规则、分工阶段，以及系统完备的架构设计、流程详解、风险应对。前后端可基于此文档独立开发，同时保证系统可落地、可扩展。
+</div>
+
+<h2>目录</h2>
+<ul>
+    <li><a href="#sec1">1. 项目概述</a></li>
+    <li><a href="#sec2">2. 并行开发约定</a></li>
+    <li><a href="#sec3">3. 技术栈选型</a></li>
+    <li><a href="#sec4">4. 系统架构</a></li>
+    <li><a href="#sec5">5. 前端详细设计</a>
+        <ul>
+            <li>5.1 页面路由</li>
+            <li>5.2 页面交互与接口绑定</li>
+            <li>5.3 组件与状态管理</li>
+        </ul>
+    </li>
+    <li><a href="#sec6">6. 后端详细设计</a>
+        <ul>
+            <li>6.1 核心模块</li>
+            <li>6.2 API详细定义</li>
+            <li>6.3 数据模型</li>
+        </ul>
+    </li>
+    <li><a href="#sec7">7. 关键流程说明</a>
+        <ul>
+            <li>7.1 策略引擎工作流程</li>
+            <li>7.2 回测任务流程</li>
+            <li>7.3 合规管理流程</li>
+        </ul>
+    </li>
+    <li><a href="#sec8">8. 开发阶段与依赖关系</a></li>
+    <li><a href="#sec9">9. 错误码规范</a></li>
+    <li><a href="#sec10">10. 安全强化说明</a></li>
+    <li><a href="#sec11">11. 部署与运维</a></li>
+    <li><a href="#sec12">12. 扩展预留说明</a></li>
+    <li><a href="#sec13">13. 风险与应对</a></li>
+    <li><a href="#sec14">14. 验收测试用例</a></li>
+</ul>
+
+<h2 id="sec1">1. 项目概述</h2>
+<p>天行量化是一个面向个人投资者的程序化交易系统，核心为一套自适应市场阶段的交易策略。当前版本聚焦于：</p>
+<ul>
+    <li><strong>期货模拟盘</strong>（基于TQSDK快期模拟账户）</li>
+    <li><strong>A股回测</strong>（基于AKShare历史数据）</li>
+    <li><strong>完整的策略管理、合规流程、移动端H5界面</strong></li>
+</ul>
+<p><strong>暂缓功能</strong>（已预留扩展点，待条件满足后接入）：期货实盘、A股模拟/实盘。</p>
+
+<h2 id="sec2">2. 并行开发约定</h2>
+<ul>
+    <li><strong>接口优先</strong>：前后端严格遵循API定义，前端可使用Mock数据先行开发。</li>
+    <li><strong>Mock数据规则</strong>：前端根据API文档返回示例，自行模拟数据，联调时替换为真实接口。</li>
+    <li><strong>版本管理</strong>：API路径如 <code>/api/v1/...</code>，本文档未标注v1，开发时可统一加前缀。</li>
+    <li><strong>敏感操作</strong>：所有PUT/POST/DELETE请求若需密码验证，均在请求体中携带 <code>password</code> 字段。</li>
+    <li><strong>响应格式</strong>：统一为 <code>{ "code": 0, "msg": "success", "data": ... }</code>，错误时 <code>code</code> 为非0值。</li>
+</ul>
+
+<h2 id="sec3">3. 技术栈选型</h2>
+<table>
+    <tr><th>层次</th><th>技术</th><th>版本</th><th>说明</th></tr>
+    <tr><td>后端框架</td><td>FastAPI</td><td>0.115+</td><td>高性能异步框架，自动生成OpenAPI文档，原生WebSocket支持。</td></tr>
+    <tr><td>数据库</td><td>SQLite</td><td>3.0+</td><td>单用户足够，文件易备份，无需额外服务。</td></tr>
+    <tr><td>ORM</td><td>SQLAlchemy 2.0</td><td>2.0+</td><td>配合Alembic迁移。</td></tr>
+    <tr><td>策略引擎</td><td>asyncio + 独立进程</td><td>-</td><td>每分钟轮询，通过数据库共享状态。</td></tr>
+    <tr><td>期货数据/交易</td><td>TQSDK</td><td>最新</td><td>免费版支持模拟盘，快期账户。</td></tr>
+    <tr><td>A股历史数据</td><td>AKShare</td><td>1.9.50+</td><td>免费，需控制请求频率（建议3秒/次）。</td></tr>
+    <tr><td>前端框架</td><td>Vue 3</td><td>3.5+</td><td>组合式API，TypeScript支持。</td></tr>
+    <tr><td>移动端UI库</td><td>Vant 4</td><td>4.8+</td><td>组件丰富，与Vue 3完美集成。</td></tr>
+    <tr><td>构建工具</td><td>Vite</td><td>5.0+</td><td>快速开发。</td></tr>
+    <tr><td>状态管理</td><td>Pinia</td><td>2.0+</td><td>轻量易用。</td></tr>
+    <tr><td>HTTP客户端</td><td>Axios</td><td>1.6+</td><td>拦截器处理JWT和错误。</td></tr>
+    <tr><td>部署</td><td>Docker + Docker Compose</td><td>-</td><td>香港服务器容器化。</td></tr>
+</table>
+
+<h2 id="sec4">4. 系统架构</h2>
+<pre style="background: #1e2b3c; color: #fff; padding: 1rem;">
+┌─────────────────┐      ┌─────────────────────────────────────┐
+│   移动H5前端     │      │           后端服务 (FastAPI)          │
+│   (Vue3+Vant)   │ ←──→ │  - 用户认证、策略配置、合规管理       │
+└─────────────────┘      │  - 账户绑定、回测任务管理             │
+                         │  - WebSocket推送 (资产/持仓/告警)     │
+└─────────────────┘      └──────────────┬──────────────────────┘
+                                         │ 调用配置/查询状态
+                                ┌────────▼────────┐
+                                │   策略引擎进程   │
+                                │  (独立asyncio)  │
+                                └────────┬────────┘
+                                         │ 根据品种路由
+                    ┌────────────────────┼────────────────────┐
+                    ▼                    ▼                    ▼
+              ┌───────────┐      ┌───────────────┐      ┌────────────┐
+              │期货模拟执行器│      │  回测引擎     │      │ 数据源适配 │
+              │ (TQSDK     │      │ (策略代码)    │      │ (AKShare/  │
+              │  TqKq)     │      │              │      │  TQSDK)    │
+              └───────────┘      └───────────────┘      └────────────┘
+                    │                    │                    │
+                    ▼                    ▼                    ▼
+              ┌───────────┐      ┌───────────────┐      ┌────────────┐
+              │ 快期模拟   │      │ 本地CSV文件   │      │ 外部数据源 │
+              │  (实时行情) │      │ (回测报告)    │      │            │
+              └───────────┘      └───────────────┘      └────────────┘
+</pre>
+
+<h2 id="sec5">5. 前端详细设计</h2>
+
+<h3>5.1 页面路由</h3>
+<pre><code>const routes = [
+  { path: '/login', component: Login },
+  { path: '/', redirect: '/home' },
+  { path: '/home', component: Home, meta: { requiresAuth: true } },
+  { path: '/config', component: Config, meta: { requiresAuth: true } },
+  { path: '/profile', component: Profile, meta: { requiresAuth: true } },
+  { path: '/account-binding', component: AccountBinding, meta: { requiresAuth: true } },
+  { path: '/backtest', component: Backtest, meta: { requiresAuth: true } }
+];</code></pre>
+
+<h3>5.2 页面交互与接口绑定</h3>
+<table>
+    <thead><tr><th>页面</th><th>核心交互</th><th>数据接口</th></tr></thead>
+    <tbody>
+        <tr><td>登录页</td><td>密码明暗文切换；登录成功跳转首页</td><td><code>POST /api/auth/login</code></td></tr>
+        <tr><td rowspan="5">首页</td><td>资产卡片实时更新</td><td>WebSocket推送 <code>type: account</code></td></tr>
+        <tr><td>模式标签（期货模拟）</td><td>从账户绑定接口获取</td></tr>
+        <tr><td>策略总开关（弹密码验证）</td><td><code>POST /api/strategies/start-all</code> / <code>pause-all</code></td></tr>
+        <tr><td>持仓列表（多选）</td><td><code>GET /api/positions</code> + WebSocket增量更新</td></tr>
+        <tr><td>批量平仓（弹密码）</td><td><code>POST /api/positions/close</code></td></tr>
+        <tr><td rowspan="5">品种配置页</td><td>卡片列表展示品种，系数加减按钮，独立开关</td><td><code>GET /api/strategies</code> 获取配置</td></tr>
+        <tr><td>添加品种弹窗</td><td>本地添加，保存时一并提交</td></tr>
+        <tr><td>风控设置（单品种最大持仓、每日亏损限额）</td><td>在配置JSON中携带</td></tr>
+        <tr><td>删除品种（确认框）</td><td>本地删除，保存时提交</td></tr>
+        <tr><td>保存配置（弹密码）</td><td><code>PUT /api/strategies</code></td></tr>
+        <tr><td rowspan="5">我的页</td><td>头像上传</td><td><code>POST /api/user/avatar</code></td></tr>
+        <tr><td>修改用户名（弹密码）</td><td><code>PUT /api/user/username</code></td></tr>
+        <tr><td>账户绑定入口</td><td>跳转账户绑定页</td></tr>
+        <tr><td>合规管理（期货）</td><td>四个合规接口（报告、协议、测试记录、确认函）</td></tr>
+        <tr><td>修改登录密码（弹原密码）</td><td><code>PUT /api/auth/password</code></td></tr>
+        <tr><td rowspan="3">账户绑定页</td><td>期货账户信息展示/编辑</td><td><code>GET/PUT /api/account/future</code></td></tr>
+        <tr><td>测试连接按钮</td><td><code>POST /api/account/future/test</code></td></tr>
+        <tr><td>保存账户（弹密码）</td><td><code>PUT /api/account/future</code> (携带系统密码)</td></tr>
+        <tr><td rowspan="4">回测页</td><td>品种多选（从策略配置同步）</td><td><code>GET /api/strategies</code></td></tr>
+        <tr><td>日期选择、初始资金输入</td><td>本地</td></tr>
+        <tr><td>运行回测（弹密码）</td><td><code>POST /api/backtest</code></td></tr>
+        <tr><td>结果显示与下载</td><td><code>GET /api/backtest/{id}</code></td></tr>
+    </tbody>
+</table>
+
+<h3>5.3 组件与状态管理</h3>
+<ul>
+    <li><strong>通用组件</strong>：<code>MoneyColor.vue</code>（红涨绿跌）、<code>PasswordConfirmDialog.vue</code>（密码弹窗）、<code>Toast</code>、<code>SymbolCard.vue</code>、<code>PositionItem.vue</code>。</li>
+    <li><strong>状态管理 (Pinia)</strong>：
+        <ul>
+            <li><code>userStore</code>：用户信息、JWT、登录/注销。</li>
+            <li><code>strategyStore</code>：策略配置（获取、更新）。</li>
+            <li><code>positionStore</code>：持仓列表（WebSocket更新）。</li>
+            <li><code>messageStore</code>：告警消息（可选）。</li>
+        </ul>
+    </li>
+</ul>
+
+<h2 id="sec6">6. 后端详细设计</h2>
+
+<h3>6.1 核心模块</h3>
+<table>
+    <tr><th>模块</th><th>功能</th><th>技术实现</th></tr>
+    <tr><td>用户认证</td><td>登录、JWT签发、密码修改</td><td>FastAPI + PyJWT，密码bcrypt加密</td></tr>
+    <tr><td>策略配置</td><td>CRUD接口，JSON存储</td><td>SQLite + JSON字段，版本控制</td></tr>
+    <tr><td>期货账户管理</td><td>快期账户信息加密存储</td><td>Fernet对称加密，密钥环境变量</td></tr>
+    <tr><td>策略引擎</td><td>独立进程，每分钟循环</td><td>asyncio，通过数据库轮询配置，调用TQSDK</td></tr>
+    <tr><td>期货模拟执行器</td><td>封装TQSDK TqKq接口</td><td>下单、撤单、查询持仓/资金</td></tr>
+    <tr><td>回测引擎</td><td>基于历史数据运行策略</td><td>pandas处理数据，调用策略核心，生成CSV</td></tr>
+    <tr><td>数据源</td><td>AKShare (A股历史)、TQSDK (期货实时)</td><td>AKShare控制频率，本地缓存</td></tr>
+    <tr><td>合规管理</td><td>文件上传、状态记录</td><td>FastAPI UploadFile，文件存储路径入库</td></tr>
+    <tr><td>WebSocket</td><td>实时推送</td><td>连接时验证JWT，按用户推送资金、持仓、告警</td></tr>
+    <tr><td>风控</td><td>单品种持仓限制、每日亏损限额</td><td>引擎层检查，超限拒绝下单并记录</td></tr>
+</table>
+
+<h3>6.2 API详细定义</h3>
+<p>所有接口需在Header携带 <code>Authorization: Bearer &lt;JWT&gt;</code>（登录接口除外）。敏感操作请求体需包含 <code>password</code>。</p>
+
+<h4>6.2.1 认证</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>请求示例</th><th>响应示例</th></tr>
+    <tr><td><code>/api/auth/login</code></td><td>POST</td><td><code>{"username":"alex","password":"123456"}</code></td><td><code>{"code":0,"data":{"token":"..."}}</code></td></tr>
+    <tr><td><code>/api/auth/password</code></td><td>PUT</td><td><code>{"old_pwd":"123","new_pwd":"456","password":"123"}</code></td><td><code>{"code":0,"msg":"ok"}</code></td></tr>
+</table>
+
+<h4>6.2.2 策略</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>说明</th><th>请求/响应</th></tr>
+    <tr><td><code>/api/strategies</code></td><td>GET</td><td>获取当前策略配置</td><td>响应data为配置JSON</td></tr>
+    <tr><td><code>/api/strategies</code></td><td>PUT</td><td>更新策略配置</td><td><code>{"config":{...}, "password":"123"}</code></td></tr>
+    <tr><td><code>/api/strategies/start-all</code></td><td>POST</td><td>启动所有策略</td><td><code>{"password":"123"}</code></td></tr>
+    <tr><td><code>/api/strategies/pause-all</code></td><td>POST</td><td>暂停所有策略</td><td>同上</td></tr>
+</table>
+
+<h4>6.2.3 账户</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>说明</th><th>请求/响应</th></tr>
+    <tr><td><code>/api/account/future</code></td><td>GET</td><td>获取期货账户信息</td><td>包含 account_id, mode 等（密码不返回）</td></tr>
+    <tr><td><code>/api/account/future</code></td><td>PUT</td><td>更新期货账户信息</td><td><code>{"account_id":"xxx","password":"yyy","mode":"sim","login_pwd":"123"}</code> (login_pwd为系统密码)</td></tr>
+    <tr><td><code>/api/account/future/test</code></td><td>POST</td><td>测试快期账户连接</td><td><code>{"account_id":"xxx","password":"yyy"}</code> 返回 <code>{"code":0,"data":{"connected":true}}</code></td></tr>
+</table>
+
+<h4>6.2.4 合规</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>说明</th></tr>
+    <tr><td><code>/api/compliance/future</code></td><td>GET</td><td>获取期货合规状态及已提交信息</td></tr>
+    <tr><td><code>/api/compliance/future/report</code></td><td>POST</td><td>提交报告，表单数据（JSON）</td></tr>
+    <tr><td><code>/api/compliance/future/agreement</code></td><td>POST</td><td>签署协议，后端记录IP和时间</td></tr>
+    <tr><td><code>/api/compliance/future/test-record</code></td><td>POST</td><td>上传测试记录（multipart/form-data）</td></tr>
+    <tr><td><code>/api/compliance/future/confirmation</code></td><td>POST</td><td>上传确认函（文件）</td></tr>
+</table>
+
+<h4>6.2.5 回测</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>说明</th><th>请求/响应</th></tr>
+    <tr><td><code>/api/backtest</code></td><td>POST</td><td>提交回测任务</td><td><code>{"symbols":["rb2505"],"start_date":"2025-01-01","end_date":"2025-12-31","initial_capital":100000,"password":"123"}</code> 返回 <code>{"task_id":1}</code></td></tr>
+    <tr><td><code>/api/backtest/{id}</code></td><td>GET</td><td>获取任务状态及结果</td><td>响应包含 status, result_file, stats</td></tr>
+</table>
+
+<h4>6.2.6 实时数据</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>说明</th></tr>
+    <tr><td><code>/api/account/summary</code></td><td>GET</td><td>获取资产总览（备用，WebSocket为主）</td></tr>
+    <tr><td><code>/api/positions</code></td><td>GET</td><td>获取持仓列表</td></tr>
+    <tr><td><code>/api/positions/close</code></td><td>POST</td><td>批量平仓，请求体 <code>{"symbols":["rb2505"],"password":"123"}</code></td></tr>
+    <tr><td><code>/api/orders</code></td><td>GET</td><td>获取当日订单</td></tr>
+</table>
+
+<h4>6.2.7 用户</h4>
+<table>
+    <tr><th>路径</th><th>方法</th><th>说明</th></tr>
+    <tr><td><code>/api/user/avatar</code></td><td>POST</td><td>上传头像（multipart/form-data），返回头像URL</td></tr>
+    <tr><td><code>/api/user/username</code></td><td>PUT</td><td>修改用户名，请求体 <code>{"username":"newname","password":"123"}</code></td></tr>
+</table>
+
+<h4>6.2.8 WebSocket</h4>
+<ul>
+    <li>连接地址：<code>ws://yourdomain/ws?token=JWT_TOKEN</code></li>
+    <li>推送格式：
+        <pre>{
+    "type": "account",  // 资金变动
+    "data": { "total_asset": 152300, "today_pnl": 1200 }
+}
+{
+    "type": "position", // 持仓变动
+    "data": [ { "symbol": "rb2505", "direction": "long", "volume": 1, "unrealized_pnl": 200 } ]
+}
+{
+    "type": "alert",    // 告警
+    "data": { "message": "每日亏损限额触发，策略已暂停" }
+}
+{
+    "type": "backtest_progress", // 回测进度（可选）
+    "data": { "task_id": 1, "progress": 0.5 }
+}</pre>
+    </li>
+</ul>
+
+<h3>6.3 数据模型</h3>
+<pre><code class="language-python"># 用户表
+class User(Base):
+    __tablename__ = 'users'
+    id = Column(Integer, primary_key=True)
+    username = Column(String(50), unique=True)
+    password_hash = Column(String(128))
+    avatar = Column(String(200))
+    created_at = Column(DateTime, default=func.now())
+
+# 策略配置表
+class Strategy(Base):
+    __tablename__ = 'strategies'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'))
+    config = Column(JSON)          # 含symbols, risk
+    status = Column(Enum('running','paused'), default='paused')
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+# 期货账户表
+class FutureAccount(Base):
+    __tablename__ = 'future_accounts'
+    user_id = Column(Integer, ForeignKey('users.id'), primary_key=True)
+    account_id = Column(String(50), nullable=False)
+    password_encrypted = Column(String(200), nullable=False)
+    mode = Column(Enum('sim'), default='sim')
+    created_at = Column(DateTime, default=func.now())
+
+# 股票账户表（预留）
+class StockAccount(Base):
+    __tablename__ = 'stock_accounts'
+    user_id = Column(Integer, ForeignKey('users.id'), primary_key=True)
+    account_id = Column(String(50))
+    password_encrypted = Column(String(200))
+    mode = Column(Enum('sim','live'), nullable=True)
+    created_at = Column(DateTime, default=func.now())
+
+# 期货合规表
+class ComplianceFuture(Base):
+    __tablename__ = 'compliance_future'
+    user_id = Column(Integer, ForeignKey('users.id'), primary_key=True)
+    status = Column(Enum('pending','submitted','confirmed'), default='pending')
+    report_data = Column(JSON)
+    agreement_signed = Column(Boolean, default=False)
+    agreement_signed_at = Column(DateTime)
+    agreement_ip = Column(String(50))
+    test_record_file = Column(String(200))
+    confirmation_file = Column(String(200))
+    confirmed_at = Column(DateTime)
+
+# 持仓表
+class Position(Base):
+    __tablename__ = 'positions'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'))
+    symbol = Column(String(20))
+    direction = Column(Enum('long','short'))
+    volume = Column(Float)
+    entry_price = Column(Float)
+    current_price = Column(Float)
+    unrealized_pnl = Column(Float)
+    market = Column(Enum('stock','future'))
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+# 订单表
+class Order(Base):
+    __tablename__ = 'orders'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer)
+    order_id = Column(String(50))
+    symbol = Column(String(20))
+    direction = Column(Enum('buy','sell'))
+    volume = Column(Float)
+    price = Column(Float)
+    status = Column(Enum('pending','submitted','filled','canceled','rejected'))
+    market = Column(Enum('stock','future'))
+    created_at = Column(DateTime, default=func.now())
+
+# 回测任务表
+class BacktestTask(Base):
+    __tablename__ = 'backtest_tasks'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer)
+    symbols = Column(JSON)
+    start_date = Column(Date)
+    end_date = Column(Date)
+    initial_capital = Column(Float)
+    status = Column(Enum('pending','running','completed','failed'), default='pending')
+    result_file = Column(String(200))
+    stats = Column(JSON)
+    created_at = Column(DateTime, default=func.now())
+    completed_at = Column(DateTime)
+
+# 操作日志表（审计用）
+class OperationLog(Base):
+    __tablename__ = 'operation_logs'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer)
+    op_type = Column(String(50))
+    details = Column(JSON)
+    ip = Column(String(50))
+    created_at = Column(DateTime, default=func.now())
+</code></pre>
+
+<h2 id="sec7">7. 关键流程说明</h2>
+
+<h3>7.1 策略引擎工作流程（期货模拟盘）</h3>
+<ol>
+    <li>引擎进程启动，从数据库加载用户配置（user_id=1）。</li>
+    <li>初始化期货模拟执行器，使用配置中的快期账户连接TQSDK。</li>
+    <li>进入主循环（每分钟执行一次）：
+        <ul>
+            <li>检查策略总开关（数据库status），若暂停则跳过本轮。</li>
+            <li>遍历启用且 market='future' 的品种。</li>
+            <li>通过执行器获取当前模拟账户资金余额和持仓。</li>
+            <li>使用 TQSDK 获取该品种的最新K线（例如1分钟线，200根）。</li>
+            <li>调用策略核心的 <code>on_bar</code> 方法，传入品种代码、K线数据和可用资金，返回交易指令列表。</li>
+            <li>对每个指令进行风控检查（单品种持仓、每日亏损），通过后调用执行器下单。</li>
+            <li>将新的持仓和订单信息存入数据库，并通过WebSocket推送。</li>
+        </ul>
+    </li>
+    <li>引擎持续运行，直到进程被终止。</li>
+</ol>
+
+<h3>7.2 回测任务流程</h3>
+<ol>
+    <li>前端提交回测参数（品种、日期、资金）。</li>
+    <li>后端创建回测任务，状态置为 pending，立即返回 task_id。</li>
+    <li>后台任务（使用asyncio.create_task）开始执行：
+        <ul>
+            <li>对于每个品种，从AKShare获取历史数据，进行本地缓存。</li>
+            <li>合并所有品种数据，按时间顺序排列。</li>
+            <li>初始化策略实例，逐条模拟，记录每笔交易。</li>
+            <li>计算统计指标（总交易次数、胜率、总盈亏、最大回撤等）。</li>
+            <li>生成CSV报告，保存到指定目录。</li>
+            <li>更新任务状态为 completed，保存结果文件路径和统计指标。</li>
+        </ul>
+    </li>
+    <li>前端通过轮询或WebSocket获取任务完成状态，完成后显示结果并提供下载链接。</li>
+</ol>
+
+<h3>7.3 合规管理流程</h3>
+<ol>
+    <li>用户进入“我的”页，点击“期货合规”下的“程序化交易报告”菜单，弹出表单弹窗。</li>
+    <li>填写经纪商、账户、软件信息等，点击提交，后端保存到数据库，合规状态变为 submitted。</li>
+    <li>点击“委托协议签署”，弹出协议内容，勾选同意后点击确认，后端记录签署时间、IP，状态更新。</li>
+    <li>点击“上传测试记录”，弹出文件上传弹窗，选择文件后上传，后端存储文件路径，状态更新。</li>
+    <li>点击“上传确认函”，上传期货公司返回的确认函，后端存储文件路径，状态变为 confirmed。</li>
+    <li>所有状态变化后，前端状态标签实时更新。</li>
+</ol>
+
+<h2 id="sec8">8. 开发阶段与依赖关系</h2>
+<table>
+    <thead><tr><th>阶段</th><th>时长</th><th>前端任务</th><th>后端任务</th><th>依赖</th></tr></thead>
+    <tbody>
+        <tr><td>阶段一</td><td>2周</td><td>搭建Vue3+Vant项目，实现登录页、首页静态页面，配置路由</td><td>搭建FastAPI框架，实现用户认证、JWT、健康检查</td><td>无</td></tr>
+        <tr><td>阶段二</td><td>2周</td><td>实现品种配置页（卡片、系数调节、添加弹窗），使用Mock数据</td><td>实现策略配置CRUD接口，数据库设计</td><td>前后端可独立进行，接口约定后联调</td></tr>
+        <tr><td>阶段三</td><td>2周</td><td>实现我的页、账户绑定页、回测页，Mock数据</td><td>实现账户绑定、合规管理、回测任务接口</td><td>同上</td></tr>
+        <tr><td>阶段四</td><td>2周</td><td>集成WebSocket，实现实时数据更新；联调所有接口</td><td>集成TQSDK，实现期货模拟执行器；集成AKShare，实现回测引擎</td><td>需后端提供WebSocket及真实数据</td></tr>
+        <tr><td>阶段五</td><td>1周</td><td>修复UI bug，优化交互</td><td>策略引擎开发与联调，风控实现</td><td>前后端紧密协作</td></tr>
+    </tbody>
+</table>
+
+<h2 id="sec9">9. 错误码规范</h2>
+<table>
+    <tr><th>错误码</th><th>含义</th><th>处理建议</th></tr>
+    <tr><td>1001</td><td>参数错误</td><td>检查请求参数格式</td></tr>
+    <tr><td>1002</td><td>未认证（JWT无效/缺失）</td><td>跳转登录页或刷新令牌</td></tr>
+    <tr><td>1003</td><td>密码错误</td><td>提示用户重新输入</td></tr>
+    <tr><td>1004</td><td>资源不存在</td><td>提示资源不存在</td></tr>
+    <tr><td>1005</td><td>操作过于频繁</td><td>稍后重试</td></tr>
+    <tr><td>2001</td><td>合规状态未确认</td><td>提示用户完成合规流程</td></tr>
+    <tr><td>2002</td><td>账户连接失败</td><td>检查账户信息或网络</td></tr>
+    <tr><td>3001</td><td>平仓失败（持仓不足等）</td><td>刷新后重试</td></tr>
+    <tr><td>9000</td><td>系统内部错误</td><td>联系管理员</td></tr>
+</table>
+
+<h2 id="sec10">10. 安全强化说明</h2>
+<ul>
+    <li><strong>密码存储</strong>：使用 bcrypt 哈希。</li>
+    <li><strong>JWT</strong>：有效期24小时，敏感操作需二次密码验证。</li>
+    <li><strong>账户信息加密</strong>：使用 Fernet 对称加密，密钥从环境变量读取。</li>
+    <li><strong>HTTPS</strong>：生产环境强制 HTTPS，通过 Nginx 配置证书。</li>
+    <li><strong>日志脱敏</strong>：操作日志中不记录明文密码。</li>
+</ul>
+
+<h2 id="sec11">11. 部署与运维</h2>
+<ul>
+    <li><strong>服务器</strong>：香港服务器（建议2核4G）。</li>
+    <li><strong>域名</strong>：配置域名及SSL证书（Let's Encrypt）。</li>
+    <li><strong>Docker Compose</strong>：定义 fastapi、nginx 服务。策略引擎可作为独立容器或由supervisor管理。</li>
+    <li><strong>环境变量</strong>：JWT_SECRET_KEY, ENCRYPTION_KEY, DATABASE_PATH, UPLOAD_DIR。</li>
+    <li><strong>数据持久化</strong>：SQLite文件、上传文件挂载宿主机目录。</li>
+    <li><strong>备份策略</strong>：每日定时备份数据库和上传目录。</li>
+    <li><strong>监控</strong>：健康检查接口 <code>/health</code>，可集成简单的日志监控。</li>
+</ul>
+
+<h2 id="sec12">12. 扩展预留说明</h2>
+<ul>
+    <li><strong>股票账户表</strong>已建，但当前不可用。</li>
+    <li><strong>执行器工厂模式</strong>：代码中预留股票执行器接口，将来可无缝接入。</li>
+    <li><strong>合规表</strong>：股票合规表已创建，前端暂隐藏。</li>
+    <li><strong>字段预留</strong>：Position 表有 market 字段，可区分模拟/实盘（通过账户关联）。</li>
+</ul>
+
+<h2 id="sec13">13. 风险与应对</h2>
+<table>
+    <thead><tr><th>风险</th><th>应对措施</th></tr></thead>
+    <tbody>
+        <tr><td>AKShare接口不稳定或改版</td><td>本地缓存历史数据，实现重试机制，准备备用数据源（如Tushare）。</td></tr>
+        <tr><td>TQSDK连接中断</td><td>执行器内部实现自动重连，断开后尝试重新登录，记录错误日志。</td></tr>
+        <tr><td>策略引擎崩溃</td><td>使用supervisor或systemd守护进程，自动重启。</td></tr>
+        <tr><td>模拟账户资金不足</td><td>回测和模拟盘无资金风险，可提示用户调整。</td></tr>
+        <tr><td>合规文件丢失</td><td>定期备份上传目录，数据库记录文件路径，可重新上传。</td></tr>
+        <tr><td>用户忘记密码</td><td>提供修改密码功能，需原密码；暂不提供找回（单用户可手动重置数据库）。</td></tr>
+    </tbody>
+</table>
+
+<h2 id="sec14">14. 验收测试用例</h2>
+<table>
+    <tr><th>编号</th><th>用例</th><th>预期结果</th></tr>
+    <tr><td>TC001</td><td>使用正确密码登录</td><td>成功跳转首页</td></tr>
+    <tr><td>TC002</td><td>修改登录密码</td><td>原密码失效，新密码可登录</td></tr>
+    <tr><td>TC003</td><td>添加一个期货品种（rb2505），设置系数</td><td>配置页出现新卡片</td></tr>
+    <tr><td>TC004</td><td>保存配置</td><td>接口返回成功，刷新后配置保留</td></tr>
+    <tr><td>TC005</td><td>在账户绑定页填写快期账户，测试连接</td><td>显示“连接成功”</td></tr>
+    <tr><td>TC006</td><td>提交期货合规报告</td><td>状态变为“已提交”</td></tr>
+    <tr><td>TC007</td><td>运行回测（选择已配置品种）</td><td>任务完成后显示统计指标和下载链接</td></tr>
+    <tr><td>TC008</td><td>首页开启策略总开关</td><td>开关状态变为绿色（运行）</td></tr>
+    <tr><td>TC009</td><td>持仓列表选中一项，点击平仓</td><td>平仓成功后持仓列表更新</td></tr>
+    <tr><td>TC010</td><td>上传头像</td><td>头像更新为新图片</td></tr>
+</table>
+
+<hr>
+<footer>
+    天行量化 · 综合设计文档 · 版本 7.0 · 融合并行开发与完整架构 · 2026-03-15
+</footer>
+</body>
+</html>
