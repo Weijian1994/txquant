@@ -1,0 +1,5 @@
+/* 弹窗遮罩模糊，与原型一致（需在 Vant 之后加载） */
+.van-overlay {
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}

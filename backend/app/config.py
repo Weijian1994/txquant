@@ -1,0 +1,31 @@
+from pathlib import Path
+
+from pydantic import ConfigDict
+from pydantic_settings import BaseSettings
+
+# 固定从 backend 目录加载 .env，避免从项目根启动 uvicorn 时读不到
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+_ENV_FILE = _BACKEND_DIR / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = ConfigDict(
+        env_file=str(_ENV_FILE) if _ENV_FILE.exists() else ".env",
+        extra="ignore",
+    )
+    database_url: str = "sqlite:///./txquant.db"
+    jwt_secret_key: str = "change-me-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_hours: int = 24
+    encryption_key: str = ""  # base64 32-byte key for Fernet; empty = no encrypt
+    upload_dir: str = "./uploads"
+    # 首次部署：users 表为空时，若设置则创建初始用户（生产建议必设）
+    initial_username: str = ""
+    initial_password: str = ""
+    # 登录限流：同一 IP 在窗口内失败次数超过阈值则返回 429（默认关，生产可设 true）
+    login_rate_limit_enabled: bool = False
+    login_rate_limit_max_failures: int = 5
+    login_rate_limit_window_seconds: int = 900  # 15 分钟
+
+
+settings = Settings()

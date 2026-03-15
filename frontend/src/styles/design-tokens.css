@@ -1,0 +1,36 @@
+/* 天行量化 · 设计 Token（与原型一致） */
+:root {
+  --color-text: #0f172a;
+  --color-muted: #64748b;
+  --color-primary: #2563eb;
+  --color-danger: #ef4444;
+  --color-success: #10b981;
+  --color-bg: #f5f7fa;
+  --color-bg-light: #f1f5f9;
+  --color-border: #e2e8f0;
+  --color-border-light: #f0f0f0;
+  --radius-card: 20px;
+  --radius-asset: 28px;
+  --radius-btn: 30px;
+  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.02);
+  --shadow-asset: 0 8px 20px rgba(0, 0, 0, 0.02);
+}
+
+/* 公共 header-icon 样式（40x40、圆角 12px、背景） */
+.header-icon {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--color-bg-light);
+  font-size: 20px;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+}
+.header-icon:active {
+  background: var(--color-border);
+  transform: scale(0.96);
+}

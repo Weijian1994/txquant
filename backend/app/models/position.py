@@ -1,0 +1,30 @@
+from datetime import datetime
+from sqlalchemy import Column, Integer, String, Float, DateTime, Enum, ForeignKey, func
+import enum
+
+from app.db import Base
+
+
+class PositionDirection(str, enum.Enum):
+    long = "long"
+    short = "short"
+
+
+class PositionMarket(str, enum.Enum):
+    stock = "stock"
+    future = "future"
+
+
+class Position(Base):
+    __tablename__ = "positions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    symbol = Column(String(20), nullable=False)
+    direction = Column(Enum(PositionDirection), nullable=False)
+    volume = Column(Float, nullable=False)
+    entry_price = Column(Float)
+    current_price = Column(Float)
+    unrealized_pnl = Column(Float)
+    market = Column(Enum(PositionMarket), default=PositionMarket.future)
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

@@ -1,0 +1,117 @@
+"""
+关键接口集成测试（计划「测试（可选）」）：登录、strategies、回测提交。
+"""
+import pytest
+
+
+def test_health(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok"}
+
+
+def test_login_success(client):
+    r = client.post("/api/auth/login", json={"username": "alex", "password": "123456"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert "token" in (data.get("data") or {})
+
+
+def test_login_fail(client):
+    r = client.post("/api/auth/login", json={"username": "alex", "password": "wrong12"})
+    assert r.status_code == 200
+    assert r.json().get("code") == 1003
+
+
+def test_get_strategies(client, token):
+    r = client.get("/api/strategies", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert "data" in data
+    assert "symbols" in data["data"]
+
+
+def test_put_strategies(client, token):
+    payload = {
+        "config": {
+            "symbols": [{"code": "rb2505", "market": "future", "liquidity": 1.0, "trend": 1.0, "volatility": 1.0, "enabled": True}],
+            "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000},
+        },
+        "password": "123456",
+    }
+    r = client.put("/api/strategies", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["code"] == 0
+
+
+def test_put_strategies_invalid_symbol(client, token):
+    payload = {
+        "config": {
+            "symbols": [{"code": "invalid", "market": "future", "liquidity": 1.0, "trend": 1.0, "volatility": 1.0, "enabled": True}],
+            "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000},
+        },
+        "password": "123456",
+    }
+    r = client.put("/api/strategies", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["code"] == 1001
+
+
+def test_post_backtest(client, token):
+    r = client.post(
+        "/api/backtest",
+        json={
+            "symbols": ["rb2505"],
+            "start_date": "2025-01-01",
+            "end_date": "2025-01-10",
+            "initial_capital": 100000,
+            "password": "123456",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert "task_id" in (data.get("data") or {})
+
+
+def test_get_backtest(client, token):
+    # 先创建任务
+    r0 = client.post(
+        "/api/backtest",
+        json={
+            "symbols": ["rb2505"],
+            "start_date": "2025-01-01",
+            "end_date": "2025-01-10",
+            "initial_capital": 100000,
+            "password": "123456",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r0.json()["code"] == 0
+    task_id = r0.json()["data"]["task_id"]
+    # 再查询
+    r = client.get(f"/api/backtest/{task_id}", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert data["data"]["status"] in ["running", "completed", "failed"]
+
+
+def test_get_account_summary(client, token):
+    r = client.get("/api/account/summary", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert "total_asset" in data["data"]
+    assert "today_pnl" in data["data"]
+
+
+def test_get_positions(client, token):
+    r = client.get("/api/positions", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert isinstance(data["data"], list)
