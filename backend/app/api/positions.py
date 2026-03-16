@@ -13,12 +13,13 @@ from app.core.operation_log import get_client_ip, log_operation
 
 # 延迟导入，避免启动时失败
 try:
-    from executor.future_executor import get_executor
+    from executor import get_future_executor, get_stock_executor
     EXECUTOR_AVAILABLE = True
 except Exception as e:
-    print(f"❌ 导入FutureExecutor失败: {e}")
+    print(f"❌ 导入Executor失败: {e}")
     EXECUTOR_AVAILABLE = False
-    get_executor = None
+    get_future_executor = None
+    get_stock_executor = None
 
 router = APIRouter(prefix="/positions", tags=["positions"])
 
@@ -33,15 +34,24 @@ def get_positions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if EXECUTOR_AVAILABLE and get_executor:
-        executor = get_executor()
-        if executor.connected:
-            try:
-                from app.models.position import Position as PositionModel
-                from app.models.account import Account as AccountModel
-                executor.sync_to_db(db)
-            except Exception as e:
-                print(f"同步持仓到数据库失败: {e}")
+    if EXECUTOR_AVAILABLE:
+        # 同步期货持仓
+        if get_future_executor:
+            future_executor = get_future_executor()
+            if future_executor.connected:
+                try:
+                    future_executor.sync_to_db(db)
+                except Exception as e:
+                    print(f"同步期货持仓到数据库失败: {e}")
+        
+        # 同步股票持仓
+        if get_stock_executor:
+            stock_executor = get_stock_executor()
+            if stock_executor.connected:
+                try:
+                    stock_executor.sync_to_db(db)
+                except Exception as e:
+                    print(f"同步股票持仓到数据库失败: {e}")
     
     rows = db.query(Position).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     data = [
@@ -69,33 +79,63 @@ def close_positions(
     if not verify_password(body.password, user.password_hash):
         return ApiResponse(code=1003, msg="密码错误", data=None)
     
-    if not EXECUTOR_AVAILABLE or not get_executor:
+    if not EXECUTOR_AVAILABLE:
         return ApiResponse(code=1005, msg="执行器不可用", data=None)
     
-    executor = get_executor()
-    if not executor.connected:
-        from app.models.account import FutureAccount
-        future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
-        if not future_account:
-            return ApiResponse(code=1006, msg="请先绑定期货账户", data=None)
-        
-        from app.core.encrypt import decrypt_account_password
-        password = decrypt_account_password(future_account.password_encrypted)
-        connected = executor.connect(future_account.account_id, password, is_sim=True)
-        if not connected:
-            return ApiResponse(code=1007, msg="连接期货账户失败", data=None)
+    # 连接执行器
+    if get_future_executor:
+        future_executor = get_future_executor()
+        if not future_executor.connected:
+            from app.models.account import FutureAccount
+            future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+            if future_account:
+                from app.core.encrypt import decrypt_account_password
+                password = decrypt_account_password(future_account.password_encrypted)
+                future_executor.connect(future_account.account_id, password, is_sim=True)
+    
+    if get_stock_executor:
+        stock_executor = get_stock_executor()
+        if not stock_executor.connected:
+            # 模拟连接股票账户
+            stock_executor.connect("stock_account", "password", is_sim=True)
     
     results = []
     for symbol in body.symbols:
-        order = executor.close_position(symbol)
+        # 获取持仓的市场类型
+        position = db.query(Position).filter(
+            Position.user_id == user.id,
+            Position.symbol == symbol
+        ).first()
+        
+        market = position.market.value if position and position.market else "future"
+        order = None
+        
+        if market == "stock" and get_stock_executor:
+            stock_executor = get_stock_executor()
+            if stock_executor.connected:
+                order = stock_executor.close_position(symbol)
+        else:
+            if get_future_executor:
+                future_executor = get_future_executor()
+                if future_executor.connected:
+                    order = future_executor.close_position(symbol)
+        
         results.append({
             "symbol": symbol,
             "success": order is not None,
             "order_id": order.order_id if order else None
         })
     
+    # 同步数据
     try:
-        executor.sync_to_db(db)
+        if get_future_executor:
+            future_executor = get_future_executor()
+            if future_executor.connected:
+                future_executor.sync_to_db(db)
+        if get_stock_executor:
+            stock_executor = get_stock_executor()
+            if stock_executor.connected:
+                stock_executor.sync_to_db(db)
     except Exception as e:
         print(f"同步数据失败: {e}")
     

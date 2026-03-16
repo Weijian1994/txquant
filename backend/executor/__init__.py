@@ -1,7 +1,7 @@
-# 期货模拟执行器（封装 TQSDK TqKq）
-# 实现见设计文档：登录快期、下单/撤单、查资金与持仓，同步到 Position/Order 表。
+"""
+执行器模块：提供不同市场的交易执行功能。
+"""
+from .future_executor import get_executor as get_future_executor
+from .stock_executor import get_stock_executor
 
-from .future_executor import FutureExecutor, get_executor
-
-__all__ = ['FutureExecutor', 'get_executor']
-
+__all__ = ["get_future_executor", "get_stock_executor"]

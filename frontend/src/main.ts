@@ -4,12 +4,23 @@ import App from './App.vue'
 import router from './router'
 import './style.css'
 import './styles/design-tokens.css'
-import 'vant/lib/index.css'
 import './styles/vant-overlay-blur.css'
-import * as vant from 'vant'
+
+// 按需导入vant组件
+import { Toast, Dialog, Popup, Switch } from 'vant'
+import 'vant/lib/toast/style'
+import 'vant/lib/dialog/style'
+import 'vant/lib/popup/style'
+import 'vant/lib/switch/style'
 
 const app = createApp(App)
 app.use(createPinia())
 app.use(router)
-app.use(vant)
+
+// 注册vant组件
+app.use(Toast)
+app.use(Dialog)
+app.use(Popup)
+app.use(Switch)
+
 app.mount('#app')

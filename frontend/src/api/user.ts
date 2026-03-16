@@ -6,10 +6,10 @@ export function getAccountSummary() {
 }
 
 export function getAccountFuture() {
-  return request.get<ApiResponse<{ account_id: string; mode: string }>>('/api/account/future')
+  return request.get<ApiResponse<{ account_id: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string }>>('/api/account/future')
 }
 
-export function putAccountFuture(data: { account_id: string; password: string; mode: string; login_pwd: string }) {
+export function putAccountFuture(data: { account_id: string; password: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string; login_pwd: string }) {
   return request.put<ApiResponse<unknown>>('/api/account/future', data)
 }
 
@@ -17,8 +17,20 @@ export function testAccountFuture(account_id: string, password: string) {
   return request.post<ApiResponse<{ connected: boolean }>>('/api/account/future/test', { account_id, password })
 }
 
+export function getAccountStock() {
+  return request.get<ApiResponse<{ account_id: string; broker_id?: string; mode: string }>>('/api/account/stock')
+}
+
+export function putAccountStock(data: { account_id: string; password: string; broker_id?: string; mode: string; login_pwd: string }) {
+  return request.put<ApiResponse<unknown>>('/api/account/stock', data)
+}
+
+export function testAccountStock(account_id: string, password: string) {
+  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/stock/test', { account_id, password })
+}
+
 export function getComplianceFuture() {
-  return request.get<ApiResponse<Record<string, unknown>>('/api/compliance/future')
+  return request.get<ApiResponse<Record<string, unknown>>>('/api/compliance/future')
 }
 
 export function postComplianceReport(data: Record<string, unknown>) {

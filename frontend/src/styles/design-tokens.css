@@ -1,19 +1,65 @@
 /* 天行量化 · 设计 Token（与原型一致） */
 :root {
+  /* 主色调 */
   --color-text: #0f172a;
-  --color-muted: #64748b;
+  --color-text-light: #64748b;
+  --color-text-muted: #94a3b8;
   --color-primary: #2563eb;
+  --color-primary-light: #3b82f6;
+  --color-primary-dark: #1d4ed8;
   --color-danger: #ef4444;
+  --color-danger-light: #f87171;
   --color-success: #10b981;
-  --color-bg: #f5f7fa;
+  --color-success-light: #34d399;
+  --color-warning: #f59e0b;
+  --color-warning-light: #fbbf24;
+  
+  /* 背景色 */
+  --color-bg: #f8fafc;
   --color-bg-light: #f1f5f9;
+  --color-bg-white: #ffffff;
+  
+  /* 边框色 */
   --color-border: #e2e8f0;
   --color-border-light: #f0f0f0;
-  --radius-card: 20px;
+  --color-border-dark: #cbd5e1;
+  
+  /* 圆角 */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
   --radius-asset: 28px;
   --radius-btn: 30px;
-  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.02);
-  --shadow-asset: 0 8px 20px rgba(0, 0, 0, 0.02);
+  
+  /* 阴影 */
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.03);
+  --shadow-asset: 0 8px 24px rgba(0, 0, 0, 0.04);
+  
+  /* 间距 */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  
+  /* 字体 */
+  --font-family: 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
+  --font-size-xs: 12px;
+  --font-size-sm: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+  --font-size-3xl: 30px;
+  
+  /* 过渡动画 */
+  --transition-fast: 0.15s ease;
+  --transition-normal: 0.2s ease;
+  --transition-slow: 0.3s ease;
 }
 
 /* 公共 header-icon 样式（40x40、圆角 12px、背景） */
@@ -23,14 +69,635 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--color-bg-light);
   font-size: 20px;
-  color: var(--color-muted);
+  color: var(--color-text-light);
   cursor: pointer;
-  transition: background 0.2s, transform 0.1s;
+  transition: all var(--transition-normal);
 }
-.header-icon:active {
+
+.header-icon:hover {
   background: var(--color-border);
+  transform: translateY(-1px);
+}
+
+.header-icon:active {
+  background: var(--color-border-dark);
   transform: scale(0.96);
+}
+
+/* 通用卡片样式 */
+.card {
+  background: var(--color-bg-white);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-md);
+  margin-bottom: var(--space-md);
+  transition: all var(--transition-normal);
+}
+
+.card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+/* 通用按钮样式 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 24px;
+  border-radius: var(--radius-btn);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+  border: none;
+  outline: none;
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  color: white;
+}
+
+.btn-primary:hover {
+  background: var(--color-primary-dark);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.btn-danger {
+  background: var(--color-danger);
+  color: white;
+}
+
+.btn-danger:hover {
+  background: var(--color-danger-light);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+/* 盈利和亏损颜色 */
+.profit-positive {
+  color: var(--color-danger);
+}
+
+.profit-negative {
+  color: var(--color-success);
+}
+
+/* 模式标签 */
+.mode-tag {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  margin-bottom: var(--space-md);
+}
+
+.mode-tag.sim {
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--color-primary);
+}
+
+.mode-tag.live {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-success);
+}
+
+/* 资产卡片 */
+.asset-card {
+  background: var(--color-bg-white);
+  border-radius: var(--radius-asset);
+  padding: var(--space-lg);
+  margin-bottom: var(--space-lg);
+  box-shadow: var(--shadow-asset);
+  transition: all var(--transition-normal);
+}
+
+.asset-card:hover {
+  box-shadow: var(--shadow-lg);
+  transform: translateY(-2px);
+}
+
+.asset-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-md);
+}
+
+.asset-label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+}
+
+.asset-value {
+  font-size: var(--font-size-2xl);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+/* 开关样式 */
+.ios-switch {
+  position: relative;
+  width: 50px;
+  height: 28px;
+  background: var(--color-border);
+  border-radius: 14px;
+  transition: all var(--transition-normal);
+  cursor: pointer;
+}
+
+.ios-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 24px;
+  height: 24px;
+  background: white;
+  border-radius: 50%;
+  transition: all var(--transition-normal);
+  box-shadow: var(--shadow-sm);
+}
+
+.ios-switch.active {
+  background: var(--color-primary);
+}
+
+.ios-switch.active::before {
+  transform: translateX(22px);
+}
+
+/* 持仓列表 */
+.position-list {
+  min-height: 60px;
+  padding: 0 var(--space-md);
+}
+
+.position-item {
+  display: flex;
+  align-items: center;
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--color-border-light);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.position-item:hover {
+  background: rgba(0, 0, 0, 0.01);
+}
+
+.position-item:last-child {
+  border-bottom: none;
+}
+
+.position-checkbox {
+  margin-right: var(--space-md);
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.pos-content {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.pos-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.symbol {
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.direction-tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--color-primary);
+}
+
+.pos-detail {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+}
+
+.pos-mode-tag {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.pos-mode-tag.sim {
+  background: rgba(37, 99, 235, 0.1);
+  color: var(--color-primary);
+}
+
+.pos-mode-tag.live {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-success);
+}
+
+.pos-pnl {
+  font-weight: 500;
+  font-size: var(--font-size-md);
+}
+
+.position-empty {
+  padding: var(--space-xl);
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+/* 页面布局 */
+.page {
+  min-height: 100vh;
+  padding: var(--space-lg);
+  background: var(--color-bg);
+  font-family: var(--font-family);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-lg);
+}
+
+.header-title {
+  font-size: var(--font-size-xl);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: var(--space-lg) 0 var(--space-md) 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.section-title .muted {
+  font-size: var(--font-size-sm);
+  font-weight: normal;
+  color: var(--color-text-muted);
+}
+
+/* 底部导航栏 */
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 390px;
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  background: var(--color-bg-white);
+  box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.05);
+  border-top-left-radius: var(--radius-lg);
+  border-top-right-radius: var(--radius-lg);
+  padding: var(--space-sm) 0;
+  height: 60px;
+  z-index: 50;
+}
+
+.nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-light);
+  text-decoration: none;
+  font-size: var(--font-size-xs);
+  transition: all var(--transition-normal);
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-sm);
+}
+
+.nav-item:hover {
+  color: var(--color-primary);
+  background: rgba(37, 99, 235, 0.05);
+}
+
+.nav-item.active {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+/* 页面内容底部间距，避免被导航栏遮挡 */
+.page {
+  padding-bottom: 0;
+}
+
+/* 模态框样式 */
+.modal {
+  padding: 24px 24px 60px;
+  max-height: 85vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--color-bg-white);
+  box-sizing: border-box;
+  /* 添加底部安全区域 */
+  padding-bottom: calc(48px + env(safe-area-inset-bottom, 24px));
+}
+
+.modal-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--color-text);
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.modal-field {
+  margin-bottom: 16px;
+}
+
+.modal-label {
+  font-size: 14px;
+  color: var(--color-text-light);
+  margin-bottom: 8px;
+  font-weight: 500;
+  display: block;
+}
+
+.modal-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  font-size: 13px;
+  background: var(--color-bg-light);
+  transition: all var(--transition-normal);
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  font-family: var(--font-family);
+}
+
+.modal-input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  background: var(--color-bg-white);
+}
+
+.modal-buttons {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.modal-btn {
+  flex: 1;
+  padding: 12px;
+  border-radius: 28px;
+  text-align: center;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+  font-size: 14px;
+  border: none;
+  font-family: var(--font-family);
+}
+
+.modal-btn.confirm {
+  background: var(--color-primary);
+  color: white;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+}
+
+.modal-btn.confirm:active {
+  background: var(--color-primary-dark);
+  transform: scale(0.98);
+}
+
+.modal-btn.cancel {
+  background: var(--color-bg-light);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+
+.modal-btn.cancel:active {
+  background: var(--color-border);
+  transform: scale(0.98);
+}
+
+textarea.modal-input {
+  resize: vertical;
+  min-height: 80px;
+  line-height: 1.5;
+}
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+  .page {
+    padding: var(--space-md);
+  }
+  
+  .asset-value {
+    font-size: var(--font-size-xl);
+  }
+  
+  .header-title {
+    font-size: var(--font-size-lg);
+  }
+  
+  .section-title {
+    font-size: var(--font-size-md);
+  }
+  
+  .modal {
+    padding: 24px 20px 48px;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
+  }
+  
+  .modal-title {
+    font-size: 20px;
+    margin-bottom: 20px;
+  }
+  
+  .modal-field {
+    margin-bottom: 16px;
+  }
+  
+  .modal-input {
+    padding: 14px 16px;
+  }
+  
+  .modal-buttons {
+    margin-top: 24px;
+    gap: 12px;
+  }
+  
+  .modal-btn {
+    padding: 14px;
+  }
+  
+  /* 移动端触摸优化 */
+  .header-icon,
+  .btn,
+  .nav-item,
+  .position-item,
+  .menu-item,
+  .modal-btn {
+    -webkit-tap-highlight-color: transparent;
+  }
+  
+  /* 移动端滚动优化 */
+  .page,
+  .position-list,
+  .modal {
+    -webkit-overflow-scrolling: touch;
+  }
+  
+  /* 移动端文本渲染优化 */
+  .header-title,
+  .asset-value,
+  .user-name,
+  .modal-title {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  
+  /* 移动端输入框优化 */
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  input[type="date"],
+  textarea {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+  }
+  
+  /* 移动端复选框优化 */
+  input[type="checkbox"] {
+    -webkit-appearance: none;
+    background-color: white;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    width: 20px;
+    height: 20px;
+    position: relative;
+  }
+  
+  input[type="checkbox"]:checked {
+    background-color: var(--color-primary);
+    border-color: var(--color-primary);
+  }
+  
+  input[type="checkbox"]:checked::after {
+    content: '✓';
+    position: absolute;
+    color: white;
+    font-size: 14px;
+    font-weight: bold;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+  
+  /* 移动端选择框优化 */
+  select {
+    -webkit-appearance: none;
+  }
+}
+
+/* iPhone 13 及类似尺寸设备优化 */
+@media screen and (max-width: 390px) {
+  .page {
+    padding: 16px;
+  }
+  
+  .header {
+    margin-bottom: 16px;
+  }
+  
+  .header-title {
+    font-size: 22px;
+  }
+  
+  .header-icon {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+  
+  .asset-card {
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  
+  .asset-value {
+    font-size: 24px;
+  }
+  
+  .card {
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  
+  .section-title {
+    margin: 16px 0 12px 0;
+  }
+  
+  .position-item {
+    padding: 12px 0;
+  }
+  
+  .menu-item {
+    padding: 14px 0;
+  }
+  
+  .btn {
+    padding: 14px;
+  }
+  
+  .modal {
+    padding: 20px 16px 40px;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 24px));
+  }
+  
+  .modal-title {
+    font-size: 18px;
+    margin-bottom: 16px;
+  }
+  
+  .modal-field {
+    margin-bottom: 14px;
+  }
+  
+  .modal-input {
+    padding: 12px 14px;
+  }
+  
+  .modal-buttons {
+    margin-top: 20px;
+    gap: 10px;
+  }
+  
+  .modal-btn {
+    padding: 12px;
+  }
 }

@@ -6,8 +6,15 @@ import csv
 import time
 import pandas as pd
 from typing import List, Dict, Any
+from datetime import datetime
 
-# 尝试导入AKShare和TQSDK
+# 添加项目根目录到路径，以便使用本地的akshare和jsonpath
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+
+# 尝试导入本地的akshare和jsonpath
 try:
     import akshare as ak
     AKShare_AVAILABLE = True
@@ -20,6 +27,9 @@ try:
 except ImportError:
     TQSDK_AVAILABLE = False
 
+# 导入策略核心
+from strategy import TradingSystem
+
 
 class BacktestEngine:
     """回测引擎"""
@@ -29,7 +39,7 @@ class BacktestEngine:
         os.makedirs(self.data_dir, exist_ok=True)
     
     def get_future_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
-        """获取期货数据"""
+        """获取期货数据，如果TQSDK不可用则生成模拟数据"""
         if TQSDK_AVAILABLE:
             try:
                 # 使用TQSDK获取数据
@@ -55,24 +65,61 @@ class BacktestEngine:
                 # 关闭API
                 api.close()
                 
-                return df
+                if not df.empty:
+                    return df
             except Exception as e:
                 print(f"使用TQSDK获取数据失败: {e}")
-                return pd.DataFrame()
-        else:
-            print("TQSDK未安装，无法获取期货数据")
-            return pd.DataFrame()
+        
+        # TQSDK不可用或获取失败，生成模拟数据
+        print(f"生成模拟数据: {symbol}")
+        return self._generate_mock_data(symbol, start_date, end_date)
+    
+    def _generate_mock_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+        """生成模拟数据"""
+        start = pd.to_datetime(start_date)
+        end = pd.to_datetime(end_date)
+        dates = pd.date_range(start=start, end=end, freq='D')
+        
+        # 生成模拟价格数据，基于随机游走
+        import numpy as np
+        np.random.seed(42)  # 固定随机种子，保证可复现
+        
+        base_price = 3000  # 基准价格
+        prices = [base_price]
+        for _ in range(len(dates) - 1):
+            change = np.random.normal(0, 0.02)  # 日变化率
+            new_price = prices[-1] * (1 + change)
+            prices.append(new_price)
+        
+        # 生成OHLC数据
+        opens = prices[:-1] + [prices[0]]
+        closes = prices
+        highs = [max(o, c) * (1 + np.random.uniform(0, 0.01)) for o, c in zip(opens, closes)]
+        lows = [min(o, c) * (1 - np.random.uniform(0, 0.01)) for o, c in zip(opens, closes)]
+        volumes = np.random.randint(1000, 10000, len(dates))
+        
+        df = pd.DataFrame({
+            'datetime': dates,
+            'open': opens,
+            'high': highs,
+            'low': lows,
+            'close': closes,
+            'volume': volumes
+        })
+        
+        return df
     
     def get_stock_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
         """获取股票数据"""
         if AKShare_AVAILABLE:
             try:
                 # 使用AKShare获取数据
+                print(f"使用AKShare获取数据: {symbol}")
                 df = ak.stock_zh_a_hist(
                     symbol=symbol,
                     period="daily",
-                    start_date=start_date,
-                    end_date=end_date,
+                    start_date=start_date.replace('-', ''),
+                    end_date=end_date.replace('-', ''),
                     adjust="qfq"
                 )
                 
@@ -95,13 +142,83 @@ class BacktestEngine:
                 return df
             except Exception as e:
                 print(f"使用AKShare获取数据失败: {e}")
-                return pd.DataFrame()
-        else:
-            print("AKShare未安装，无法获取股票数据")
-            return pd.DataFrame()
+        
+        # AKShare不可用或获取失败，生成模拟数据
+        print(f"生成模拟数据: {symbol}")
+        return self._generate_mock_data(symbol, start_date, end_date)
     
-    def execute_strategy(self, df: pd.DataFrame, initial_capital: float) -> Dict[str, Any]:
-        """执行策略"""
+    def _calculate_stats(self, trades: List[Dict]) -> Dict[str, Any]:
+        """计算回测统计指标"""
+        if not trades:
+            return {
+                'total_trades': 0,
+                'win_rate': 0,
+                'total_pnl': 0,
+                'max_drawdown': 0,
+                'avg_win': 0,
+                'avg_loss': 0,
+                'profit_factor': 0
+            }
+        
+        # 筛选已平仓交易
+        closed_trades = [t for t in trades if t.get('status') == 'closed']
+        
+        if not closed_trades:
+            return {
+                'total_trades': 0,
+                'win_rate': 0,
+                'total_pnl': 0,
+                'max_drawdown': 0,
+                'avg_win': 0,
+                'avg_loss': 0,
+                'profit_factor': 0
+            }
+        
+        total_trades = len(closed_trades)
+        winning_trades = [t for t in closed_trades if t.get('pnl', 0) > 0]
+        losing_trades = [t for t in closed_trades if t.get('pnl', 0) <= 0]
+        
+        win_rate = len(winning_trades) / total_trades if total_trades > 0 else 0
+        total_pnl = sum(t.get('pnl', 0) for t in closed_trades)
+        
+        avg_win = sum(t.get('pnl', 0) for t in winning_trades) / len(winning_trades) if winning_trades else 0
+        avg_loss = sum(t.get('pnl', 0) for t in losing_trades) / len(losing_trades) if losing_trades else 0
+        
+        total_win = sum(t.get('pnl', 0) for t in winning_trades)
+        total_loss = abs(sum(t.get('pnl', 0) for t in losing_trades))
+        profit_factor = total_win / total_loss if total_loss > 0 else float('inf')
+        
+        # 计算最大回撤
+        sorted_trades = sorted(closed_trades, key=lambda x: x.get('timestamp', datetime.now()))
+        cumulative_pnl = []
+        current_pnl = 0
+        peak = 0
+        max_drawdown = 0
+        
+        for trade in sorted_trades:
+            current_pnl += trade.get('pnl', 0)
+            cumulative_pnl.append(current_pnl)
+            
+            if current_pnl > peak:
+                peak = current_pnl
+            
+            if peak > 0:
+                drawdown = (peak - current_pnl) / peak
+                if drawdown > max_drawdown:
+                    max_drawdown = drawdown
+        
+        return {
+            'total_trades': total_trades,
+            'win_rate': win_rate,
+            'total_pnl': total_pnl,
+            'max_drawdown': max_drawdown,
+            'avg_win': avg_win,
+            'avg_loss': avg_loss,
+            'profit_factor': profit_factor
+        }
+    
+    def execute_strategy(self, symbol: str, df: pd.DataFrame, initial_capital: float) -> Dict[str, Any]:
+        """执行策略 - 使用TradingSystem"""
         if df.empty:
             return {
                 'status': 'failed',
@@ -110,125 +227,111 @@ class BacktestEngine:
                 'trades': []
             }
         
-        # 初始化回测参数
-        capital = initial_capital
-        position = 0
-        trades = []
-        
-        # 简单的移动平均线策略
-        df['ma5'] = df['close'].rolling(window=5).mean()
-        df['ma20'] = df['close'].rolling(window=20).mean()
-        
-        for i in range(1, len(df)):
-            # 金叉：MA5上穿MA20
-            if df['ma5'].iloc[i] > df['ma20'].iloc[i] and df['ma5'].iloc[i-1] <= df['ma20'].iloc[i-1]:
-                if position == 0:
-                    # 买入
-                    position = capital / df['close'].iloc[i]
-                    capital = 0
-                    trades.append({
-                        'datetime': df['datetime'].iloc[i],
-                        'action': 'buy',
-                        'price': df['close'].iloc[i],
-                        'volume': position,
-                        'capital': capital
-                    })
-            # 死叉：MA5下穿MA20
-            elif df['ma5'].iloc[i] < df['ma20'].iloc[i] and df['ma5'].iloc[i-1] >= df['ma20'].iloc[i-1]:
-                if position > 0:
-                    # 卖出
-                    capital = position * df['close'].iloc[i]
-                    trades.append({
-                        'datetime': df['datetime'].iloc[i],
-                        'action': 'sell',
-                        'price': df['close'].iloc[i],
-                        'volume': position,
-                        'capital': capital
-                    })
-                    position = 0
-        
-        # 回测结束时卖出所有持仓
-        if position > 0:
-            capital = position * df['close'].iloc[-1]
-            trades.append({
-                'datetime': df['datetime'].iloc[-1],
-                'action': 'sell',
-                'price': df['close'].iloc[-1],
-                'volume': position,
-                'capital': capital
-            })
-            position = 0
-        
-        # 计算回测统计指标
-        total_return = (capital - initial_capital) / initial_capital * 100
-        max_drawdown = 0
-        peak = initial_capital
-        
-        for trade in trades:
-            if trade['action'] == 'sell':
-                current_capital = trade['capital']
-                if current_capital > peak:
-                    peak = current_capital
-                drawdown = (peak - current_capital) / peak * 100
-                if drawdown > max_drawdown:
-                    max_drawdown = drawdown
-        
-        stats = {
-            'initial_capital': initial_capital,
-            'final_capital': capital,
-            'total_return': total_return,
-            'max_drawdown': max_drawdown,
-            'trade_count': len(trades) // 2  # 每笔完整交易包含买入和卖出
-        }
-        
-        return {
-            'status': 'completed',
-            'message': '回测完成',
-            'stats': stats,
-            'trades': trades
-        }
+        try:
+            if TradingSystem is None:
+                raise ImportError("TradingSystem未加载成功")
+            
+            # 初始化交易系统
+            system = TradingSystem(total_capital=initial_capital)
+            
+            # 设置datetime为索引（如果还没有的话）
+            if 'datetime' in df.columns and not isinstance(df.index, pd.DatetimeIndex):
+                df = df.set_index('datetime')
+            
+            # 执行策略
+            print(f"\n执行回测策略: {symbol}")
+            system.execute_strategy(symbol, df)
+            
+            # 获取交易记录
+            trades = system.executor.trade_log
+            
+            # 计算统计指标
+            stats = self._calculate_stats(trades)
+            
+            return {
+                'status': 'completed',
+                'message': '回测完成',
+                'stats': stats,
+                'trades': trades
+            }
+            
+        except Exception as e:
+            print(f"策略执行失败: {e}")
+            import traceback
+            traceback.print_exc()
+            return {
+                'status': 'failed',
+                'message': f'策略执行失败: {str(e)}',
+                'stats': {},
+                'trades': []
+            }
     
     def generate_csv(self, trades: List[Dict[str, Any]], file_path: str) -> bool:
         """生成回测结果CSV文件"""
         try:
-            with open(file_path, 'w', newline='', encoding='utf-8') as f:
+            with open(file_path, 'w', newline='', encoding='utf-8-sig') as f:
                 writer = csv.writer(f)
                 # 写入表头
-                writer.writerow(['datetime', 'action', 'price', 'volume', 'capital'])
+                writer.writerow(['datetime', 'symbol', 'direction', 'entry_price', 'stop_loss', 'take_profit', 'position_size', 'pnl', 'exit_reason', 'market_stage', 'trade_role'])
                 # 写入交易数据
                 for trade in trades:
                     writer.writerow([
-                        trade['datetime'],
-                        trade['action'],
-                        trade['price'],
-                        trade['volume'],
-                        trade['capital']
+                        trade.get('timestamp', ''),
+                        trade.get('symbol', ''),
+                        trade.get('direction', ''),
+                        trade.get('entry_price', ''),
+                        trade.get('stop_loss', ''),
+                        trade.get('take_profit', ''),
+                        trade.get('position_size', ''),
+                        trade.get('pnl', ''),
+                        trade.get('exit_reason', ''),
+                        trade.get('market_stage', ''),
+                        trade.get('trade_role', '')
                     ])
             print(f"CSV文件生成成功: {file_path}")
             return True
         except Exception as e:
             print(f"CSV文件生成失败: {e}")
+            import traceback
+            traceback.print_exc()
             return False
     
     def run_backtest(self, symbols: List[str], start_date: str, end_date: str, initial_capital: float) -> Dict[str, Any]:
         """运行回测"""
-        results = {}
         all_trades = []
+        results = {}
+        
+        # 为每个品种分配资金
+        capital_per_symbol = initial_capital / len(symbols) if symbols else initial_capital
         
         for symbol in symbols:
+            print(f"\n{'='*60}")
+            print(f"回测品种: {symbol}")
+            print(f"{'='*60}")
+            
+            # 获取数据
             if len(symbol) == 6 and symbol.isdigit():
                 df = self.get_stock_data(symbol, start_date, end_date)
             else:
                 df = self.get_future_data(symbol, start_date, end_date)
             
-            result = self.execute_strategy(df, initial_capital / len(symbols))
+            if df.empty:
+                print(f"警告: {symbol} 数据为空，跳过")
+                continue
+            
+            # 执行策略
+            result = self.execute_strategy(symbol, df, capital_per_symbol)
             results[symbol] = result
-            all_trades.extend(result['trades'])
+            
+            if result['status'] == 'completed':
+                all_trades.extend(result['trades'])
         
-        total_initial = initial_capital
-        total_final = sum([r['stats']['final_capital'] for r in results.values()]) if results else initial_capital
-        total_return = (total_final - total_initial) / total_initial * 100 if total_initial > 0 else 0
+        # 计算总体统计
+        total_stats = self._calculate_stats(all_trades)
+        total_stats['initial_capital'] = initial_capital
+        total_stats['final_capital'] = initial_capital + total_stats.get('total_pnl', 0)
         
+        # 生成CSV
         timestamp = int(time.time())
         csv_filename = f"backtest_{timestamp}.csv"
         csv_file = os.path.join(self.data_dir, csv_filename)
@@ -237,12 +340,7 @@ class BacktestEngine:
         return {
             'status': 'completed',
             'results': results,
-            'stats': {
-                'initial_capital': total_initial,
-                'final_capital': total_final,
-                'total_return': total_return,
-                'total_trades': len(all_trades) // 2 if all_trades else 0
-            },
+            'stats': total_stats,
             'csv_file': csv_filename
         }
 

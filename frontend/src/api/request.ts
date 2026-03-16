@@ -7,10 +7,25 @@ const request = axios.create({
 })
 
 request.interceptors.request.use((config) => {
+  // 检查配置是否存在
+  if (!config) {
+    return config
+  }
+  
+  // 添加token
   const token = localStorage.getItem('token')
   if (token) {
+    config.headers = config.headers || {}
     config.headers.Authorization = `Bearer ${token}`
   }
+  
+  // 确保Content-Type设置
+  if (config.method?.toLowerCase() === 'post' || config.method?.toLowerCase() === 'put') {
+    if (!config.headers['Content-Type'] && !config.headers['content-type']) {
+      config.headers['Content-Type'] = 'application/json'
+    }
+  }
+  
   return config
 })
 
@@ -24,19 +39,59 @@ function getApiMsg(data: any): string | undefined {
 request.interceptors.response.use(
   (res) => res,
   (err) => {
+    // 处理网络错误
+    if (!err.response) {
+      if (err.code === 'ECONNABORTED') {
+        showToast('请求超时，请稍后重试')
+      } else if (err.code === 'ERR_NETWORK') {
+        showToast('网络错误，请检查网络连接')
+      } else {
+        showToast('请求失败，请稍后重试')
+      }
+      return Promise.reject(err)
+    }
+    
     const data = err.response?.data
     const code = getApiCode(data)
     const msg = getApiMsg(data)
-    if (err.response?.status === 401 || code === 1002) {
+    const status = err.response?.status
+    
+    // 处理401错误
+    if (status === 401 || code === 1002) {
       localStorage.removeItem('token')
       window.location.href = '/login'
     }
+    
+    // 处理403错误
+    if (status === 403) {
+      showToast('权限不足')
+    }
+    
+    // 处理404错误
+    if (status === 404) {
+      showToast('请求的资源不存在')
+    }
+    
+    // 处理500错误
+    if (status === 500) {
+      showToast('服务器内部错误')
+    }
+    
+    // 处理特定错误码
     if (code === 1003) {
       showToast('密码错误')
     }
-    if (err.response?.status === 429 && (code === 9000 || data?.detail?.code === 9000)) {
+    
+    // 处理请求频率限制
+    if (status === 429 && (code === 9000 || data?.detail?.code === 9000)) {
       showToast(msg || '登录失败次数过多，请15分钟后再试')
     }
+    
+    // 处理其他错误
+    if (msg) {
+      showToast(msg)
+    }
+    
     return Promise.reject(err)
   }
 )

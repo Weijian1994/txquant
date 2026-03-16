@@ -2,6 +2,10 @@
 pytest 配置。使用独立测试库，避免污染开发库。
 """
 import os
+import sys
+
+# 添加backend目录到Python搜索路径
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 # 在导入 app 前设置，使测试使用独立 DB 文件
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_txquant.db")

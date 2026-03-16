@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { useRoute } from 'vue-router'
-import { computed } from 'vue'
+import { computed, ref, provide } from 'vue'
+import BottomNav from './components/BottomNav.vue'
 
 const route = useRoute()
 const showNav = computed(() => ['Home', 'Config', 'Profile'].includes(route.name as string))
+const showModal = ref(false)
+
+// 提供控制模态框显示状态的方法
+provide('modal', {
+  show: () => {
+    showModal.value = true
+  },
+  hide: () => {
+    showModal.value = false
+  }
+})
 </script>
 
 <template>
   <div id="app">
-    <router-view />
-    <div v-if="showNav" class="bottom-nav">
-      <router-link to="/home" class="nav-item" :class="{ active: route.path === '/home' }">🏠 首页</router-link>
-      <router-link to="/config" class="nav-item" :class="{ active: route.path === '/config' }">📋 配置</router-link>
-      <router-link to="/profile" class="nav-item" :class="{ active: route.path === '/profile' }">👤 我的</router-link>
+    <div class="content-wrapper">
+      <router-view />
     </div>
+    <BottomNav v-if="showNav && !showModal" />
   </div>
 </template>
 
@@ -27,10 +37,13 @@ const showNav = computed(() => ['Home', 'Config', 'Profile'].includes(route.name
   margin: 0 auto;
   min-height: 100vh;
   background: #f5f7fa;
+  position: relative;
 }
 
-.nav-item {
-  color: inherit;
-  text-decoration: none;
+.content-wrapper {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
 }
+
 </style>

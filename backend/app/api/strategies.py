@@ -20,10 +20,28 @@ STOCK_CODE_RE = re.compile(r"^\d{6}\.(?:SH|SZ)$")
 
 
 def _require_password(user: User, password: str) -> bool:
+    """验证用户密码
+    
+    Args:
+        user: 用户对象
+        password: 密码字符串
+    
+    Returns:
+        bool: 密码是否正确
+    """
     return verify_password(password, user.password_hash)
 
 
 def _validate_symbol_code(code: str, market: str) -> bool:
+    """验证品种代码格式
+    
+    Args:
+        code: 品种代码
+        market: 市场类型 (future 或 stock)
+    
+    Returns:
+        bool: 代码格式是否正确
+    """
     if market == "future":
         return bool(FUTURE_CODE_RE.match(code.strip()))
     if market == "stock":
@@ -36,6 +54,15 @@ def get_strategies(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
+    """获取策略配置
+    
+    Args:
+        db: 数据库会话
+        user_id: 当前用户ID
+    
+    Returns:
+        ApiResponse: 包含策略配置的响应
+    """
     row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
     if not row:
         default = {"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}, "status": "paused"}
@@ -54,6 +81,17 @@ def put_strategies(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """更新策略配置
+    
+    Args:
+        body: 包含策略配置的请求体
+        request: HTTP请求对象
+        db: 数据库会话
+        user: 当前登录用户
+    
+    Returns:
+        ApiResponse: 操作结果响应
+    """
     if not _require_password(user, body.password):
         return ApiResponse(code=1003, msg="密码错误", data=None)
     for s in body.config.symbols:
@@ -79,6 +117,17 @@ def start_all(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """启动所有策略
+    
+    Args:
+        body: 包含密码的请求体
+        request: HTTP请求对象
+        db: 数据库会话
+        user: 当前登录用户
+    
+    Returns:
+        ApiResponse: 操作结果响应
+    """
     if not _require_password(user, body.password):
         return ApiResponse(code=1003, msg="密码错误", data=None)
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
@@ -99,6 +148,17 @@ def pause_all(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """暂停所有策略
+    
+    Args:
+        body: 包含密码的请求体
+        request: HTTP请求对象
+        db: 数据库会话
+        user: 当前登录用户
+    
+    Returns:
+        ApiResponse: 操作结果响应
+    """
     if not _require_password(user, body.password):
         return ApiResponse(code=1003, msg="密码错误", data=None)
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()

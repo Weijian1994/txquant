@@ -2,73 +2,202 @@ import { ref, onUnmounted } from 'vue'
 
 const MIN_DELAY = 1000
 const MAX_DELAY = 30000
+const MAX_RECONNECT_ATTEMPTS = 10
+const HEARTBEAT_INTERVAL = 30000 // 30秒心跳
+
+/**
+ * WebSocket 连接状态
+ */
+export type WebSocketStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
 /**
  * WebSocket 自动重连（指数退避），用于首页资产/持仓推送等。
- * 使用方式：const { connected, connect, disconnect } = useWebSocket(url, onMessage)
+ * 使用方式：const { status, connected, connect, disconnect } = useWebSocket(url, onMessage)
  * 在 onUnmounted 时调用 disconnect()。
  */
 export function useWebSocket(
   url: string,
-  onMessage?: (data: unknown) => void
+  onMessage?: (data: unknown) => void,
+  onStatusChange?: (status: WebSocketStatus) => void
 ) {
+  const status = ref<WebSocketStatus>('disconnected')
   const connected = ref(false)
   let ws: WebSocket | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let nextDelay = MIN_DELAY
+  let reconnectAttempts = 0
 
-  function connect() {
-    if (ws?.readyState === WebSocket.OPEN) return
-    ws = new WebSocket(url)
-    ws.onopen = () => {
-      connected.value = true
-      nextDelay = MIN_DELAY
-    }
-    ws.onmessage = (ev) => {
+  // 发送心跳
+  function sendHeartbeat() {
+    if (ws?.readyState === WebSocket.OPEN) {
       try {
-        const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
-        onMessage?.(data)
-      } catch {
-        // ignore parse error
+        ws.send(JSON.stringify({ type: 'ping' }))
+      } catch (error) {
+        console.error('发送心跳失败:', error)
+        handleError()
       }
     }
-    ws.onclose = () => {
-      connected.value = false
-      ws = null
-      if (reconnectTimer != null) return
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null
-        connect()
-        nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
-      }, nextDelay)
+  }
+
+  // 启动心跳
+  function startHeartbeat() {
+    stopHeartbeat()
+    heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL)
+  }
+
+  // 停止心跳
+  function stopHeartbeat() {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer)
+      heartbeatTimer = null
     }
-    ws.onerror = () => {
-      // onclose 会随后触发，由 onclose 统一重连
+  }
+
+  // 处理错误
+  function handleError() {
+    if (status.value !== 'error') {
+      status.value = 'error'
+      onStatusChange?.('error')
+    }
+  }
+
+  function connect() {
+    // 检查URL是否有效
+    if (!url || typeof url !== 'string') {
+      console.error('WebSocket URL 无效')
+      handleError()
+      return
+    }
+
+    // 避免重复连接
+    if (ws?.readyState === WebSocket.OPEN || status.value === 'connecting') return
+
+    // 重置状态
+    status.value = 'connecting'
+    onStatusChange?.('connecting')
+    connected.value = false
+
+    try {
+      ws = new WebSocket(url)
+      
+      ws.onopen = () => {
+        console.log('WebSocket 连接成功')
+        status.value = 'connected'
+        connected.value = true
+        onStatusChange?.('connected')
+        nextDelay = MIN_DELAY
+        reconnectAttempts = 0
+        startHeartbeat()
+      }
+      
+      ws.onmessage = (ev) => {
+        try {
+          const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
+          // 忽略心跳响应
+          if (data?.type === 'pong') return
+          onMessage?.(data)
+        } catch (error) {
+          console.error('WebSocket 消息解析失败:', error)
+          // 忽略解析错误，继续运行
+        }
+      }
+      
+      ws.onclose = (event) => {
+        console.log('WebSocket 连接关闭:', event.code, event.reason)
+        status.value = 'disconnected'
+        connected.value = false
+        onStatusChange?.('disconnected')
+        ws = null
+        stopHeartbeat()
+        
+        // 尝试重连
+        if (reconnectTimer != null) return
+        if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+          reconnectAttempts++
+          console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`)
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null
+            connect()
+            nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
+          }, nextDelay)
+        } else {
+          console.error('WebSocket 重连失败，已达到最大尝试次数')
+          handleError()
+        }
+      }
+      
+      ws.onerror = (error) => {
+        console.error('WebSocket 错误:', error)
+        handleError()
+      }
+    } catch (error) {
+      console.error('WebSocket 连接失败:', error)
+      status.value = 'error'
+      onStatusChange?.('error')
+      connected.value = false
+      
+      // 尝试重连
+      if (reconnectTimer != null) return
+      if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+        reconnectAttempts++
+        console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`)
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null
+          connect()
+          nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
+        }, nextDelay)
+      }
     }
   }
 
   function disconnect() {
+    console.log('WebSocket 断开连接')
+    // 清除定时器
     if (reconnectTimer != null) {
       clearTimeout(reconnectTimer)
       reconnectTimer = null
     }
+    stopHeartbeat()
+    
+    // 关闭连接
     if (ws) {
-      ws.close()
+      try {
+        ws.close(1000, 'User initiated disconnect')
+      } catch (error) {
+        console.error('关闭 WebSocket 连接失败:', error)
+      }
       ws = null
     }
+    
+    // 重置状态
+    status.value = 'disconnected'
     connected.value = false
+    onStatusChange?.('disconnected')
+    reconnectAttempts = 0
   }
 
+  // 页面卸载时清理
   onUnmounted(() => disconnect())
 
-  return { connected, connect, disconnect }
+  return { status, connected, connect, disconnect }
 }
 
 /**
  * 构建带 token 的 WS URL（与当前页面同源，依赖 vite proxy /ws 或生产环境同源）
  */
 export function buildWsUrl(token: string): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const host = window.location.host
-  return `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`
+  if (!token) {
+    console.error('WebSocket token 为空')
+    return ''
+  }
+  
+  try {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const host = window.location.host
+    return `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`
+  } catch (error) {
+    console.error('构建 WebSocket URL 失败:', error)
+    return ''
+  }
 }

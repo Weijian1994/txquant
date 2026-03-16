@@ -21,7 +21,11 @@ def _login_rate_limit_enabled() -> bool:
 
 @router.get("/status")
 def auth_status():
-    """登录排查：确认当前后端限流状态。"""
+    """登录排查：确认当前后端限流状态。
+    
+    Returns:
+        dict: 包含限流状态的响应
+    """
     return {"ok": True, "rate_limit_enabled": _login_rate_limit_enabled()}
 
 
@@ -32,6 +36,17 @@ def put_password(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """修改用户密码
+    
+    Args:
+        body: 包含原密码和新密码的请求体
+        request: HTTP请求对象
+        db: 数据库会话
+        user: 当前登录用户
+    
+    Returns:
+        ApiResponse: 操作结果响应
+    """
     if not verify_password(body.password, user.password_hash):
         return ApiResponse(code=1003, msg="密码错误", data=None)
     if not verify_password(body.old_pwd, user.password_hash):
@@ -44,6 +59,16 @@ def put_password(
 
 @router.post("/login")
 def login(request_body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    """用户登录
+    
+    Args:
+        request_body: 包含用户名和密码的登录请求
+        request: HTTP请求对象
+        db: 数据库会话
+    
+    Returns:
+        ApiResponse: 包含JWT令牌的登录响应
+    """
     ip = get_client_ip(request)
     user = db.query(User).filter(User.username == request_body.username).first()
     if not user or not verify_password(request_body.password, user.password_hash):

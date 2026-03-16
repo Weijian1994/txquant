@@ -1,6 +1,12 @@
 import os
 import sys
+import logging
 from contextlib import asynccontextmanager
+
+# 初始化日志
+from app.core.logging import setup_logging
+setup_logging()
+logger = logging.getLogger(__name__)
 
 # 添加executor目录到Python搜索路径
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,21 +72,18 @@ try:
 except Exception as e:
     print(f"❌ 导入ws模块失败: {e}")
 
-from app.api import auth, strategies, account, compliance, backtest, user, positions, orders, ws
 from app.config import settings
 from app.core.security import get_password_hash
 from app.models.user import User
-from app.models.strategy import Strategy
-from app.models.account import FutureAccount
-from app.models.compliance import ComplianceFuture
-from app.models.backtest import BacktestTask
-from app.models.order import Order
-from app.models.operation_log import OperationLog
-from app.models.position import Position
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 初始化日志
+    setup_logging()
+    logger.info("系统启动中...")
+    
+    # 创建数据库表
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
@@ -90,23 +93,32 @@ async def lifespan(app: FastAPI):
             if username and password:
                 db.add(User(username=username, password_hash=get_password_hash(password)))
                 db.commit()
+                logger.info(f"创建初始用户: {username}")
     finally:
         db.close()
+    
     # 方便确认 .env 是否生效（登录限流开/关）
     limit = "enabled" if getattr(settings, "login_rate_limit_enabled", False) else "disabled"
-    print(f"Login rate limit: {limit}", file=sys.stderr, flush=True)
+    logger.info(f"Login rate limit: {limit}")
+    
+    # 启动系统监控
+    logger.info("系统监控启动")
+    
     yield
-    # shutdown if any
+    
+    # 系统关闭
+    logger.info("系统正在关闭...")
+    logger.info("系统已关闭")
 
 
 app = FastAPI(title="天行量化", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=["http://localhost", "http://localhost:5173", "http://127.0.0.1", "http://127.0.0.1:5173"],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 app.include_router(auth.router, prefix="/api")

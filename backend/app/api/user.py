@@ -1,14 +1,13 @@
 import os
-import shutil
 from fastapi import APIRouter, Depends, UploadFile, File
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.user import User
 from app.schemas.common import ApiResponse
-from app.schemas.user import UsernamePutRequest, PasswordPutRequest
+from app.schemas.user import UsernamePutRequest
 from app.core.deps import get_current_user
-from app.core.security import verify_password, get_password_hash
+from app.core.security import verify_password
 from app.config import settings
 
 router = APIRouter(prefix="/user", tags=["user"])

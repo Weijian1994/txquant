@@ -3,9 +3,9 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models.user import User
-from app.models.account import FutureAccount, FutureMode, Account
+from app.models.account import FutureAccount, FutureMode, StockAccount, StockMode, Account
 from app.schemas.common import ApiResponse
-from app.schemas.account import FutureAccountPutRequest, FutureAccountTestRequest
+from app.schemas.account import FutureAccountPutRequest, FutureAccountTestRequest, StockAccountPutRequest, StockAccountTestRequest
 from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.core.encrypt import encrypt_account_password, decrypt_account_password
@@ -19,6 +19,15 @@ except Exception as e:
     print(f"❌ 导入FutureExecutor失败: {e}")
     EXECUTOR_AVAILABLE = False
     get_executor = None
+
+# 延迟导入，避免启动时失败
+try:
+    from executor.stock_executor import get_stock_executor
+    STOCK_EXECUTOR_AVAILABLE = True
+except Exception as e:
+    print(f"❌ 导入StockExecutor失败: {e}")
+    STOCK_EXECUTOR_AVAILABLE = False
+    get_stock_executor = None
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -62,11 +71,16 @@ def get_future_account(
 ):
     row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
     if not row:
-        return ApiResponse(code=0, msg="success", data={"account_id": "", "mode": "sim"})
+        return ApiResponse(code=0, msg="success", data={"account_id": "", "ctp_app_id": None, "ctp_auth_code": None, "mode": "sim"})
     return ApiResponse(
         code=0,
         msg="success",
-        data={"account_id": row.account_id, "mode": row.mode.value},
+        data={
+            "account_id": row.account_id,
+            "ctp_app_id": row.ctp_app_id,
+            "ctp_auth_code": row.ctp_auth_code,
+            "mode": row.mode.value,
+        },
     )
 
 
@@ -86,12 +100,16 @@ def put_future_account(
             user_id=user.id,
             account_id=body.account_id,
             password_encrypted=encrypted,
+            ctp_app_id=body.ctp_app_id,
+            ctp_auth_code=body.ctp_auth_code,
             mode=FutureMode(body.mode) if body.mode in ("sim",) else FutureMode.sim,
         )
         db.add(row)
     else:
         row.account_id = body.account_id
         row.password_encrypted = encrypted
+        row.ctp_app_id = body.ctp_app_id
+        row.ctp_auth_code = body.ctp_auth_code
         row.mode = FutureMode(body.mode) if body.mode in ("sim",) else FutureMode.sim
     db.commit()
     log_operation(db, user.id, "save_future_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
@@ -114,6 +132,82 @@ def test_future_account(body: FutureAccountTestRequest):
                         code=0,
                         msg="连接成功",
                         data={"connected": True, "balance": account.balance}
+                    )
+            except:
+                pass
+            return ApiResponse(code=0, msg="连接成功", data={"connected": True})
+        else:
+            return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
+    except Exception as e:
+        print(f"测试连接异常: {e}")
+        return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
+
+
+@router.get("/stock", response_model=ApiResponse)
+def get_stock_account(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
+    if not row:
+        return ApiResponse(code=0, msg="success", data={"account_id": "", "broker_id": None, "mode": "sim"})
+    return ApiResponse(
+        code=0,
+        msg="success",
+        data={
+            "account_id": row.account_id,
+            "broker_id": row.broker_id,
+            "mode": row.mode.value,
+        },
+    )
+
+
+@router.put("/stock", response_model=ApiResponse)
+def put_stock_account(
+    body: StockAccountPutRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not verify_password(body.login_pwd, user.password_hash):
+        return ApiResponse(code=1003, msg="密码错误", data=None)
+    encrypted = encrypt_account_password(body.password)
+    row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
+    if not row:
+        row = StockAccount(
+            user_id=user.id,
+            account_id=body.account_id,
+            password_encrypted=encrypted,
+            broker_id=body.broker_id,
+            mode=StockMode(body.mode) if body.mode in ("sim",) else StockMode.sim,
+        )
+        db.add(row)
+    else:
+        row.account_id = body.account_id
+        row.password_encrypted = encrypted
+        row.broker_id = body.broker_id
+        row.mode = StockMode(body.mode) if body.mode in ("sim",) else StockMode.sim
+    db.commit()
+    log_operation(db, user.id, "save_stock_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
+    return ApiResponse(code=0, msg="success")
+
+
+@router.post("/stock/test", response_model=ApiResponse)
+def test_stock_account(body: StockAccountTestRequest):
+    if not STOCK_EXECUTOR_AVAILABLE or not get_stock_executor:
+        return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
+    
+    executor = get_stock_executor()
+    try:
+        connected = executor.connect(body.account_id, body.password, is_sim=True)
+        if connected:
+            try:
+                account = executor.get_account()
+                if account:
+                    return ApiResponse(
+                        code=0,
+                        msg="连接成功",
+                        data={"connected": True, "balance": account["balance"]}
                     )
             except:
                 pass

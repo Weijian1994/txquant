@@ -14,7 +14,7 @@ class Strategy(Base):
     __tablename__ = "strategies"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     config = Column(JSON, nullable=False, default=dict)  # { symbols: [...], risk: { max_position_per_symbol, daily_loss_limit } }
     status = Column(Enum(StrategyStatus), default=StrategyStatus.paused, nullable=False)
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

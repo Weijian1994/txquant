@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
@@ -21,6 +21,7 @@
     "@vitejs/plugin-vue": "^4.2.3",
     "@vue/test-utils": "^2.4.6",
     "jsdom": "^24.0.0",
+    "terser": "^5.46.0",
     "typescript": "^5.0.2",
     "vite": "^4.4.5",
     "vitest": "^2.1.0",

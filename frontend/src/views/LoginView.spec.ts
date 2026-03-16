@@ -63,7 +63,7 @@ describe('LoginView', () => {
     })
     await wrapper.find('button.btn-primary').trigger('click')
     await flushPromises()
-    expect(authApi.login).toHaveBeenCalledWith({ username: 'alex', password: '123456' })
+    expect(authApi.login).toHaveBeenCalledWith({ username: 'admin', password: 'test123' })
     expect(router.currentRoute.value.path).toBe('/home')
   })
 })

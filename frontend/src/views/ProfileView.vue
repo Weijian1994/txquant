@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, inject, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { useUserStore } from '../stores/user'
@@ -15,10 +15,15 @@ import {
   putUsername,
   putAuthPassword,
 } from '../api/user'
+import { useLoading } from '../composables/useLoading'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
+const modal = inject('modal')
+
+// 加载状态管理
+const { showLoading, hideLoading, withLoading } = useLoading()
 
 const accountFuture = ref<{ account_id: string; mode: string } | null>(null)
 const compliance = ref<Record<string, unknown>>({})
@@ -29,6 +34,9 @@ const usernameDisplay = ref('alex')
 const newUsername = ref('')
 const showUsernameDialog = ref(false)
 const showPasswordDialog = ref(false)
+const showOldPwd = ref(false)
+const showNewPwd = ref(false)
+const showConfirmPwd = ref(false)
 const oldPwd = ref('')
 const newPwd = ref('')
 const confirmPwd = ref('')
@@ -38,23 +46,63 @@ const testRecordForm = ref({ testDate: '', testDesc: '' })
 const testRecordFile = ref<File | null>(null)
 const showConfirmationModal = ref(false)
 const confirmationFile = ref<File | null>(null)
+const showReportModal = ref(false)
+const showAgreementModal = ref(false)
+const reportForm = ref({
+  broker: '',
+  account: '',
+  software_name: '',
+  software_version: '',
+  developer: '',
+  strategy_desc: '',
+})
+const agreementChecked = ref(false)
+
+// 缓存计算结果
+const bindingCount = computed(() => {
+  const future = accountFuture.value?.account_id ? 1 : 0
+  return `已配置 ${future}/2`
+})
+
+const complianceStatusText = computed(() => {
+  const s = compliance.value.status as string
+  if (s === 'submitted') return '已提交'
+  if (s === 'confirmed') return '已确认'
+  return '待提交'
+})
+
+const reportData = computed(() => compliance.value.report_data as Record<string, string> | undefined)
+const hasReportData = computed(() => !!reportData.value)
+const agreementSigned = computed(() => !!compliance.value.agreement_signed)
+const hasTestRecord = computed(() => !!compliance.value.test_record_file)
+const hasConfirmation = computed(() => !!compliance.value.confirmation_file)
 
 onMounted(async () => {
   try {
-    const r = await getMe()
-    if (r.data.code === 0 && r.data.data) {
-      usernameDisplay.value = r.data.data.username || 'alex'
-      if (r.data.data.avatar) avatarUrl.value = r.data.data.avatar
-    }
-  } catch {}
-  try {
-    const r = await getAccountFuture()
-    if (r.data.code === 0 && r.data.data) accountFuture.value = r.data.data
-  } catch {}
-  try {
-    const r = await getComplianceFuture()
-    if (r.data.code === 0 && r.data.data) compliance.value = r.data.data as Record<string, unknown>
-  } catch {}
+    await withLoading(async () => {
+      // 并行请求数据，提高加载速度
+      const [meRes, accountRes, complianceRes] = await Promise.all([
+        getMe(),
+        getAccountFuture(),
+        getComplianceFuture()
+      ])
+      
+      if (meRes.data.code === 0 && meRes.data.data) {
+        usernameDisplay.value = meRes.data.data.username || 'alex'
+        if (meRes.data.data.avatar) avatarUrl.value = meRes.data.data.avatar
+      }
+      
+      if (accountRes.data.code === 0 && accountRes.data.data) {
+        accountFuture.value = accountRes.data.data
+      }
+      
+      if (complianceRes.data.code === 0 && complianceRes.data.data) {
+        compliance.value = complianceRes.data.data as Record<string, unknown>
+      }
+    })
+  } catch (error) {
+    console.error('加载个人资料失败:', error)
+  }
 })
 
 async function refreshCompliance() {
@@ -72,27 +120,15 @@ function onStockComplianceTab() {
   showToast('暂未开放')
 }
 
-const showReportModal = ref(false)
-const showAgreementModal = ref(false)
-const reportForm = ref({
-  broker: '',
-  account: '',
-  software_name: '',
-  software_version: '',
-  developer: '',
-  strategy_desc: '',
-})
-
 function openReportModal() {
-  const rd = compliance.value.report_data as Record<string, string> | undefined
-  if (rd) {
+  if (reportData.value) {
     reportForm.value = {
-      broker: rd.broker || '',
-      account: rd.account || '',
-      software_name: rd.software_name || '',
-      software_version: rd.software_version || '',
-      developer: rd.developer || '',
-      strategy_desc: rd.strategy_desc || '',
+      broker: reportData.value.broker || '',
+      account: reportData.value.account || '',
+      software_name: reportData.value.software_name || '',
+      software_version: reportData.value.software_version || '',
+      developer: reportData.value.developer || '',
+      strategy_desc: reportData.value.strategy_desc || '',
     }
   } else {
     reportForm.value = { broker: '', account: '', software_name: '', software_version: '', developer: '', strategy_desc: '' }
@@ -104,8 +140,6 @@ function openAgreementModal() {
   showAgreementModal.value = true
 }
 
-const agreementChecked = ref(false)
-
 async function submitReport() {
   const f = reportForm.value
   if (!f.broker?.trim() || !f.account?.trim() || !f.software_name?.trim()) {
@@ -113,13 +147,16 @@ async function submitReport() {
     return
   }
   try {
-    const r = await postComplianceReport(f)
-    if (r.data.code === 0) {
-      showReportModal.value = false
-      showToast('报告已提交')
-      refreshCompliance()
-    } else showToast(r.data.msg || '提交失败')
-  } catch {
+    await withLoading(async () => {
+      const r = await postComplianceReport(f)
+      if (r.data.code === 0) {
+        showReportModal.value = false
+        showToast('报告已提交')
+        await refreshCompliance()
+      } else showToast(r.data.msg || '提交失败')
+    }, { message: '提交报告中...' })
+  } catch (error) {
+    console.error('提交报告失败:', error)
     showToast('提交失败')
   }
 }
@@ -130,29 +167,20 @@ async function submitAgreement() {
     return
   }
   try {
-    const r = await postComplianceAgreement()
-    if (r.data.code === 0) {
-      showAgreementModal.value = false
-      agreementChecked.value = false
-      showToast('签署成功')
-      refreshCompliance()
-    } else showToast(r.data.msg || '签署失败')
-  } catch {
+    await withLoading(async () => {
+      const r = await postComplianceAgreement()
+      if (r.data.code === 0) {
+        showAgreementModal.value = false
+        agreementChecked.value = false
+        showToast('签署成功')
+        await refreshCompliance()
+      } else showToast(r.data.msg || '签署失败')
+    }, { message: '签署协议中...' })
+  } catch (error) {
+    console.error('签署协议失败:', error)
     showToast('签署失败')
   }
 }
-
-const bindingCount = computed(() => {
-  const future = accountFuture.value?.account_id ? 1 : 0
-  return `已配置 ${future}/2`
-})
-
-const complianceStatusText = computed(() => {
-  const s = compliance.value.status as string
-  if (s === 'submitted') return '已提交'
-  if (s === 'confirmed') return '已确认'
-  return '待提交'
-})
 
 function goBacktest() {
   router.push('/backtest')
@@ -187,19 +215,32 @@ async function onAvatarChange(e: Event) {
   }
   target.value = ''
   try {
-    const r = await postAvatar(file)
-    if (r.data.code === 0 && r.data.data?.avatar) {
-      avatarUrl.value = r.data.data.avatar
-      showToast('头像已更新')
-    } else {
-      showToast(r.data.msg || '上传失败')
-    }
-  } catch {
+    await withLoading(async () => {
+      const r = await postAvatar(file)
+      if (r.data.code === 0 && r.data.data?.avatar) {
+        avatarUrl.value = r.data.data.avatar
+        showToast('头像已更新')
+      } else {
+        showToast(r.data.msg || '上传失败')
+      }
+    }, { message: '上传头像中...' })
+  } catch (error) {
+    console.error('上传头像失败:', error)
     showToast('上传失败')
   }
 }
 
 const pendingUsernameSubmit = ref('')
+
+// 监听弹窗显示状态
+watch([showUsernameDialog, showPasswordDialog, showTestRecordModal, showConfirmationModal, showReportModal, showAgreementModal], (values) => {
+  const anyModalVisible = values.some(v => v)
+  if (anyModalVisible) {
+    modal?.show()
+  } else {
+    modal?.hide()
+  }
+})
 
 function submitUsernameGoPwd() {
   const name = newUsername.value.trim()
@@ -217,20 +258,24 @@ function submitUsernameGoPwd() {
   pwdAction.value = 'username'
 }
 
-function onPwdConfirm(password: string) {
+async function onPwdConfirm(password: string) {
   showPwd.value = false
   if (pwdAction.value === 'username') {
     const name = pendingUsernameSubmit.value
     pwdAction.value = ''
     if (!name) return
-    putUsername(name, password)
-      .then((r) => {
+    try {
+      await withLoading(async () => {
+        const r = await putUsername(name, password)
         if (r.data.code === 0) {
           usernameDisplay.value = name
           showToast('操作成功')
         } else showToast(r.data.msg || '修改失败')
-      })
-      .catch(() => showToast('修改失败'))
+      }, { message: '修改用户名中...' })
+    } catch (error) {
+      console.error('修改用户名失败:', error)
+      showToast('修改失败')
+    }
   } else {
     pwdAction.value = ''
   }
@@ -245,13 +290,35 @@ async function submitPasswordChange() {
     showToast('请填写完整')
     return
   }
+  
+  // 密码强度验证
+  if (newPwd.value.length < 8) {
+    showToast('新密码长度至少为8个字符')
+    return
+  }
+  if (!/[A-Z]/.test(newPwd.value)) {
+    showToast('新密码必须包含至少一个大写字母')
+    return
+  }
+  if (!/[a-z]/.test(newPwd.value)) {
+    showToast('新密码必须包含至少一个小写字母')
+    return
+  }
+  if (!/[0-9]/.test(newPwd.value)) {
+    showToast('新密码必须包含至少一个数字')
+    return
+  }
+  
   try {
-    const r = await putAuthPassword(oldPwd.value, newPwd.value, oldPwd.value)
-    if (r.data.code === 0) {
-      showPasswordDialog.value = false
-      showToast('密码已修改')
-    } else showToast(r.data.msg || '修改失败')
-  } catch {
+    await withLoading(async () => {
+      const r = await putAuthPassword(oldPwd.value, newPwd.value, oldPwd.value)
+      if (r.data.code === 0) {
+        showPasswordDialog.value = false
+        showToast('密码已修改')
+      } else showToast(r.data.msg || '修改失败')
+    }, { message: '修改密码中...' })
+  } catch (error) {
+    console.error('修改密码失败:', error)
     showToast('修改失败')
   }
 }
@@ -274,13 +341,16 @@ async function submitTestRecord() {
     return
   }
   try {
-    const r = await postComplianceTestRecord(testRecordFile.value)
-    if (r.data.code === 0) {
-      showTestRecordModal.value = false
-      showToast('测试记录已上传')
-      refreshCompliance()
-    } else showToast(r.data.msg || '上传失败')
-  } catch {
+    await withLoading(async () => {
+      const r = await postComplianceTestRecord(testRecordFile.value)
+      if (r.data.code === 0) {
+        showTestRecordModal.value = false
+        showToast('测试记录已上传')
+        await refreshCompliance()
+      } else showToast(r.data.msg || '上传失败')
+    }, { message: '上传测试记录中...' })
+  } catch (error) {
+    console.error('上传测试记录失败:', error)
     showToast('上传失败')
   }
 }
@@ -302,13 +372,16 @@ async function submitConfirmation() {
     return
   }
   try {
-    const r = await postComplianceConfirmation(confirmationFile.value)
-    if (r.data.code === 0) {
-      showConfirmationModal.value = false
-      showToast('确认函已上传，合规状态更新')
-      refreshCompliance()
-    } else showToast(r.data.msg || '上传失败')
-  } catch {
+    await withLoading(async () => {
+      const r = await postComplianceConfirmation(confirmationFile.value)
+      if (r.data.code === 0) {
+        showConfirmationModal.value = false
+        showToast('确认函已上传，合规状态更新')
+        await refreshCompliance()
+      } else showToast(r.data.msg || '上传失败')
+    }, { message: '上传确认函中...' })
+  } catch (error) {
+    console.error('上传确认函失败:', error)
     showToast('上传失败')
   }
 }
@@ -324,7 +397,7 @@ async function submitConfirmation() {
     <div class="avatar-section">
       <label class="avatar-wrap">
         <div class="avatar" :style="avatarUrl ? { backgroundImage: `url(${avatarUrl})`, backgroundSize: 'cover' } : {}">
-          {{ avatarUrl ? '' : '👤' }}
+          {{ avatarUrl ? '' : '👨‍💼' }}
           <span class="avatar-overlay">点击上传</span>
         </div>
         <input type="file" accept="image/*" class="hidden" @change="onAvatarChange" />
@@ -332,14 +405,14 @@ async function submitConfirmation() {
       <div class="user-info">
         <div class="user-name-row">
           <span class="user-name">{{ usernameDisplay }}</span>
-          <span class="edit-icon" @click="openPasswordFor('username')">✏️</span>
+          <span class="edit-icon" @click="openPasswordFor('username')">✎</span>
         </div>
         <div class="muted">个人账号</div>
       </div>
     </div>
     <div class="card" style="border: 1px solid #e2e8f0;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <span style="font-weight:600; color:#0f172a;">🔐 账户绑定</span>
+        <span style="font-weight:600; color:#0f172a;">🔒 账户绑定</span>
         <span class="muted">{{ bindingCount }}</span>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f1f5f9;">
@@ -365,14 +438,14 @@ async function submitConfirmation() {
           <span class="status-badge">{{ complianceStatusText }}</span>
         </div>
       </div>
-      <div class="menu-item" @click="openReportModal"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ compliance.report_data ? '已填写' : '去填写' }}</span></div>
-      <div class="menu-item" @click="openAgreementModal"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ compliance.agreement_signed ? '已签署' : '未签署' }}</span></div>
-      <div class="menu-item" @click="openTestRecordModal"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ compliance.test_record_file ? '已上传' : '0个文件' }}</span></div>
-      <div class="menu-item" @click="openConfirmationModal"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ compliance.confirmation_file ? '已上传' : '未上传' }}</span></div>
+      <div class="menu-item" @click="openReportModal"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportData ? '已填写' : '去填写' }}</span></div>
+      <div class="menu-item" @click="openAgreementModal"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSigned ? '已签署' : '未签署' }}</span></div>
+      <div class="menu-item" @click="openTestRecordModal"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ hasTestRecord ? '已上传' : '0个文件' }}</span></div>
+      <div class="menu-item" @click="openConfirmationModal"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ hasConfirmation ? '已上传' : '未上传' }}</span></div>
     </div>
     <div class="card" style="margin-top: 12px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span style="font-weight:600; color:#0f172a;">🔐 账号安全</span>
+        <div class="menu-left" style="font-weight:600; color:#0f172a;">🔐 账号安全</div>
       </div>
       <div class="menu-item" style="border-bottom: none;" @click="openPasswordFor('password')">
         <span class="menu-left">修改登录密码</span>
@@ -389,7 +462,7 @@ async function submitConfirmation() {
       @cancel="showPwd = false; pwdAction = ''"
     />
 
-    <van-popup :show="showUsernameDialog" position="bottom" round @click-overlay="showUsernameDialog = false">
+    <van-popup :show="showUsernameDialog" position="bottom" round @click-overlay="showUsernameDialog = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">修改用户名</div>
         <div class="modal-field">
@@ -403,28 +476,28 @@ async function submitConfirmation() {
       </div>
     </van-popup>
 
-    <van-popup :show="showPasswordDialog" position="bottom" round @click-overlay="showPasswordDialog = false">
+    <van-popup :show="showPasswordDialog" position="bottom" round @click-overlay="showPasswordDialog = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">修改登录密码</div>
         <div class="modal-field">
           <div class="modal-label">原密码</div>
           <div class="password-wrapper">
-            <input v-model="oldPwd" type="password" class="modal-input" placeholder="原密码" />
-            <span class="eye-icon" @click="oldPwd = oldPwd">👁️</span>
+            <input v-model="oldPwd" :type="showOldPwd ? 'text' : 'password'" class="modal-input" placeholder="原密码" />
+            <span class="eye-icon" @click="showOldPwd = !showOldPwd">{{ showOldPwd ? '🔓' : '🔒' }}</span>
           </div>
         </div>
         <div class="modal-field">
           <div class="modal-label">新密码</div>
           <div class="password-wrapper">
-            <input v-model="newPwd" type="password" class="modal-input" placeholder="新密码" />
-            <span class="eye-icon" @click="newPwd = newPwd">👁️</span>
+            <input v-model="newPwd" :type="showNewPwd ? 'text' : 'password'" class="modal-input" placeholder="新密码" />
+            <span class="eye-icon" @click="showNewPwd = !showNewPwd">{{ showNewPwd ? '🔓' : '🔒' }}</span>
           </div>
         </div>
         <div class="modal-field">
           <div class="modal-label">确认新密码</div>
           <div class="password-wrapper">
-            <input v-model="confirmPwd" type="password" class="modal-input" placeholder="确认新密码" />
-            <span class="eye-icon" @click="confirmPwd = confirmPwd">👁️</span>
+            <input v-model="confirmPwd" :type="showConfirmPwd ? 'text' : 'password'" class="modal-input" placeholder="确认新密码" />
+            <span class="eye-icon" @click="showConfirmPwd = !showConfirmPwd">{{ showConfirmPwd ? '🔓' : '🔒' }}</span>
           </div>
         </div>
         <div class="modal-buttons">
@@ -434,7 +507,7 @@ async function submitConfirmation() {
       </div>
     </van-popup>
 
-    <van-popup :show="showReportModal" position="bottom" round @click-overlay="showReportModal = false">
+    <van-popup :show="showReportModal" position="bottom" round @click-overlay="showReportModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">程序化交易报告</div>
         <div class="modal-field"><input v-model="reportForm.broker" class="modal-input" placeholder="经纪商" value="中银期货"></div>
@@ -450,7 +523,7 @@ async function submitConfirmation() {
       </div>
     </van-popup>
 
-    <van-popup :show="showAgreementModal" position="bottom" round @click-overlay="showAgreementModal = false">
+    <van-popup :show="showAgreementModal" position="bottom" round @click-overlay="showAgreementModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">委托协议签署</div>
         <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
@@ -467,7 +540,7 @@ async function submitConfirmation() {
       </div>
     </van-popup>
 
-    <van-popup :show="showTestRecordModal" position="bottom" round @click-overlay="showTestRecordModal = false">
+    <van-popup :show="showTestRecordModal" position="bottom" round @click-overlay="showTestRecordModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">上传测试记录</div>
         <div class="modal-field">
@@ -480,12 +553,10 @@ async function submitConfirmation() {
         </div>
         <div class="modal-field">
           <div class="modal-label">上传附件</div>
-          <div style="border:2px dashed #e2e8f0; border-radius:16px; padding:20px; text-align:center; color:#64748b;">
-            <label class="file-upload-area">
-              <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onTestRecordFileChange" />
-              <span>{{ testRecordFile ? testRecordFile.name : '点击选择文件' }}</span>
-            </label>
-          </div>
+          <label class="file-upload-area" style="display:block; border:2px dashed #e2e8f0; border-radius:16px; padding:20px; text-align:center; color:#64748b; cursor:pointer;">
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onTestRecordFileChange" />
+            <span>{{ testRecordFile ? testRecordFile.name : '点击选择文件' }}</span>
+          </label>
         </div>
         <div class="modal-buttons">
           <div class="modal-btn cancel" @click="showTestRecordModal = false">取消</div>
@@ -494,19 +565,17 @@ async function submitConfirmation() {
       </div>
     </van-popup>
 
-    <van-popup :show="showConfirmationModal" position="bottom" round @click-overlay="showConfirmationModal = false">
+    <van-popup :show="showConfirmationModal" position="bottom" round @click-overlay="showConfirmationModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">上传确认函</div>
         <div class="modal-field">
           <div class="modal-label">期货公司确认函</div>
-          <div style="border:2px dashed #2563eb; border-radius:16px; padding:30px; text-align:center; margin-bottom:20px;">
+          <label class="file-upload-area" style="display:block; border:2px dashed #2563eb; border-radius:16px; padding:30px; text-align:center; margin-bottom:20px; cursor:pointer;">
             <div style="font-size:40px;">📸</div>
             <div style="color:#64748b;">点击选择图片</div>
-            <label class="file-upload-area">
-              <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onConfirmationFileChange" />
-              <span v-if="confirmationFile" style="display:block; margin-top:10px;">{{ confirmationFile.name }}</span>
-            </label>
-          </div>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onConfirmationFileChange" />
+            <span v-if="confirmationFile" style="display:block; margin-top:10px;">{{ confirmationFile.name }}</span>
+          </label>
         </div>
         <div class="modal-buttons">
           <div class="modal-btn cancel" @click="showConfirmationModal = false">取消</div>
@@ -518,20 +587,256 @@ async function submitConfirmation() {
 </template>
 
 <style scoped>
+/* 头部样式 */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.header-title {
+  font-size: 24px;
+  font-weight: 600;
+  color: #0f172a;
+  letter-spacing: -0.3px;
+}
+
+.header-icon {
+  font-size: 20px;
+  color: #64748b;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #f1f5f9;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.1s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.header-icon:active {
+  background: #e2e8f0;
+  transform: scale(0.96);
+}
+
+/* 头像区域 */
+.avatar-section {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
 .avatar-wrap {
   cursor: pointer;
   display: block;
+  position: relative;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .avatar {
+  width: 72px;
+  height: 72px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 36px;
+  background: #e2e8f0;
+  border-radius: 50%;
+  position: relative;
+  overflow: hidden;
+  border: 3px solid white;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+  transition: all 0.3s;
 }
 
-.avatar-wrap:hover .avatar-overlay {
+.avatar:hover {
+  transform: scale(1.02);
+}
+
+.avatar-overlay {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0,0,0,0.5);
+  color: white;
+  text-align: center;
+  font-size: 12px;
+  padding: 6px;
+  opacity: 0.5;
+}
+
+.avatar:hover .avatar-overlay {
   opacity: 1;
+}
+
+.user-info {
+  flex: 1;
+}
+
+.user-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.user-name {
+  font-weight: 600;
+  font-size: 22px;
+  color: #0f172a;
+}
+
+.edit-icon {
+  font-size: 18px;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  -webkit-tap-highlight-color: transparent;
+  transition: all 0.2s;
+}
+
+.edit-icon:active {
+  background: #f1f5f9;
+  transform: scale(0.9);
+}
+
+/* 卡片样式 */
+.card {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 20px;
+  margin-bottom: 16px;
+  border: 1px solid #f0f0f0;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.02);
+  transition: box-shadow 0.2s;
+}
+
+.card:active {
+  box-shadow: 0 8px 20px rgba(0,0,0,0.05);
+}
+
+/* 合规标签 */
+.compliance-tabs {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.compliance-tab {
+  flex: 1;
+  padding: 12px;
+  text-align: center;
+  background: #f1f5f9;
+  border-radius: 30px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 1px solid transparent;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.compliance-tab:active {
+  transform: scale(0.98);
+}
+
+.compliance-tab.active {
+  background: #2563eb;
+  color: white;
+  border-color: #2563eb;
+}
+
+/* 菜单项 */
+.menu-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 0;
+  border-bottom: 1px solid #f1f5f9;
+  cursor: pointer;
+  transition: background 0.1s;
+  background: white;
+}
+
+.menu-item:last-child {
+  border-bottom: none;
+}
+
+.menu-item:active {
+  background: #f8fafc;
+  border-radius: 12px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.menu-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #0f172a;
+  font-weight: 500;
+}
+
+.menu-right {
+  color: #64748b;
+  font-size: 14px;
+}
+
+/* 状态标签 */
+.status-badge {
+  background: #f59e0b;
+  color: white;
+  padding: 4px 12px;
+  border-radius: 30px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 按钮 */
+.btn-secondary {
+  background: #f1f5f9;
+  color: #2563eb;
+  padding: 14px;
+  border-radius: 30px;
+  text-align: center;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid #e2e8f0;
+  transition: background 0.2s;
+}
+
+.btn-secondary:active {
+  background: #e2e8f0;
+}
+
+.btn-danger {
+  background: #ef4444;
+  color: white;
+  padding: 16px;
+  border-radius: 30px;
+  text-align: center;
+  font-weight: 500;
+  cursor: pointer;
+  border: none;
+  transition: background 0.2s;
+  width: 100%;
+  margin-top: 20px;
+}
+
+/* 辅助类 */
+.muted {
+  color: #64748b;
+  font-size: 14px;
+}
+
+.ok {
+  color: var(--success-color);
+  font-weight: 500;
 }
 
 .hidden {
@@ -542,20 +847,187 @@ async function submitConfirmation() {
   pointer-events: none;
 }
 
+/* 模态框样式已移至 design-tokens.css */
+
+/* 文件上传区域 */
 .file-upload-area {
   display: block;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.stock-pending {
-  color: #94a3b8;
+/* 复选框 */
+input[type="checkbox"] {
+  accent-color: #2563eb;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
 }
 
-.compliance-menu {
-  margin-bottom: 16px;
+/* 覆盖 van-popup 样式 */
+:deep(.van-popup) {
+  z-index: 2000;
 }
 
-.ok {
-  color: #10b981;
+/* Safari specific styles */
+@media screen and (-webkit-min-device-pixel-ratio: 0) {
+  /* Fix input fields on Safari */
+  input[type="text"],
+  input[type="password"],
+  input[type="date"] {
+    -webkit-appearance: none;
+  }
+  
+  /* Improve button tap area */
+  .menu-item,
+  .compliance-tab,
+  .btn-secondary,
+  .btn-danger {
+    -webkit-tap-highlight-color: transparent;
+  }
+  
+  /* Improve scroll performance */
+  .page,
+  .modal {
+    -webkit-overflow-scrolling: touch;
+  }
+  
+  /* Improve text rendering */
+  .header-title,
+  .user-name,
+  .modal-title {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  
+  /* Fix select dropdown */
+  select {
+    -webkit-appearance: none;
+  }
+  
+  /* Fix checkbox */
+  input[type="checkbox"] {
+    -webkit-appearance: none;
+    background-color: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 4px;
+    width: 20px;
+    height: 20px;
+    position: relative;
+  }
+  
+  input[type="checkbox"]:checked {
+    background-color: #2563eb;
+    border-color: #2563eb;
+  }
+  
+  input[type="checkbox"]:checked::after {
+    content: '✓';
+    position: absolute;
+    color: white;
+    font-size: 14px;
+    font-weight: bold;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* iPhone 13 specific adjustments */
+@media screen and (max-width: 390px) {
+  .header {
+    margin-bottom: 20px;
+  }
+  
+  .header-title {
+    font-size: 24px;
+  }
+  
+  .header-icon {
+    width: 40px;
+    height: 40px;
+  }
+  
+  .avatar-section {
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  
+  .avatar {
+    width: 72px;
+    height: 72px;
+    font-size: 36px;
+  }
+  
+  .user-name {
+    font-size: 22px;
+  }
+  
+  .card {
+    padding: 18px;
+    margin-bottom: 16px;
+  }
+  
+  .compliance-tabs {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  
+  .compliance-tab {
+    padding: 12px;
+    font-size: 14px;
+  }
+  
+  .menu-item {
+    padding: 14px 16px;
+    margin-bottom: 1px;
+  }
+  
+  .menu-left {
+    font-size: 15px;
+    gap: 10px;
+  }
+  
+  .menu-right {
+    font-size: 13px;
+  }
+  
+  .btn-secondary {
+    padding: 12px;
+    font-size: 14px;
+  }
+  
+  .btn-danger {
+    padding: 14px;
+    margin-top: 20px;
+    font-size: 15px;
+  }
+  
+  .modal {
+    padding: 24px 20px 48px;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
+  }
+  
+  .modal-title {
+    font-size: 20px;
+    margin-bottom: 20px;
+  }
+  
+  .modal-field {
+    margin-bottom: 16px;
+  }
+  
+  .modal-input {
+    padding: 14px 16px;
+  }
+  
+  .modal-buttons {
+    margin-top: 24px;
+    gap: 12px;
+  }
+  
+  .modal-btn {
+    padding: 14px;
+  }
 }
 </style>

@@ -115,3 +115,33 @@ def test_get_positions(client, token):
     data = r.json()
     assert data["code"] == 0
     assert isinstance(data["data"], list)
+
+
+def test_strategy_start_stop(client, token):
+    # 启动策略
+    r_start = client.post("/api/strategies/start-all", json={"password": "123456"}, headers={"Authorization": f"Bearer {token}"})
+    assert r_start.status_code == 200
+    assert r_start.json()["code"] == 0
+    
+    # 暂停策略
+    r_pause = client.post("/api/strategies/pause-all", json={"password": "123456"}, headers={"Authorization": f"Bearer {token}"})
+    assert r_pause.status_code == 200
+    assert r_pause.json()["code"] == 0
+
+
+def test_change_password(client, token):
+    # 尝试修改密码
+    r = client.put("/api/auth/password", json={"password": "123456", "old_pwd": "123456", "new_pwd": "newpassword123"}, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["code"] == 0
+    
+    # 用新密码登录
+    r_login = client.post("/api/auth/login", json={"username": "alex", "password": "newpassword123"})
+    assert r_login.status_code == 200
+    assert r_login.json()["code"] == 0
+    assert "token" in (r_login.json().get("data") or {})
+    
+    # 改回原密码
+    r_revert = client.put("/api/auth/password", json={"password": "newpassword123", "old_pwd": "newpassword123", "new_pwd": "123456"}, headers={"Authorization": f"Bearer {r_login.json()["data"]["token"]}"})
+    assert r_revert.status_code == 200
+    assert r_revert.json()["code"] == 0
