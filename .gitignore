@@ -49,6 +49,13 @@ __pycache__/
 .env.test.local
 .env.production.local
 
+# SSL Certificates
+ssl/
+certbot/
+
+# Deployment temp files
+deploy/nginx-temp.conf
+
 # Uploads
 uploads/
 

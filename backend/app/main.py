@@ -125,7 +125,11 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(strategies.router, prefix="/api")
 app.include_router(account.router, prefix="/api")
 app.include_router(compliance.router, prefix="/api")
-app.include_router(backtest.router, prefix="/api")
+# 条件导入backtest模块
+try:
+    app.include_router(backtest.router, prefix="/api")
+except NameError:
+    print("⚠️ 回测模块未加载，跳过注册")
 app.include_router(user.router, prefix="/api")
 app.include_router(positions.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
