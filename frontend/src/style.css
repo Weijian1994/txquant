@@ -49,13 +49,9 @@ body {
 
 /* 页面容器 */
 .page {
-  height: 750px;
-  overflow-y: auto;
+  flex: 1;
   padding: 16px 20px 20px;
   background: var(--card-bg);
-  scrollbar-width: thin;
-  scrollbar-color: var(--border-color) var(--bg-color);
-  -webkit-overflow-scrolling: touch;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -72,18 +68,58 @@ body {
 }
 
 /* 自定义滚动条 */
-.page::-webkit-scrollbar {
-  width: 4px;
+.content-wrapper::-webkit-scrollbar {
+  width: 6px;
 }
-.page::-webkit-scrollbar-track {
+.content-wrapper::-webkit-scrollbar-track {
   background: var(--bg-color);
+  border-radius: 3px;
 }
-.page::-webkit-scrollbar-thumb {
+.content-wrapper::-webkit-scrollbar-thumb {
   background: var(--border-color);
-  border-radius: 2px;
+  border-radius: 3px;
+  transition: background 0.2s;
 }
-.page::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
+.content-wrapper::-webkit-scrollbar-thumb:hover {
+  background: var(--primary-color);
+}
+
+/* 局部滚动容器滚动条 */
+.position-list::-webkit-scrollbar {
+  width: 6px;
+}
+.position-list::-webkit-scrollbar-track {
+  background: var(--bg-color);
+  border-radius: 3px;
+}
+.position-list::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 3px;
+  transition: background 0.2s;
+}
+.position-list::-webkit-scrollbar-thumb:hover {
+  background: var(--primary-color);
+}
+
+/* 其他滚动容器滚动条 */
+.modal::-webkit-scrollbar,
+.modal-select::-webkit-scrollbar {
+  width: 6px;
+}
+.modal::-webkit-scrollbar-track,
+.modal-select::-webkit-scrollbar-track {
+  background: var(--bg-color);
+  border-radius: 3px;
+}
+.modal::-webkit-scrollbar-thumb,
+.modal-select::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 3px;
+  transition: background 0.2s;
+}
+.modal::-webkit-scrollbar-thumb:hover,
+.modal-select::-webkit-scrollbar-thumb:hover {
+  background: var(--primary-color);
 }
 
 /* 头部 */
@@ -847,7 +883,6 @@ body {
   }
   
   .page {
-    min-height: 100vh;
     border-radius: var(--border-radius-xl);
     box-shadow: var(--shadow-md);
     margin: var(--spacing-lg);

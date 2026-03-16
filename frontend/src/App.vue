@@ -20,30 +20,54 @@ provide('modal', {
 
 <template>
   <div id="app">
-    <div class="content-wrapper">
-      <router-view />
+    <div class="app-container">
+      <!-- 中间内容区域 -->
+      <div class="content-wrapper">
+        <router-view />
+      </div>
+      <!-- 底部导航栏 -->
+      <BottomNav v-if="showNav && !showModal" />
     </div>
-    <BottomNav v-if="showNav && !showModal" />
   </div>
 </template>
 
 <style>
 #app {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-family);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #1e2b3c;
+  color: var(--color-text-primary);
   max-width: 390px;
   margin: 0 auto;
   min-height: 100vh;
-  background: #f5f7fa;
+  background: var(--color-bg-light);
   position: relative;
 }
 
+.app-container {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 .content-wrapper {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   position: relative;
   z-index: 1;
-  min-height: 100vh;
+  padding-bottom: var(--bottom-nav-height);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-color) var(--bg-color);
+}
+
+/* 响应式调整 */
+@media screen and (max-width: 390px) {
+  .content-wrapper {
+    padding-bottom: var(--bottom-nav-height-mobile);
+  }
 }
 
 </style>

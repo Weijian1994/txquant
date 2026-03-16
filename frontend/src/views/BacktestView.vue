@@ -275,6 +275,17 @@ async function onDownloadCsv() {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 24px;
+  padding: 0 4px;
+  position: sticky;
+  top: 0;
+  background: var(--color-bg-light);
+  z-index: 10;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--color-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .header-title {
@@ -457,7 +468,6 @@ async function onDownloadCsv() {
   }
   
   /* Improve scroll performance */
-  .page,
   .modal-select {
     -webkit-overflow-scrolling: touch;
   }

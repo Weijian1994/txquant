@@ -52,11 +52,14 @@ const navigate = (path: string) => {
   border-top-left-radius: var(--radius-lg);
   border-top-right-radius: var(--radius-lg);
   padding: var(--space-sm) 0;
-  height: 60px;
+  height: var(--bottom-nav-height);
   z-index: 50;
   /* 添加底部安全区域 */
   padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
-  height: calc(60px + env(safe-area-inset-bottom, 0px));
+  height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid var(--color-border);
 }
 
 .nav-item {
@@ -91,19 +94,14 @@ const navigate = (path: string) => {
 }
 
 .nav-label {
-  font-size: 11px;
-}
-
-/* 确保页面内容不被导航栏遮挡 */
-.page {
-  padding-bottom: calc(60px + env(safe-area-inset-bottom, 24px));
+  font-size: var(--font-size-xs);
 }
 
 /* 响应式设计 */
 @media (max-width: 390px) {
   .bottom-nav {
-    height: 56px;
-    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    height: var(--bottom-nav-height-mobile);
+    height: calc(var(--bottom-nav-height-mobile) + env(safe-area-inset-bottom, 0px));
   }
   
   .nav-item {
@@ -115,11 +113,7 @@ const navigate = (path: string) => {
   }
   
   .nav-label {
-    font-size: 10px;
-  }
-  
-  .page {
-    padding-bottom: calc(56px + env(safe-area-inset-bottom, 24px));
+    font-size: var(--font-size-xs);
   }
 }
 </style>
