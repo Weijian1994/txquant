@@ -1,0 +1,58 @@
+{
+  "name": "天行量化",
+  "short_name": "天行量化",
+  "description": "为个人投资者设计的量化交易系统",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48 72x72 96x96 128x128 256x256 512x512",
+      "type": "image/x-icon",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "orientation": "portrait",
+  "categories": ["finance", "trading"],
+  "lang": "zh-CN",
+  "prefer_related_applications": false,
+  "related_applications": [],
+  "scope": "/",
+  "shortcuts": [
+    {
+      "name": "首页",
+      "short_name": "首页",
+      "description": "查看资产和持仓",
+      "url": "/home",
+      "icons": [{ "src": "/favicon.ico", "sizes": "96x96" }]
+    },
+    {
+      "name": "品种配置",
+      "short_name": "配置",
+      "description": "配置交易品种",
+      "url": "/config",
+      "icons": [{ "src": "/favicon.ico", "sizes": "96x96" }]
+    },
+    {
+      "name": "回测任务",
+      "short_name": "回测",
+      "description": "运行策略回测",
+      "url": "/backtest",
+      "icons": [{ "src": "/favicon.ico", "sizes": "96x96" }]
+    }
+  ]
+}

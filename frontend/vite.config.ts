@@ -1,12 +1,59 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'path'
 
 // 开发时 API 代理目标：默认 8000（本机 uvicorn）；用 Docker 时在 frontend/.env 设 VITE_PROXY_TARGET=http://127.0.0.1:80
 const proxyTarget = process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8001'
 
 export default defineConfig({
-  plugins: [vue()],
+  plugins: [
+    vue(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      includeAssets: ['favicon.ico', 'favicon.png', 'favicon.svg'],
+      manifest: {
+        name: '天行量化',
+        short_name: '天行量化',
+        description: '为个人投资者设计的量化交易系统',
+        theme_color: '#2563eb',
+        icons: [
+          {
+            src: 'favicon.ico',
+            sizes: '48x48 72x72 96x96 128x128 256x256 512x512',
+            type: 'image/x-icon'
+          },
+          {
+            src: 'favicon.png',
+            sizes: '512x512',
+            type: 'image/png'
+          },
+          {
+            src: 'favicon.svg',
+            sizes: '512x512',
+            type: 'image/svg+xml'
+          }
+        ]
+      },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/api\//,
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'api-cache',
+              expiration: {
+                maxEntries: 50,
+                maxAgeSeconds: 60 * 60 * 24 // 24小时
+              },
+              networkTimeoutSeconds: 10
+            }
+          }
+        ]
+      }
+    })
+  ],
   test: {
     globals: true,
     environment: 'jsdom',
