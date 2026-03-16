@@ -1,6 +1,23 @@
 #!/bin/bash
 
+# 天行量化系统部署脚本
+# 使用前请先配置环境变量文件 .env
+
 echo "开始部署天行量化系统..."
+
+# 检查环境变量文件
+if [ -f "/home/ubuntu/txquant/deploy/.env" ]; then
+    echo "加载环境变量..."
+    export $(cat /home/ubuntu/txquant/deploy/.env | grep -v '^#' | xargs)
+else
+    echo "警告: 未找到 .env 文件，将使用默认配置"
+    echo "建议: 复制 deploy/.env.example 为 deploy/.env 并修改配置"
+fi
+
+# 设置默认值（生产环境必须修改）
+JWT_SECRET_KEY=${JWT_SECRET_KEY:-"$(openssl rand -base64 32)"}
+INITIAL_USERNAME=${INITIAL_USERNAME:-"admin"}
+INITIAL_PASSWORD=${INITIAL_PASSWORD:-"$(openssl rand -base64 12)"}
 
 # 创建数据目录
 mkdir -p /home/ubuntu/txquant/data/uploads
@@ -31,12 +48,12 @@ docker run -d \
   --network txquant-network \
   --restart unless-stopped \
   -v txquant-data:/app/data \
-  -e DATABASE_URL=sqlite:///./data/txquant.db \
-  -e UPLOAD_DIR=/app/data/uploads \
-  -e JWT_SECRET_KEY=your-super-secret-jwt-key-change-this-in-production \
-  -e INITIAL_USERNAME=admin \
-  -e INITIAL_PASSWORD=admin123 \
-  -e LOGIN_RATE_LIMIT_ENABLED=false \
+  -e DATABASE_URL="sqlite:///./data/txquant.db" \
+  -e UPLOAD_DIR="/app/data/uploads" \
+  -e JWT_SECRET_KEY="${JWT_SECRET_KEY}" \
+  -e INITIAL_USERNAME="${INITIAL_USERNAME}" \
+  -e INITIAL_PASSWORD="${INITIAL_PASSWORD}" \
+  -e LOGIN_RATE_LIMIT_ENABLED="${LOGIN_RATE_LIMIT_ENABLED:-false}" \
   txquant-backend
 
 # 启动前端容器
@@ -58,7 +75,16 @@ docker run -d \
   -v /home/ubuntu/txquant/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro \
   nginx:alpine
 
+echo ""
+echo "=========================================="
 echo "部署完成！"
+echo "=========================================="
 echo "访问地址: http://localhost"
-echo "默认用户名: admin"
-echo "默认密码: admin123"
+echo "用户名: ${INITIAL_USERNAME}"
+echo "密码: ${INITIAL_PASSWORD}"
+echo ""
+echo "⚠️  安全提示:"
+echo "1. 请立即使用上述凭据登录并修改密码"
+echo "2. 建议将 JWT_SECRET_KEY 保存到安全的地方"
+echo "3. 生产环境请务必使用强密码"
+echo "=========================================="
