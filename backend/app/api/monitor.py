@@ -1,93 +1,100 @@
-from fastapi import APIRouter, Depends
+"""
+监控API模块
+"""
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
-import psutil
-import time
+from typing import Dict, List
 
 from app.db import get_db
-from app.core.deps import get_current_user
 from app.models.user import User
+from app.core.deps import get_current_user
+from app.core.monitor import monitor
 from app.schemas.common import ApiResponse
 
-router = APIRouter(prefix="/api/monitor", tags=["monitor"])
+router = APIRouter(prefix="/monitor", tags=["monitor"])
 
-
-@router.get("/status", response_model=ApiResponse)
-async def get_system_status(
+@router.get("/metrics", response_model=ApiResponse)
+async def get_monitoring_metrics(
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user)
 ):
-    """获取系统状态
-    
-    Returns:
-        ApiResponse: 包含系统状态信息的响应
-    """
-    # 获取CPU使用情况
-    cpu_percent = psutil.cpu_percent(interval=1)
-    cpu_count = psutil.cpu_count()
-    
-    # 获取内存使用情况
-    memory = psutil.virtual_memory()
-    memory_percent = memory.percent
-    memory_used = memory.used / 1024 / 1024 / 1024  # 转换为GB
-    memory_total = memory.total / 1024 / 1024 / 1024  # 转换为GB
-    
-    # 获取磁盘使用情况
-    disk = psutil.disk_usage('/')
-    disk_percent = disk.percent
-    disk_used = disk.used / 1024 / 1024 / 1024  # 转换为GB
-    disk_total = disk.total / 1024 / 1024 / 1024  # 转换为GB
-    
-    # 测试数据库连接
-    db_status = "ok"
+    """获取监控指标"""
     try:
-        # 执行一个简单的查询来测试数据库连接
-        db.execute("SELECT 1")
+        metrics = monitor.get_metrics()
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data=metrics
+        )
     except Exception as e:
-        db_status = f"error: {str(e)}"
-    
-    # 获取系统启动时间
-    boot_time = psutil.boot_time()
-    uptime = time.time() - boot_time
-    
-    # 构建响应数据
-    data = {
-        "cpu": {
-            "percent": cpu_percent,
-            "count": cpu_count
-        },
-        "memory": {
-            "percent": memory_percent,
-            "used_gb": round(memory_used, 2),
-            "total_gb": round(memory_total, 2)
-        },
-        "disk": {
-            "percent": disk_percent,
-            "used_gb": round(disk_used, 2),
-            "total_gb": round(disk_total, 2)
-        },
-        "database": db_status,
-        "uptime": {
-            "seconds": int(uptime),
-            "formatted": f"{int(uptime // 3600)}h {int((uptime % 3600) // 60)}m {int(uptime % 60)}s"
-        }
-    }
-    
-    return ApiResponse(
-        code=0,
-        msg="success",
-        data=data
-    )
+        return ApiResponse(
+            code=1005,
+            msg=f"获取监控指标失败: {str(e)}",
+            data=None
+        )
 
+@router.get("/alerts", response_model=ApiResponse)
+async def get_alerts(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    """获取告警列表"""
+    try:
+        alerts = monitor.get_alerts()
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data=alerts
+        )
+    except Exception as e:
+        return ApiResponse(
+            code=1005,
+            msg=f"获取告警列表失败: {str(e)}",
+            data=None
+        )
+
+@router.post("/alerts/{alert_id}/resolve", response_model=ApiResponse)
+async def resolve_alert(
+    alert_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    """解决告警"""
+    try:
+        monitor.resolve_alert(alert_id)
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data=None
+        )
+    except Exception as e:
+        return ApiResponse(
+            code=1005,
+            msg=f"解决告警失败: {str(e)}",
+            data=None
+        )
 
 @router.get("/health", response_model=ApiResponse)
 async def health_check():
-    """健康检查端点
-    
-    Returns:
-        ApiResponse: 健康检查响应
-    """
-    return ApiResponse(
-        code=0,
-        msg="ok",
-        data={"status": "healthy"}
-    )
+    """健康检查"""
+    try:
+        # 检查系统状态
+        system_metrics = monitor.get_metrics().get("system", {})
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "status": "healthy",
+                "system": system_metrics,
+                "timestamp": system_metrics.get("timestamp", None)
+            }
+        )
+    except Exception as e:
+        return ApiResponse(
+            code=1005,
+            msg=f"健康检查失败: {str(e)}",
+            data={"status": "unhealthy"}
+        )

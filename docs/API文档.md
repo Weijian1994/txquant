@@ -138,8 +138,8 @@
 - **描述**：更新期货账户信息
 - **认证**：需要JWT Token
 - **请求参数**：
-  - `account_id`：账户ID（必填）
-  - `password`：账户密码（必填）
+  - `account_id`：账户ID（必填，TQSDK格式，如SHFE.cu2209）
+  - `password`：账户密码（必填，长度至少6位）
   - `ctp_app_id`：CTP App ID
   - `ctp_auth_code`：CTP Auth Code
   - `mode`：交易模式（sim或real）
@@ -152,13 +152,21 @@
     "data": null
   }
   ```
+- **错误示例**：
+  ```json
+  {
+    "code": 1004,
+    "msg": "期货代码格式错误，应为TQSDK格式，如SHFE.cu2209",
+    "data": null
+  }
+  ```
 
 ### 4.4 测试期货账户
 - **接口**：`POST /api/account/future/test`
 - **描述**：测试期货账户连接
 - **请求参数**：
-  - `account_id`：账户ID（必填）
-  - `password`：账户密码（必填）
+  - `account_id`：账户ID（必填，TQSDK格式，如SHFE.cu2209）
+  - `password`：账户密码（必填，长度至少6位）
 - **响应示例**：
   ```json
   {
@@ -167,6 +175,16 @@
     "data": {
       "connected": true,
       "balance": 100000
+    }
+  }
+  ```
+- **错误示例**：
+  ```json
+  {
+    "code": 1004,
+    "msg": "期货代码格式错误，应为TQSDK格式，如SHFE.cu2209",
+    "data": {
+      "connected": false
     }
   }
   ```
@@ -193,8 +211,8 @@
 - **描述**：更新股票账户信息
 - **认证**：需要JWT Token
 - **请求参数**：
-  - `account_id`：账户ID（必填）
-  - `password`：账户密码（必填）
+  - `account_id`：账户ID（必填，6位数字，如600000）
+  - `password`：账户密码（必填，长度至少6位）
   - `broker_id`：券商ID
   - `mode`：交易模式（sim或real）
   - `login_pwd`：系统登录密码（必填）
@@ -206,13 +224,21 @@
     "data": null
   }
   ```
+- **错误示例**：
+  ```json
+  {
+    "code": 1004,
+    "msg": "股票代码格式错误，应为6位数字，如600000",
+    "data": null
+  }
+  ```
 
 ### 4.7 测试股票账户
 - **接口**：`POST /api/account/stock/test`
 - **描述**：测试股票账户连接
 - **请求参数**：
-  - `account_id`：账户ID（必填）
-  - `password`：账户密码（必填）
+  - `account_id`：账户ID（必填，6位数字，如600000）
+  - `password`：账户密码（必填，长度至少6位）
 - **响应示例**：
   ```json
   {
@@ -221,6 +247,16 @@
     "data": {
       "connected": true,
       "balance": 100000
+    }
+  }
+  ```
+- **错误示例**：
+  ```json
+  {
+    "code": 1004,
+    "msg": "股票代码格式错误，应为6位数字，如600000",
+    "data": {
+      "connected": false
     }
   }
   ```
@@ -314,18 +350,18 @@
 - **描述**：创建回测任务
 - **认证**：需要JWT Token
 - **请求参数**：
-  - `symbol`：品种代码（必填）
+  - `symbols`：品种代码列表（必填）
   - `start_date`：开始日期（必填）
   - `end_date`：结束日期（必填）
-  - `strategy`：策略类型（必填）
-  - `params`：策略参数
+  - `initial_capital`：初始资金（必填）
+  - `password`：系统登录密码（必填）
 - **响应示例**：
   ```json
   {
     "code": 0,
     "msg": "success",
     "data": {
-      "task_id": "1"
+      "task_id": 1
     }
   }
   ```
@@ -340,37 +376,24 @@
     "code": 0,
     "msg": "success",
     "data": {
-      "task_id": "1",
       "status": "completed",
-      "result": {
+      "result_file": "backtest_result.csv",
+      "stats": {
         "total_trades": 10,
         "win_rate": 0.6,
         "total_pnl": 1000,
         "max_drawdown": 0.1
-      }
+      },
+      "download_url": "/api/backtest/1/download"
     }
   }
   ```
 
-### 6.3 获取回测任务列表
-- **接口**：`GET /api/backtest`
-- **描述**：获取回测任务列表
+### 6.3 下载回测结果
+- **接口**：`GET /api/backtest/{task_id}/download`
+- **描述**：下载回测结果CSV文件
 - **认证**：需要JWT Token
-- **响应示例**：
-  ```json
-  {
-    "code": 0,
-    "msg": "success",
-    "data": [
-      {
-        "task_id": "1",
-        "symbol": "rb2505",
-        "status": "completed",
-        "created_at": "2024-01-01 12:00:00"
-      }
-    ]
-  }
-  ```
+- **响应**：CSV文件
 
 ## 7. 持仓管理接口
 
@@ -438,9 +461,9 @@
 
 ## 9. 合规管理接口
 
-### 9.1 获取合规协议
-- **接口**：`GET /api/compliance/agreement`
-- **描述**：获取合规协议
+### 9.1 获取期货合规信息
+- **接口**：`GET /api/compliance/future`
+- **描述**：获取期货合规信息
 - **认证**：需要JWT Token
 - **响应示例**：
   ```json
@@ -448,21 +471,145 @@
     "code": 0,
     "msg": "success",
     "data": {
-      "id": 1,
-      "content": "合规协议内容...",
-      "version": "1.0",
-      "signed": true
+      "status": "confirmed",
+      "report_submitted": true,
+      "agreement_signed": true,
+      "test_record_uploaded": true,
+      "confirmation_uploaded": true
     }
   }
   ```
 
-### 9.2 签署合规协议
-- **接口**：`POST /api/compliance/agreement/sign`
-- **描述**：签署合规协议
+### 9.2 提交期货程序化交易报告
+- **接口**：`POST /api/compliance/future/report`
+- **描述**：提交期货程序化交易报告
 - **认证**：需要JWT Token
 - **请求参数**：
-  - `agreement_id`：协议ID（必填）
-  - `password`：系统登录密码（必填）
+  - `strategy_name`：策略名称（必填）
+  - `strategy_type`：策略类型（必填）
+  - `description`：策略描述（必填）
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.3 签署期货委托协议
+- **接口**：`POST /api/compliance/future/agreement`
+- **描述**：签署期货委托协议
+- **认证**：需要JWT Token
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.4 上传期货测试记录
+- **接口**：`POST /api/compliance/future/test-record`
+- **描述**：上传期货测试记录
+- **认证**：需要JWT Token
+- **请求参数**：
+  - `file`：测试记录文件（必填）
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.5 上传期货确认函
+- **接口**：`POST /api/compliance/future/confirmation`
+- **描述**：上传期货确认函
+- **认证**：需要JWT Token
+- **请求参数**：
+  - `file`：确认函文件（必填）
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.6 获取股票合规信息
+- **接口**：`GET /api/compliance/stock`
+- **描述**：获取股票合规信息
+- **认证**：需要JWT Token
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "status": "confirmed",
+      "report_submitted": true,
+      "agreement_signed": true,
+      "test_record_uploaded": true,
+      "confirmation_uploaded": true
+    }
+  }
+  ```
+
+### 9.7 提交股票程序化交易报告
+- **接口**：`POST /api/compliance/stock/report`
+- **描述**：提交股票程序化交易报告
+- **认证**：需要JWT Token
+- **请求参数**：
+  - `strategy_name`：策略名称（必填）
+  - `strategy_type`：策略类型（必填）
+  - `description`：策略描述（必填）
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.8 签署股票委托协议
+- **接口**：`POST /api/compliance/stock/agreement`
+- **描述**：签署股票委托协议
+- **认证**：需要JWT Token
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.9 上传股票测试记录
+- **接口**：`POST /api/compliance/stock/test-record`
+- **描述**：上传股票测试记录
+- **认证**：需要JWT Token
+- **请求参数**：
+  - `file`：测试记录文件（必填）
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 9.10 上传股票确认函
+- **接口**：`POST /api/compliance/stock/confirmation`
+- **描述**：上传股票确认函
+- **认证**：需要JWT Token
+- **请求参数**：
+  - `file`：确认函文件（必填）
 - **响应示例**：
   ```json
   {
@@ -474,9 +621,9 @@
 
 ## 10. 监控接口
 
-### 10.1 获取系统状态
-- **接口**：`GET /api/monitor/status`
-- **描述**：获取系统状态
+### 10.1 获取监控指标
+- **接口**：`GET /api/monitor/metrics`
+- **描述**：获取系统监控指标，包括API调用统计、系统资源使用情况、交易执行状态等
 - **认证**：需要JWT Token
 - **响应示例**：
   ```json
@@ -484,39 +631,98 @@
     "code": 0,
     "msg": "success",
     "data": {
-      "cpu": {
-        "percent": 50,
-        "count": 4
+      "api_calls": {
+        "/api/auth/login": {
+          "total": 10,
+          "success": 8,
+          "error": 2,
+          "total_duration": 0.5,
+          "last_call": "2024-01-01T12:00:00"
+        }
       },
-      "memory": {
-        "percent": 60,
-        "used_gb": 4.8,
-        "total_gb": 8
+      "system": {
+        "cpu_usage": 50,
+        "memory_usage": 60,
+        "disk_usage": 30,
+        "connections": 10,
+        "timestamp": "2024-01-01T12:00:00"
       },
-      "disk": {
-        "percent": 30,
-        "used_gb": 30,
-        "total_gb": 100
+      "trading": {
+        "rb2505": {
+          "total": 5,
+          "success": 5,
+          "error": 0,
+          "total_duration": 1.2,
+          "last_execution": "2024-01-01T12:00:00"
+        }
       },
-      "database": "ok",
-      "uptime": {
-        "seconds": 3600,
-        "formatted": "1h 0m 0s"
-      }
+      "errors": {}
     }
   }
   ```
 
-### 10.2 健康检查
-- **接口**：`GET /api/monitor/health`
-- **描述**：健康检查
+### 10.2 获取告警列表
+- **接口**：`GET /api/monitor/alerts`
+- **描述**：获取系统告警列表
+- **认证**：需要JWT Token
 - **响应示例**：
   ```json
   {
     "code": 0,
-    "msg": "ok",
+    "msg": "success",
+    "data": [
+      {
+        "id": 1609459200000,
+        "title": "CPU使用率过高",
+        "message": "CPU使用率: 85%",
+        "timestamp": "2024-01-01T12:00:00",
+        "status": "unresolved"
+      }
+    ]
+  }
+  ```
+
+### 10.3 解决告警
+- **接口**：`POST /api/monitor/alerts/{alert_id}/resolve`
+- **描述**：解决指定的告警
+- **认证**：需要JWT Token
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": null
+  }
+  ```
+
+### 10.4 健康检查
+- **接口**：`GET /health`
+- **描述**：系统健康检查
+- **响应示例**：
+  ```json
+  {
+    "status": "ok"
+  }
+  ```
+
+### 10.5 监控API健康检查
+- **接口**：`GET /api/monitor/health`
+- **描述**：监控API健康检查
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
     "data": {
-      "status": "healthy"
+      "status": "healthy",
+      "system": {
+        "cpu_usage": 50,
+        "memory_usage": 60,
+        "disk_usage": 30,
+        "connections": 10,
+        "timestamp": "2024-01-01T12:00:00"
+      },
+      "timestamp": "2024-01-01T12:00:00"
     }
   }
   ```

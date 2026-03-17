@@ -105,60 +105,72 @@ async def put_future_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if not verify_password(body.login_pwd, user.password_hash):
-        return ApiResponse(code=1003, msg="密码错误", data=None)
-    encrypted = encrypt_account_password(body.password)
-    row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
-    if not row:
-        row = FutureAccount(
-            user_id=user.id,
-            account_id=body.account_id,
-            password_encrypted=encrypted,
-            ctp_app_id=body.ctp_app_id,
-            ctp_auth_code=body.ctp_auth_code,
-            mode=FutureMode(body.mode) if body.mode in ("sim",) else FutureMode.sim,
-        )
-        db.add(row)
-    else:
-        row.account_id = body.account_id
-        row.password_encrypted = encrypted
-        row.ctp_app_id = body.ctp_app_id
-        row.ctp_auth_code = body.ctp_auth_code
-        row.mode = FutureMode(body.mode) if body.mode in ("sim",) else FutureMode.sim
-    db.commit()
-    
-    # 清除缓存
-    cache.delete(f"account:future:{user.id}")
-    
-    log_operation(db, user.id, "save_future_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
-    return ApiResponse(code=0, msg="success")
+    try:
+        if not verify_password(body.login_pwd, user.password_hash):
+            return ApiResponse(code=1003, msg="密码错误", data=None)
+        encrypted = encrypt_account_password(body.password)
+        row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+        if not row:
+            row = FutureAccount(
+                user_id=user.id,
+                account_id=body.account_id,
+                password_encrypted=encrypted,
+                ctp_app_id=body.ctp_app_id,
+                ctp_auth_code=body.ctp_auth_code,
+                mode=FutureMode(body.mode) if body.mode in ("sim", "real") else FutureMode.sim,
+            )
+            db.add(row)
+        else:
+            row.account_id = body.account_id
+            row.password_encrypted = encrypted
+            row.ctp_app_id = body.ctp_app_id
+            row.ctp_auth_code = body.ctp_auth_code
+            row.mode = FutureMode(body.mode) if body.mode in ("sim", "real") else FutureMode.sim
+        db.commit()
+        
+        # 清除缓存
+        cache.delete(f"account:future:{user.id}")
+        
+        log_operation(db, user.id, "save_future_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
+        return ApiResponse(code=0, msg="success")
+    except ValueError as e:
+        return ApiResponse(code=1004, msg=str(e), data=None)
+    except Exception as e:
+        print(f"保存期货账户失败: {e}")
+        return ApiResponse(code=1005, msg="保存失败，请稍后重试", data=None)
 
 
 @router.post("/future/test", response_model=ApiResponse)
 def test_future_account(body: FutureAccountTestRequest):
-    if not EXECUTOR_AVAILABLE or not get_executor:
-        return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
-    
-    executor = get_executor()
     try:
-        connected = executor.connect(body.account_id, body.password, is_sim=True)
-        if connected:
-            try:
-                account = executor.get_account()
-                if account:
-                    return ApiResponse(
-                        code=0,
-                        msg="连接成功",
-                        data={"connected": True, "balance": account.balance}
-                    )
-            except:
-                pass
-            return ApiResponse(code=0, msg="连接成功", data={"connected": True})
-        else:
-            return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
+        if not EXECUTOR_AVAILABLE or not get_executor:
+            return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
+        
+        executor = get_executor()
+        try:
+            connected = executor.connect(body.account_id, body.password, is_sim=True)
+            if connected:
+                try:
+                    account = executor.get_account()
+                    if account:
+                        return ApiResponse(
+                            code=0,
+                            msg="连接成功",
+                            data={"connected": True, "balance": account.balance}
+                        )
+                except:
+                    pass
+                return ApiResponse(code=0, msg="连接成功", data={"connected": True})
+            else:
+                return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
+        except Exception as e:
+            print(f"测试连接异常: {e}")
+            return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
+    except ValueError as e:
+        return ApiResponse(code=1004, msg=str(e), data={"connected": False})
     except Exception as e:
-        print(f"测试连接异常: {e}")
-        return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
+        print(f"测试期货账户失败: {e}")
+        return ApiResponse(code=1005, msg="测试失败，请稍后重试", data={"connected": False})
 
 
 @router.get("/stock", response_model=ApiResponse)
@@ -199,55 +211,67 @@ async def put_stock_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if not verify_password(body.login_pwd, user.password_hash):
-        return ApiResponse(code=1003, msg="密码错误", data=None)
-    encrypted = encrypt_account_password(body.password)
-    row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
-    if not row:
-        row = StockAccount(
-            user_id=user.id,
-            account_id=body.account_id,
-            password_encrypted=encrypted,
-            broker_id=body.broker_id,
-            mode=StockMode(body.mode) if body.mode in ("sim",) else StockMode.sim,
-        )
-        db.add(row)
-    else:
-        row.account_id = body.account_id
-        row.password_encrypted = encrypted
-        row.broker_id = body.broker_id
-        row.mode = StockMode(body.mode) if body.mode in ("sim",) else StockMode.sim
-    db.commit()
-    
-    # 清除缓存
-    cache.delete(f"account:stock:{user.id}")
-    
-    log_operation(db, user.id, "save_stock_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
-    return ApiResponse(code=0, msg="success")
+    try:
+        if not verify_password(body.login_pwd, user.password_hash):
+            return ApiResponse(code=1003, msg="密码错误", data=None)
+        encrypted = encrypt_account_password(body.password)
+        row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
+        if not row:
+            row = StockAccount(
+                user_id=user.id,
+                account_id=body.account_id,
+                password_encrypted=encrypted,
+                broker_id=body.broker_id,
+                mode=StockMode(body.mode) if body.mode in ("sim", "real") else StockMode.sim,
+            )
+            db.add(row)
+        else:
+            row.account_id = body.account_id
+            row.password_encrypted = encrypted
+            row.broker_id = body.broker_id
+            row.mode = StockMode(body.mode) if body.mode in ("sim", "real") else StockMode.sim
+        db.commit()
+        
+        # 清除缓存
+        cache.delete(f"account:stock:{user.id}")
+        
+        log_operation(db, user.id, "save_stock_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
+        return ApiResponse(code=0, msg="success")
+    except ValueError as e:
+        return ApiResponse(code=1004, msg=str(e), data=None)
+    except Exception as e:
+        print(f"保存股票账户失败: {e}")
+        return ApiResponse(code=1005, msg="保存失败，请稍后重试", data=None)
 
 
 @router.post("/stock/test", response_model=ApiResponse)
 def test_stock_account(body: StockAccountTestRequest):
-    if not STOCK_EXECUTOR_AVAILABLE or not get_stock_executor:
-        return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
-    
-    executor = get_stock_executor()
     try:
-        connected = executor.connect(body.account_id, body.password, is_sim=True)
-        if connected:
-            try:
-                account = executor.get_account()
-                if account:
-                    return ApiResponse(
-                        code=0,
-                        msg="连接成功",
-                        data={"connected": True, "balance": account["balance"]}
-                    )
-            except:
-                pass
-            return ApiResponse(code=0, msg="连接成功", data={"connected": True})
-        else:
-            return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
+        if not STOCK_EXECUTOR_AVAILABLE or not get_stock_executor:
+            return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
+        
+        executor = get_stock_executor()
+        try:
+            connected = executor.connect(body.account_id, body.password, is_sim=True)
+            if connected:
+                try:
+                    account = executor.get_account()
+                    if account:
+                        return ApiResponse(
+                            code=0,
+                            msg="连接成功",
+                            data={"connected": True, "balance": account["balance"]}
+                        )
+                except:
+                    pass
+                return ApiResponse(code=0, msg="连接成功", data={"connected": True})
+            else:
+                return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
+        except Exception as e:
+            print(f"测试连接异常: {e}")
+            return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
+    except ValueError as e:
+        return ApiResponse(code=1004, msg=str(e), data={"connected": False})
     except Exception as e:
-        print(f"测试连接异常: {e}")
-        return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
+        print(f"测试股票账户失败: {e}")
+        return ApiResponse(code=1005, msg="测试失败，请稍后重试", data={"connected": False})

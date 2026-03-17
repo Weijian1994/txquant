@@ -1,5 +1,6 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
+import re
 
 
 class FutureAccountResponse(BaseModel):
@@ -10,17 +11,35 @@ class FutureAccountResponse(BaseModel):
 
 
 class FutureAccountPutRequest(BaseModel):
-    account_id: str
-    password: str  # 快期交易密码
+    account_id: str = Field(..., description="TQSDK格式的期货代码，如SHFE.cu2209")
+    password: str = Field(..., min_length=6, description="快期交易密码，长度至少6位")
     ctp_app_id: Optional[str] = None
     ctp_auth_code: Optional[str] = None
-    mode: str = "sim"
-    login_pwd: str  # 系统登录密码
+    mode: str = Field(default="sim", pattern="^(sim|real)$", description="交易模式，sim为模拟，real为实盘")
+    login_pwd: str = Field(..., description="系统登录密码")
+    
+    @field_validator('account_id')
+    @classmethod
+    def validate_future_account_id(cls, v):
+        # 验证TQSDK格式：交易所代码.合约代码
+        pattern = r'^[A-Z]+\.[A-Z0-9]+$'
+        if not re.match(pattern, v):
+            raise ValueError('期货代码格式错误，应为TQSDK格式，如SHFE.cu2209')
+        return v
 
 
 class FutureAccountTestRequest(BaseModel):
-    account_id: str
-    password: str
+    account_id: str = Field(..., description="TQSDK格式的期货代码，如SHFE.cu2209")
+    password: str = Field(..., min_length=6, description="快期交易密码，长度至少6位")
+    
+    @field_validator('account_id')
+    @classmethod
+    def validate_future_account_id(cls, v):
+        # 验证TQSDK格式：交易所代码.合约代码
+        pattern = r'^[A-Z]+\.[A-Z0-9]+$'
+        if not re.match(pattern, v):
+            raise ValueError('期货代码格式错误，应为TQSDK格式，如SHFE.cu2209')
+        return v
 
 
 class StockAccountResponse(BaseModel):
@@ -30,13 +49,31 @@ class StockAccountResponse(BaseModel):
 
 
 class StockAccountPutRequest(BaseModel):
-    account_id: str
-    password: str  # 股票交易密码
+    account_id: str = Field(..., description="6位数字的股票代码，如600000")
+    password: str = Field(..., min_length=6, description="股票交易密码，长度至少6位")
     broker_id: Optional[str] = None
-    mode: str = "sim"
-    login_pwd: str  # 系统登录密码
+    mode: str = Field(default="sim", pattern="^(sim|real)$", description="交易模式，sim为模拟，real为实盘")
+    login_pwd: str = Field(..., description="系统登录密码")
+    
+    @field_validator('account_id')
+    @classmethod
+    def validate_stock_account_id(cls, v):
+        # 验证数字资金账号
+        pattern = r'^\d+$'
+        if not re.match(pattern, v):
+            raise ValueError('资金账号格式错误，应为数字')
+        return v
 
 
 class StockAccountTestRequest(BaseModel):
-    account_id: str
-    password: str
+    account_id: str = Field(..., description="6位数字的股票代码，如600000")
+    password: str = Field(..., min_length=6, description="股票交易密码，长度至少6位")
+    
+    @field_validator('account_id')
+    @classmethod
+    def validate_stock_account_id(cls, v):
+        # 验证数字资金账号
+        pattern = r'^\d+$'
+        if not re.match(pattern, v):
+            raise ValueError('资金账号格式错误，应为数字')
+        return v

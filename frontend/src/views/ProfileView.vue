@@ -5,12 +5,18 @@ import { showToast } from 'vant'
 import { useUserStore } from '../stores/user'
 import {
   getAccountFuture,
+  getAccountStock,
   getComplianceFuture,
+  getComplianceStock,
   getMe,
   postComplianceReport,
+  postComplianceStockReport,
   postComplianceAgreement,
+  postComplianceStockAgreement,
   postComplianceTestRecord,
+  postComplianceStockTestRecord,
   postComplianceConfirmation,
+  postComplianceStockConfirmation,
   postAvatar,
   putUsername,
   putAuthPassword,
@@ -26,7 +32,9 @@ const modal = inject('modal')
 const { showLoading, hideLoading, withLoading } = useLoading()
 
 const accountFuture = ref<{ account_id: string; mode: string } | null>(null)
+const accountStock = ref<{ account_id: string; mode: string } | null>(null)
 const compliance = ref<Record<string, unknown>>({})
+const complianceStock = ref<Record<string, unknown>>({})
 const showPwd = ref(false)
 const pwdAction = ref<'username' | 'password' | ''>('')
 const avatarUrl = ref<string | null>(null)
@@ -61,7 +69,8 @@ const agreementChecked = ref(false)
 // 缓存计算结果
 const bindingCount = computed(() => {
   const future = accountFuture.value?.account_id ? 1 : 0
-  return `已配置 ${future}/2`
+  const stock = accountStock.value?.account_id ? 1 : 0
+  return `已配置 ${future + stock}/2`
 })
 
 const complianceStatusText = computed(() => {
@@ -77,14 +86,69 @@ const agreementSigned = computed(() => !!compliance.value.agreement_signed)
 const hasTestRecord = computed(() => !!compliance.value.test_record_file)
 const hasConfirmation = computed(() => !!compliance.value.confirmation_file)
 
+// 股票合规相关计算属性
+const reportDataStock = computed(() => complianceStock.value.report_data as Record<string, string> | undefined)
+const hasReportDataStock = computed(() => !!reportDataStock.value)
+const agreementSignedStock = computed(() => !!complianceStock.value.agreement_signed)
+const hasTestRecordStock = computed(() => !!complianceStock.value.test_record_file)
+const hasConfirmationStock = computed(() => !!complianceStock.value.confirmation_file)
+
+// 股票合规报告表单
+const reportFormStock = ref({
+  broker: '',
+  account: '',
+  software_name: '',
+  software_version: '',
+  developer: '',
+  strategy_desc: '',
+})
+const showReportModalStock = ref(false)
+const showAgreementModalStock = ref(false)
+const showTestRecordModalStock = ref(false)
+const showConfirmationModalStock = ref(false)
+const testRecordFormStock = ref({ testDate: '', testDesc: '' })
+const testRecordFileStock = ref<File | null>(null)
+const confirmationFileStock = ref<File | null>(null)
+const agreementCheckedStock = ref(false)
+
 onMounted(async () => {
+  try {
+    // 尝试从本地存储获取缓存数据
+    const cachedData = localStorage.getItem('profileData')
+    if (cachedData) {
+      const data = JSON.parse(cachedData)
+      if (data.timestamp && Date.now() - data.timestamp < 5 * 60 * 1000) { // 5分钟缓存
+        usernameDisplay.value = data.username || 'alex'
+        avatarUrl.value = data.avatar
+        accountFuture.value = data.accountFuture
+        accountStock.value = data.accountStock
+        compliance.value = data.compliance
+        complianceStock.value = data.complianceStock
+      } else {
+        // 缓存过期，重新请求
+        await loadProfileData()
+      }
+    } else {
+      // 无缓存，首次请求
+      await loadProfileData()
+    }
+  } catch (error) {
+    console.error('加载个人资料失败:', error)
+    // 加载失败时尝试重新请求
+    await loadProfileData()
+  }
+})
+
+async function loadProfileData() {
   try {
     await withLoading(async () => {
       // 并行请求数据，提高加载速度
-      const [meRes, accountRes, complianceRes] = await Promise.all([
+      const [meRes, accountFutureRes, accountStockRes, complianceRes, complianceStockRes] = await Promise.all([
         getMe(),
         getAccountFuture(),
-        getComplianceFuture()
+        getAccountStock(),
+        getComplianceFuture(),
+        getComplianceStock()
       ])
       
       if (meRes.data.code === 0 && meRes.data.data) {
@@ -92,24 +156,73 @@ onMounted(async () => {
         if (meRes.data.data.avatar) avatarUrl.value = meRes.data.data.avatar
       }
       
-      if (accountRes.data.code === 0 && accountRes.data.data) {
-        accountFuture.value = accountRes.data.data
+      if (accountFutureRes.data.code === 0 && accountFutureRes.data.data) {
+        accountFuture.value = accountFutureRes.data.data
+      }
+      
+      if (accountStockRes.data.code === 0 && accountStockRes.data.data) {
+        accountStock.value = accountStockRes.data.data
       }
       
       if (complianceRes.data.code === 0 && complianceRes.data.data) {
         compliance.value = complianceRes.data.data as Record<string, unknown>
       }
+      
+      if (complianceStockRes.data.code === 0 && complianceStockRes.data.data) {
+        complianceStock.value = complianceStockRes.data.data as Record<string, unknown>
+      }
+      
+      // 缓存数据到本地存储
+      const profileData = {
+        timestamp: Date.now(),
+        username: usernameDisplay.value,
+        avatar: avatarUrl.value,
+        accountFuture: accountFuture.value,
+        accountStock: accountStock.value,
+        compliance: compliance.value,
+        complianceStock: complianceStock.value
+      }
+      localStorage.setItem('profileData', JSON.stringify(profileData))
     })
   } catch (error) {
     console.error('加载个人资料失败:', error)
   }
-})
+}
 
 async function refreshCompliance() {
   try {
     const r = await getComplianceFuture()
-    if (r.data.code === 0 && r.data.data) compliance.value = r.data.data as Record<string, unknown>
+    if (r.data.code === 0 && r.data.data) {
+      compliance.value = r.data.data as Record<string, unknown>
+      // 更新本地缓存
+      updateLocalCache()
+    }
   } catch {}
+}
+
+async function refreshComplianceStock() {
+  try {
+    const r = await getComplianceStock()
+    if (r.data.code === 0 && r.data.data) {
+      complianceStock.value = r.data.data as Record<string, unknown>
+      // 更新本地缓存
+      updateLocalCache()
+    }
+  } catch {}
+}
+
+function updateLocalCache() {
+  // 更新本地缓存
+  const profileData = {
+    timestamp: Date.now(),
+    username: usernameDisplay.value,
+    avatar: avatarUrl.value,
+    accountFuture: accountFuture.value,
+    accountStock: accountStock.value,
+    compliance: compliance.value,
+    complianceStock: complianceStock.value
+  }
+  localStorage.setItem('profileData', JSON.stringify(profileData))
 }
 
 function goBinding() {
@@ -117,7 +230,7 @@ function goBinding() {
 }
 
 function onStockComplianceTab() {
-  showToast('暂未开放')
+  complianceTab.value = 'stock'
 }
 
 function openReportModal() {
@@ -136,8 +249,28 @@ function openReportModal() {
   showReportModal.value = true
 }
 
+function openReportModalStock() {
+  if (reportDataStock.value) {
+    reportFormStock.value = {
+      broker: reportDataStock.value.broker || '',
+      account: reportDataStock.value.account || '',
+      software_name: reportDataStock.value.software_name || '',
+      software_version: reportDataStock.value.software_version || '',
+      developer: reportDataStock.value.developer || '',
+      strategy_desc: reportDataStock.value.strategy_desc || '',
+    }
+  } else {
+    reportFormStock.value = { broker: '', account: '', software_name: '', software_version: '', developer: '', strategy_desc: '' }
+  }
+  showReportModalStock.value = true
+}
+
 function openAgreementModal() {
   showAgreementModal.value = true
+}
+
+function openAgreementModalStock() {
+  showAgreementModalStock.value = true
 }
 
 async function submitReport() {
@@ -161,6 +294,27 @@ async function submitReport() {
   }
 }
 
+async function submitReportStock() {
+  const f = reportFormStock.value
+  if (!f.broker?.trim() || !f.account?.trim() || !f.software_name?.trim()) {
+    showToast('请填写必填项：经纪商、账户、软件名称')
+    return
+  }
+  try {
+    await withLoading(async () => {
+      const r = await postComplianceStockReport(f)
+      if (r.data.code === 0) {
+        showReportModalStock.value = false
+        showToast('报告已提交')
+        await refreshComplianceStock()
+      } else showToast(r.data.msg || '提交失败')
+    }, { message: '提交报告中...' })
+  } catch (error) {
+    console.error('提交报告失败:', error)
+    showToast('提交失败')
+  }
+}
+
 async function submitAgreement() {
   if (!agreementChecked.value) {
     showToast('请先勾选同意协议')
@@ -174,6 +328,27 @@ async function submitAgreement() {
         agreementChecked.value = false
         showToast('签署成功')
         await refreshCompliance()
+      } else showToast(r.data.msg || '签署失败')
+    }, { message: '签署协议中...' })
+  } catch (error) {
+    console.error('签署协议失败:', error)
+    showToast('签署失败')
+  }
+}
+
+async function submitAgreementStock() {
+  if (!agreementCheckedStock.value) {
+    showToast('请先勾选同意协议')
+    return
+  }
+  try {
+    await withLoading(async () => {
+      const r = await postComplianceStockAgreement()
+      if (r.data.code === 0) {
+        showAgreementModalStock.value = false
+        agreementCheckedStock.value = false
+        showToast('签署成功')
+        await refreshComplianceStock()
       } else showToast(r.data.msg || '签署失败')
     }, { message: '签署协议中...' })
   } catch (error) {
@@ -329,9 +504,21 @@ function openTestRecordModal() {
   showTestRecordModal.value = true
 }
 
+function openTestRecordModalStock() {
+  testRecordFormStock.value = { testDate: new Date().toISOString().slice(0, 10), testDesc: '' }
+  testRecordFileStock.value = null
+  showTestRecordModalStock.value = true
+}
+
 function onTestRecordFileChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (file) testRecordFile.value = file
+  ;(e.target as HTMLInputElement).value = ''
+}
+
+function onTestRecordFileChangeStock(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (file) testRecordFileStock.value = file
   ;(e.target as HTMLInputElement).value = ''
 }
 
@@ -355,14 +542,45 @@ async function submitTestRecord() {
   }
 }
 
+async function submitTestRecordStock() {
+  if (!testRecordFileStock.value) {
+    showToast('请选择要上传的文件')
+    return
+  }
+  try {
+    await withLoading(async () => {
+      const r = await postComplianceStockTestRecord(testRecordFileStock.value)
+      if (r.data.code === 0) {
+        showTestRecordModalStock.value = false
+        showToast('测试记录已上传')
+        await refreshComplianceStock()
+      } else showToast(r.data.msg || '上传失败')
+    }, { message: '上传测试记录中...' })
+  } catch (error) {
+    console.error('上传测试记录失败:', error)
+    showToast('上传失败')
+  }
+}
+
 function openConfirmationModal() {
   confirmationFile.value = null
   showConfirmationModal.value = true
 }
 
+function openConfirmationModalStock() {
+  confirmationFileStock.value = null
+  showConfirmationModalStock.value = true
+}
+
 function onConfirmationFileChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0]
   if (file) confirmationFile.value = file
+  ;(e.target as HTMLInputElement).value = ''
+}
+
+function onConfirmationFileChangeStock(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (file) confirmationFileStock.value = file
   ;(e.target as HTMLInputElement).value = ''
 }
 
@@ -378,6 +596,26 @@ async function submitConfirmation() {
         showConfirmationModal.value = false
         showToast('确认函已上传，合规状态更新')
         await refreshCompliance()
+      } else showToast(r.data.msg || '上传失败')
+    }, { message: '上传确认函中...' })
+  } catch (error) {
+    console.error('上传确认函失败:', error)
+    showToast('上传失败')
+  }
+}
+
+async function submitConfirmationStock() {
+  if (!confirmationFileStock.value) {
+    showToast('请选择要上传的文件')
+    return
+  }
+  try {
+    await withLoading(async () => {
+      const r = await postComplianceStockConfirmation(confirmationFileStock.value)
+      if (r.data.code === 0) {
+        showConfirmationModalStock.value = false
+        showToast('确认函已上传，合规状态更新')
+        await refreshComplianceStock()
       } else showToast(r.data.msg || '上传失败')
     }, { message: '上传确认函中...' })
   } catch (error) {
@@ -417,7 +655,9 @@ async function submitConfirmation() {
       </div>
       <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f1f5f9;">
         <span class="muted">股票 · 国金证券</span>
-        <span class="muted" style="color: #94a3b8;">暂缓</span>
+        <span :class="accountStock?.account_id ? 'ok' : 'muted'">
+          {{ accountStock?.account_id ? '已绑定' : '未绑定' }}
+        </span>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 8px 0;">
         <span class="muted">期货 · 中银期货</span>
@@ -442,6 +682,20 @@ async function submitConfirmation() {
       <div class="menu-item" @click="openAgreementModal"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSigned ? '已签署' : '未签署' }}</span></div>
       <div class="menu-item" @click="openTestRecordModal"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ hasTestRecord ? '已上传' : '0个文件' }}</span></div>
       <div class="menu-item" @click="openConfirmationModal"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ hasConfirmation ? '已上传' : '未上传' }}</span></div>
+    </div>
+    <div v-show="complianceTab === 'stock'" class="compliance-menu">
+      <div class="card" style="border-left: 4px solid #10b981;">
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color:#0f172a;">合规状态（股票）</span>
+          <span class="status-badge" :style="{ background: complianceStock.value?.status === 'confirmed' ? '#10b981' : complianceStock.value?.status === 'submitted' ? '#f59e0b' : '#64748b' }">
+            {{ complianceStock.value?.status === 'submitted' ? '已提交' : complianceStock.value?.status === 'confirmed' ? '已确认' : '待提交' }}
+          </span>
+        </div>
+      </div>
+      <div class="menu-item" @click="openReportModalStock"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportDataStock ? '已填写' : '去填写' }}</span></div>
+      <div class="menu-item" @click="openAgreementModalStock"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSignedStock ? '已签署' : '未签署' }}</span></div>
+      <div class="menu-item" @click="openTestRecordModalStock"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ hasTestRecordStock ? '已上传' : '0个文件' }}</span></div>
+      <div class="menu-item" @click="openConfirmationModalStock"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ hasConfirmationStock ? '已上传' : '未上传' }}</span></div>
     </div>
     <div class="card" style="margin-top: 12px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -580,6 +834,84 @@ async function submitConfirmation() {
         <div class="modal-buttons">
           <div class="modal-btn cancel" @click="showConfirmationModal = false">取消</div>
           <div class="modal-btn confirm" @click="submitConfirmation">上传</div>
+        </div>
+      </div>
+    </van-popup>
+
+    <!-- 股票合规模态框 -->
+    <van-popup :show="showReportModalStock" position="bottom" round @click-overlay="showReportModalStock = false" :lock-scroll="true">
+      <div class="modal">
+        <div class="modal-title">程序化交易报告</div>
+        <div class="modal-field"><input v-model="reportFormStock.broker" class="modal-input" placeholder="经纪商" value="国金证券"></div>
+        <div class="modal-field"><input v-model="reportFormStock.account" class="modal-input" placeholder="账户" value="12345678"></div>
+        <div class="modal-field"><input v-model="reportFormStock.software_name" class="modal-input" placeholder="软件名称" value="天行量化"></div>
+        <div class="modal-field"><input v-model="reportFormStock.software_version" class="modal-input" placeholder="版本" value="V1.0"></div>
+        <div class="modal-field"><input v-model="reportFormStock.developer" class="modal-input" placeholder="开发者" value="alex"></div>
+        <div class="modal-field"><textarea v-model="reportFormStock.strategy_desc" class="modal-input" placeholder="策略描述" rows="3">自适应趋势跟踪策略</textarea></div>
+        <div class="modal-buttons">
+          <div class="modal-btn cancel" @click="showReportModalStock = false">取消</div>
+          <div class="modal-btn confirm" @click="submitReportStock">提交报告</div>
+        </div>
+      </div>
+    </van-popup>
+
+    <van-popup :show="showAgreementModalStock" position="bottom" round @click-overlay="showAgreementModalStock = false" :lock-scroll="true">
+      <div class="modal">
+        <div class="modal-title">委托协议签署</div>
+        <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
+          <p style="font-size:12px;">《国金证券程序化交易委托协议》......</p>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:20px;">
+          <input type="checkbox" id="agreeCheckStock" style="width:20px; height:20px;" v-model="agreementCheckedStock">
+          <label for="agreeCheckStock">我已阅读并同意以上协议</label>
+        </div>
+        <div class="modal-buttons">
+          <div class="modal-btn cancel" @click="showAgreementModalStock = false">取消</div>
+          <div class="modal-btn confirm" @click="submitAgreementStock">确认签署</div>
+        </div>
+      </div>
+    </van-popup>
+
+    <van-popup :show="showTestRecordModalStock" position="bottom" round @click-overlay="showTestRecordModalStock = false" :lock-scroll="true">
+      <div class="modal">
+        <div class="modal-title">上传测试记录</div>
+        <div class="modal-field">
+          <div class="modal-label">测试时间</div>
+          <input v-model="testRecordFormStock.testDate" type="date" class="modal-input" />
+        </div>
+        <div class="modal-field">
+          <div class="modal-label">内容描述</div>
+          <textarea v-model="testRecordFormStock.testDesc" class="modal-input" placeholder="例如：连续3天模拟测试通过" rows="3" />
+        </div>
+        <div class="modal-field">
+          <div class="modal-label">上传附件</div>
+          <label class="file-upload-area" style="display:block; border:2px dashed #e2e8f0; border-radius:16px; padding:20px; text-align:center; color:#64748b; cursor:pointer;">
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onTestRecordFileChangeStock" />
+            <span>{{ testRecordFileStock ? testRecordFileStock.name : '点击选择文件' }}</span>
+          </label>
+        </div>
+        <div class="modal-buttons">
+          <div class="modal-btn cancel" @click="showTestRecordModalStock = false">取消</div>
+          <div class="modal-btn confirm" @click="submitTestRecordStock">上传</div>
+        </div>
+      </div>
+    </van-popup>
+
+    <van-popup :show="showConfirmationModalStock" position="bottom" round @click-overlay="showConfirmationModalStock = false" :lock-scroll="true">
+      <div class="modal">
+        <div class="modal-title">上传确认函</div>
+        <div class="modal-field">
+          <div class="modal-label">证券公司确认函</div>
+          <label class="file-upload-area" style="display:block; border:2px dashed #10b981; border-radius:16px; padding:30px; text-align:center; margin-bottom:20px; cursor:pointer;">
+            <div style="font-size:40px;">📸</div>
+            <div style="color:#64748b;">点击选择图片</div>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onConfirmationFileChangeStock" />
+            <span v-if="confirmationFileStock" style="display:block; margin-top:10px;">{{ confirmationFileStock.name }}</span>
+          </label>
+        </div>
+        <div class="modal-buttons">
+          <div class="modal-btn cancel" @click="showConfirmationModalStock = false">取消</div>
+          <div class="modal-btn confirm" @click="submitConfirmationStock">上传</div>
         </div>
       </div>
     </van-popup>

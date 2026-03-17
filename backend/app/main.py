@@ -109,13 +109,26 @@ async def lifespan(app: FastAPI):
     logger.info(f"Login rate limit: {limit}")
     
     # 启动系统监控
-    logger.info("系统监控启动")
+    try:
+        from app.core.monitor import monitor
+        monitor.start_monitoring()
+        logger.info("系统监控启动成功")
+    except Exception as e:
+        logger.error(f"系统监控启动失败: {e}")
     
     # 初始化Redis缓存
     logger.info("初始化Redis缓存...")
     cache.init()
     
     yield
+    
+    # 停止系统监控
+    try:
+        from app.core.monitor import monitor
+        monitor.stop_monitoring()
+        logger.info("系统监控已停止")
+    except Exception as e:
+        logger.error(f"系统监控停止失败: {e}")
     
     # 关闭Redis连接
     logger.info("关闭Redis连接...")

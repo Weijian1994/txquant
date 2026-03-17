@@ -17,12 +17,12 @@ const futureTestResult = ref('')
 const futureTestLoading = ref(false)
 
 // 股票账户
-const stockAccountId = ref('')
-const stockPassword = ref('')
-const brokerId = ref('')
-const stockMode = ref('sim')
-const stockTestResult = ref('')
-const stockTestLoading = ref(false)
+  const stockAccountId = ref('')
+  const stockPassword = ref('')
+  const brokerId = ref('720200') // 国金证券默认券商代码
+  const stockMode = ref('sim')
+  const stockTestResult = ref('')
+  const stockTestLoading = ref(false)
 
 const showPwd = ref(false)
 const showPassword = ref(false)
@@ -81,12 +81,32 @@ function save(type: 'future' | 'stock') {
       showToast('请输入快期账户')
       return
     }
-  } else {
-    if (!stockAccountId.value.trim()) {
-      showToast('请输入股票账户')
+    if (!futurePassword.value.trim()) {
+      showToast('请输入交易密码')
       return
     }
-  }
+    // 验证期货代码格式（TQSDK格式：交易所代码.合约代码）
+    const futurePattern = /^[A-Z]+\.[A-Z0-9]+$/;
+    if (!futurePattern.test(futureAccountId.value)) {
+      showToast('请输入正确的TQSDK格式（如SHFE.cu2209）')
+      return
+    }
+  } else {
+      if (!stockAccountId.value.trim()) {
+        showToast('请输入国金证券资金账号')
+        return
+      }
+      if (!stockPassword.value.trim()) {
+        showToast('请输入国金证券交易密码')
+        return
+      }
+      // 验证资金账号格式（数字）
+      const stockPattern = /^\d+$/;
+      if (!stockPattern.test(stockAccountId.value)) {
+        showToast('请输入正确的资金账号')
+        return
+      }
+    }
   currentAccountType.value = type
   showPwd.value = true
 }
@@ -144,18 +164,18 @@ async function onPwdConfirm(login_pwd: string) {
     <div class="card">
       <div class="modal-field">
         <div class="modal-label">资金账号</div>
-        <input v-model="stockAccountId" class="modal-input" placeholder="请输入资金账号" />
+        <input v-model="stockAccountId" class="modal-input" placeholder="请输入国金证券资金账号" />
       </div>
       <div class="modal-field">
         <div class="modal-label">交易密码</div>
         <div class="password-wrapper">
-          <input class="modal-input" v-model="stockPassword" :type="showPassword ? 'text' : 'password'" placeholder="请输入交易密码" />
+          <input class="modal-input" v-model="stockPassword" :type="showPassword ? 'text' : 'password'" placeholder="请输入国金证券交易密码" />
           <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🔓' : '🔒' }}</span>
         </div>
       </div>
       <div class="modal-field">
         <div class="modal-label">券商代码</div>
-        <input v-model="brokerId" class="modal-input" placeholder="国金证券: 720200" />
+        <input v-model="brokerId" class="modal-input" placeholder="国金证券: 720200" disabled />
       </div>
       <div class="modal-field">
         <div class="modal-label">交易模式</div>
@@ -180,7 +200,7 @@ async function onPwdConfirm(login_pwd: string) {
     <div class="card">
       <div class="modal-field">
         <div class="modal-label">资金账号</div>
-        <input v-model="futureAccountId" class="modal-input" placeholder="请输入资金账号" />
+        <input v-model="futureAccountId" class="modal-input" placeholder="请输入TQSDK格式（如SHFE.cu2209）" />
       </div>
       <div class="modal-field">
         <div class="modal-label">交易密码</div>

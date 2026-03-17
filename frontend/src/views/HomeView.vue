@@ -2,7 +2,7 @@
 import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { getAccountFuture, getAccountSummary, getPositions, closePositions } from '../api/user'
+import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions } from '../api/user'
 import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/strategy'
 import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWebSocket'
 import { useLoading } from '../composables/useLoading'
@@ -34,8 +34,10 @@ const { isLoading: loading, showLoading, hideLoading, withLoading } = useLoading
 
 // 交易模式映射
 const modeMap: Record<string, string> = {
-  sim: '期货模拟',
-  real: '期货实盘',
+  'sim': '期货模拟',
+  'real': '期货实盘',
+  'stock_sim': '股票模拟',
+  'stock_real': '股票实盘',
 }
 
 /**
@@ -217,16 +219,22 @@ onMounted(async () => {
   try {
     await withLoading(async () => {
       // 并行请求数据，提高加载速度
-      const [futureRes, summaryRes, strategyRes, positionsRes] = await Promise.all([
+      const [futureRes, stockRes, summaryRes, strategyRes, positionsRes] = await Promise.all([
         getAccountFuture(),
+        getAccountStock(),
         getAccountSummary(),
         refreshStrategyStatus(),
         refreshPositions()
       ])
       
-      if (futureRes.data?.code === 0 && futureRes.data?.data?.mode) {
+      // 优先使用股票账户模式（如果已绑定）
+      if (stockRes.data?.code === 0 && stockRes.data?.data?.account_id) {
+        const stockMode = stockRes.data.data.mode === 'real' ? 'stock_real' : 'stock_sim'
+        modeLabel.value = modeMap[stockMode] ?? '股票模拟'
+      } else if (futureRes.data?.code === 0 && futureRes.data?.data?.mode) {
         modeLabel.value = modeMap[futureRes.data.data.mode] ?? futureRes.data.data.mode
       }
+      
       if (summaryRes.data?.code === 0 && summaryRes.data?.data) {
         const d = summaryRes.data.data
         if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
@@ -324,7 +332,7 @@ onUnmounted(() => {
             <div class="pos-left">
               <span class="symbol">{{ pos.symbol }}</span>
               <span class="direction-tag">{{ pos.direction === 'long' ? '多' : '空' }}</span>
-              <span class="pos-detail">{{ pos.volume ?? 0 }}手</span>
+              <span class="pos-detail">{{ pos.volume ?? 0 }}{{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '股' : '手' }}</span>
               <span class="pos-mode-tag" :class="pos.mode === 'real' ? 'live' : 'sim'">
                 {{ pos.mode === 'real' ? '实盘' : '模拟' }}
               </span>

@@ -145,3 +145,60 @@ def test_change_password(client, token):
     r_revert = client.put("/api/auth/password", json={"password": "newpassword123", "old_pwd": "newpassword123", "new_pwd": "123456"}, headers={"Authorization": f"Bearer {r_login.json()["data"]["token"]}"})
     assert r_revert.status_code == 200
     assert r_revert.json()["code"] == 0
+
+
+def test_stock_account_management(client, token):
+    # 获取股票账户
+    r_get = client.get("/api/account/stock", headers={"Authorization": f"Bearer {token}"})
+    assert r_get.status_code == 200
+    assert r_get.json()["code"] == 0
+    
+    # 保存股票账户
+    payload = {
+        "account_id": "12345678",
+        "password": "test123",
+        "broker_id": "720200",
+        "mode": "sim",
+        "login_pwd": "123456"
+    }
+    r_put = client.put("/api/account/stock", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert r_put.status_code == 200
+    assert r_put.json()["code"] == 0
+    
+    # 再次获取股票账户，验证保存成功
+    r_get_again = client.get("/api/account/stock", headers={"Authorization": f"Bearer {token}"})
+    assert r_get_again.status_code == 200
+    assert r_get_again.json()["code"] == 0
+    assert r_get_again.json()["data"]["account_id"] == "12345678"
+    assert r_get_again.json()["data"]["broker_id"] == "720200"
+    assert r_get_again.json()["data"]["mode"] == "sim"
+
+
+def test_stock_account_test_connection(client, token):
+    # 测试股票账户连接
+    payload = {
+        "account_id": "12345678",
+        "password": "test123"
+    }
+    r = client.post("/api/account/stock/test", json=payload, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["code"] == 0
+
+
+def test_stock_backtest(client, token):
+    # 测试股票回测
+    r = client.post(
+        "/api/backtest",
+        json={
+            "symbols": ["600000"],  # 浦发银行
+            "start_date": "2025-01-01",
+            "end_date": "2025-01-10",
+            "initial_capital": 100000,
+            "password": "123456",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 200
+    data = r.json()
+    assert data["code"] == 0
+    assert "task_id" in (data.get("data") or {})

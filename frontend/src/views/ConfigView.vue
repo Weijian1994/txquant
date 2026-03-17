@@ -109,8 +109,21 @@ function confirmAdd() {
     showToast('请输入品种代码')
     return
   }
+  
+  let code = s.code.trim()
+  // 自动处理股票代码后缀
+  if (s.market === 'stock' && !code.includes('.')) {
+    // 6开头的股票默认为上海交易所
+    if (code.startsWith('6')) {
+      code += '.SH'
+    } else {
+      // 其他开头的股票默认为深圳交易所
+      code += '.SZ'
+    }
+  }
+  
   strategyStore.addSymbol({
-    code: s.code.trim(),
+    code: code,
     market: s.market || 'future',
     liquidity: s.liquidity ?? 1.0,
     trend: s.trend ?? 1.0,
@@ -308,7 +321,7 @@ watch([showPassword, showAddModal], (values) => {
         </div>
         <div class="modal-field">
           <div class="modal-label">代码</div>
-          <input v-model="newSymbol.code" type="text" class="modal-input" placeholder="例如 rb2505" />
+          <input v-model="newSymbol.code" type="text" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2505'" />
         </div>
         <div class="modal-field">
           <div class="modal-label">流动性系数</div>

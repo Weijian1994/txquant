@@ -28,7 +28,8 @@ except ImportError:
     TQSDK_AVAILABLE = False
 
 # 导入策略核心
-from strategy import TradingSystem
+from strategy import TradingSystem, StockTradingSystem
+from app.core.cache import cache
 
 
 class BacktestEngine:
@@ -40,6 +41,18 @@ class BacktestEngine:
     
     def get_future_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
         """获取期货数据，如果TQSDK不可用则生成模拟数据"""
+        # 生成缓存键
+        cache_key = f"future_data:{symbol}:{start_date}:{end_date}"
+        
+        # 尝试从缓存获取
+        cached_data = cache.get(cache_key)
+        if cached_data:
+            print(f"从缓存获取期货数据: {symbol}")
+            # 转换为DataFrame
+            df = pd.DataFrame(cached_data)
+            df['datetime'] = pd.to_datetime(df['datetime'])
+            return df
+        
         if TQSDK_AVAILABLE:
             try:
                 # 使用TQSDK获取数据
@@ -66,13 +79,22 @@ class BacktestEngine:
                 api.close()
                 
                 if not df.empty:
+                    # 缓存数据，有效期24小时
+                    cache_data = df.to_dict('records')
+                    cache.set(cache_key, cache_data, expire=86400)
                     return df
             except Exception as e:
                 print(f"使用TQSDK获取数据失败: {e}")
         
         # TQSDK不可用或获取失败，生成模拟数据
         print(f"生成模拟数据: {symbol}")
-        return self._generate_mock_data(symbol, start_date, end_date)
+        df = self._generate_mock_data(symbol, start_date, end_date)
+        
+        # 缓存模拟数据，有效期24小时
+        cache_data = df.to_dict('records')
+        cache.set(cache_key, cache_data, expire=86400)
+        
+        return df
     
     def _generate_mock_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
         """生成模拟数据"""
@@ -111,6 +133,18 @@ class BacktestEngine:
     
     def get_stock_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
         """获取股票数据"""
+        # 生成缓存键
+        cache_key = f"stock_data:{symbol}:{start_date}:{end_date}"
+        
+        # 尝试从缓存获取
+        cached_data = cache.get(cache_key)
+        if cached_data:
+            print(f"从缓存获取股票数据: {symbol}")
+            # 转换为DataFrame
+            df = pd.DataFrame(cached_data)
+            df['datetime'] = pd.to_datetime(df['datetime'])
+            return df
+        
         if AKShare_AVAILABLE:
             try:
                 # 使用AKShare获取数据
@@ -139,13 +173,23 @@ class BacktestEngine:
                 # 按日期排序
                 df = df.sort_values(by='datetime')
                 
+                # 缓存数据，有效期24小时
+                cache_data = df.to_dict('records')
+                cache.set(cache_key, cache_data, expire=86400)
+                
                 return df
             except Exception as e:
                 print(f"使用AKShare获取数据失败: {e}")
         
         # AKShare不可用或获取失败，生成模拟数据
         print(f"生成模拟数据: {symbol}")
-        return self._generate_mock_data(symbol, start_date, end_date)
+        df = self._generate_mock_data(symbol, start_date, end_date)
+        
+        # 缓存模拟数据，有效期24小时
+        cache_data = df.to_dict('records')
+        cache.set(cache_key, cache_data, expire=86400)
+        
+        return df
     
     def _calculate_stats(self, trades: List[Dict]) -> Dict[str, Any]:
         """计算回测统计指标"""
@@ -218,7 +262,7 @@ class BacktestEngine:
         }
     
     def execute_strategy(self, symbol: str, df: pd.DataFrame, initial_capital: float) -> Dict[str, Any]:
-        """执行策略 - 使用TradingSystem"""
+        """执行策略 - 根据品种类型选择合适的交易系统"""
         if df.empty:
             return {
                 'status': 'failed',
@@ -228,11 +272,15 @@ class BacktestEngine:
             }
         
         try:
-            if TradingSystem is None:
-                raise ImportError("TradingSystem未加载成功")
-            
             # 初始化交易系统
-            system = TradingSystem(total_capital=initial_capital)
+            if len(symbol) == 6 and symbol.isdigit():
+                # 股票
+                system = StockTradingSystem(total_capital=initial_capital)
+                print(f"使用股票交易系统: {symbol}")
+            else:
+                # 期货
+                system = TradingSystem(total_capital=initial_capital)
+                print(f"使用期货交易系统: {symbol}")
             
             # 设置datetime为索引（如果还没有的话）
             if 'datetime' in df.columns and not isinstance(df.index, pd.DatetimeIndex):

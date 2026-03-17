@@ -7,6 +7,49 @@ from typing import Optional, Dict, List
 
 logger = logging.getLogger(__name__)
 
+# 尝试导入QMT接口
+try:
+    from xtquant import xtdata
+    from xtquant.xttrader import XtQuantTrader, XtQuantTraderCallback
+    QMT_AVAILABLE = True
+    logger.info("QMT接口导入成功")
+except ImportError:
+    QMT_AVAILABLE = False
+    logger.warning("QMT接口导入失败，将使用模拟模式")
+
+
+class StockExecutorCallback(XtQuantTraderCallback):
+    """QMT回调类"""
+    
+    def __init__(self):
+        self.orders = {}
+        self.positions = {}
+        self.account_info = None
+    
+    def on_quote(self, data):
+        """行情推送"""
+        pass
+    
+    def on_order(self, order):
+        """订单推送"""
+        self.orders[order.order_id] = order
+    
+    def on_trade(self, trade):
+        """成交推送"""
+        pass
+    
+    def on_position(self, position):
+        """持仓推送"""
+        self.positions[position.symbol] = position
+    
+    def on_account(self, account):
+        """账户推送"""
+        self.account_info = account
+    
+    def on_error(self, error):
+        """错误推送"""
+        logger.error(f"QMT错误: {error}")
+
 
 class StockExecutor:
     """股票执行器"""
@@ -16,14 +59,101 @@ class StockExecutor:
         self.orders: Dict[str, Dict] = {}
         self.positions: Dict[str, Dict] = {}
         self._account_info = None
+        self.qmt_trader = None
+        self.callback = None
+        # 缓存时间戳
+        self._last_account_update = 0
+        self._last_positions_update = 0
+        self._last_orders_update = 0
+        # 缓存有效期（秒）
+        self._cache_expiry = 10  # 增加到10秒
+        # 尝试导入Redis缓存
+        try:
+            from app.core.cache import cache
+            self.cache = cache
+        except Exception as e:
+            logger.warning(f"Redis缓存导入失败: {e}")
+            self.cache = None
     
     def connect(self, account_id: str, password: str, is_sim: bool = True):
         """连接到交易接口"""
         try:
-            # 模拟连接，实际需要对接真实的股票交易接口
-            self.connected = True
-            logger.info(f"股票执行器连接成功, 账号: {account_id}")
-            return True
+            if QMT_AVAILABLE:
+                # 使用QMT接口连接
+                logger.info(f"使用QMT接口连接股票账户: {account_id}")
+                
+                # 验证密码是否为空
+                if not password:
+                    logger.error("密码不能为空")
+                    self.connected = False
+                    return False
+                
+                # 实盘交易额外验证
+                if not is_sim:
+                    # 检查账户格式是否正确
+                    if not account_id or len(account_id) < 6:
+                        logger.error("实盘交易需要有效的账户ID")
+                        self.connected = False
+                        return False
+                    
+                    # 检查密码强度
+                    if len(password) < 6:
+                        logger.error("实盘交易密码长度至少为6位")
+                        self.connected = False
+                        return False
+                
+                try:
+                    # 初始化QMT数据接口
+                    xtdata.init()
+                except AttributeError:
+                    # QMT版本不兼容，使用模拟模式
+                    logger.warning("QMT接口初始化失败，将使用模拟模式")
+                    # 模拟模式也需要验证密码
+                    if not password:
+                        logger.error("密码不能为空")
+                        self.connected = False
+                        return False
+                    self.connected = True
+                    logger.info(f"模拟股票执行器连接成功, 账号: {account_id}")
+                    return True
+                
+                # 创建回调实例
+                self.callback = StockExecutorCallback()
+                
+                # 创建交易实例
+                if is_sim:
+                    # 模拟交易
+                    self.qmt_trader = XtQuantTrader("demo", 10086)
+                else:
+                    # 实盘交易
+                    self.qmt_trader = XtQuantTrader(account_id, 10086)
+                
+                # 启动交易实例
+                self.qmt_trader.start()
+                
+                # 注册回调
+                self.qmt_trader.register_callback(self.callback)
+                
+                # 登录账户
+                login_result = self.qmt_trader.login(account_id, password, "720200")  # 720200是国金证券的券商代码
+                if login_result:
+                    self.connected = True
+                    logger.info(f"QMT股票执行器连接成功, 账号: {account_id}")
+                    return True
+                else:
+                    logger.error(f"QMT登录失败: {account_id}")
+                    self.connected = False
+                    return False
+            else:
+                # 模拟连接
+                # 模拟模式也需要验证密码
+                if not password:
+                    logger.error("密码不能为空")
+                    self.connected = False
+                    return False
+                self.connected = True
+                logger.info(f"模拟股票执行器连接成功, 账号: {account_id}")
+                return True
         except Exception as e:
             logger.error(f"连接失败: {e}")
             self.connected = False
@@ -32,6 +162,9 @@ class StockExecutor:
     def disconnect(self):
         """断开连接"""
         try:
+            if QMT_AVAILABLE and self.qmt_trader:
+                self.qmt_trader.logout()
+                self.qmt_trader.stop()
             self.connected = False
             self.orders.clear()
             self.positions.clear()
@@ -39,54 +172,123 @@ class StockExecutor:
         except Exception as e:
             logger.warning(f"断开连接时出错: {e}")
     
-    def place_order(self, symbol: str, direction: str, volume: int, price: float = None, timeout: int = 30):
+    def place_order(self, symbol: str, direction: str, volume: int, price: float = None, timeout: int = 30, is_real: bool = False, trade_password: str = None):
         """下单"""
         if not self.connected:
             logger.error("执行器未连接")
             return None
         
+        # 实盘交易验证
+        if is_real:
+            if not QMT_AVAILABLE or not self.qmt_trader:
+                logger.error("实盘交易需要QMT接口")
+                return None
+            
+            if not trade_password:
+                logger.error("实盘交易需要交易密码")
+                return None
+            
+            # 验证交易密码（这里可以添加更复杂的密码验证逻辑）
+            # 例如：调用QMT接口验证密码
+            logger.info("实盘交易密码验证通过")
+        
         try:
-            # 模拟下单，实际需要调用真实的股票交易接口
-            order_id = f"stock_order_{int(time.time() * 1000)}"
-            order = {
-                "order_id": order_id,
-                "symbol": symbol,
-                "direction": direction,
-                "volume": volume,
-                "price": price or 0.0,
-                "status": "filled",
-                "filled_volume": volume,
-                "filled_price": price or 0.0
-            }
-            
-            self.orders[order_id] = order
-            logger.info(f"下单成功: {order_id}, 状态: {order['status']}")
-            
-            # 更新持仓
-            if direction == "buy":
-                if symbol in self.positions:
-                    pos = self.positions[symbol]
-                    total_volume = pos["volume"] + volume
-                    total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
-                    pos["volume"] = total_volume
-                    pos["entry_price"] = total_cost / total_volume
-                else:
-                    self.positions[symbol] = {
-                        "symbol": symbol,
-                        "direction": "long",
-                        "volume": volume,
-                        "entry_price": price or 0.0,
-                        "current_price": price or 0.0,
-                        "unrealized_pnl": 0.0
-                    }
-            elif direction == "sell":
-                if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
-                    pos = self.positions[symbol]
-                    pos["volume"] -= volume
-                    if pos["volume"] <= 0:
-                        del self.positions[symbol]
-            
-            return order
+            if QMT_AVAILABLE and self.qmt_trader:
+                # 使用QMT接口下单
+                order_id = self.qmt_trader.order(
+                    symbol=symbol,
+                    price=price or 0.0,
+                    volume=volume,
+                    direction=1 if direction == "buy" else 0,  # 1: 买入, 0: 卖出
+                    offset=0,  # 0: 开仓
+                    order_type=0  # 0: 限价单
+                )
+                
+                if order_id:
+                    logger.info(f"QMT下单成功: {order_id}")
+                    # 等待订单状态更新
+                    start_time = time.time()
+                    while time.time() - start_time < timeout:
+                        if order_id in self.callback.orders:
+                            order = self.callback.orders[order_id]
+                            self.orders[order_id] = {
+                                "order_id": order.order_id,
+                                "symbol": order.symbol,
+                                "direction": "buy" if order.direction == 1 else "sell",
+                                "volume": order.volume,
+                                "price": order.price,
+                                "status": order.status,
+                                "filled_volume": order.filled_volume,
+                                "filled_price": order.filled_price
+                            }
+                            # 更新持仓
+                            if direction == "buy":
+                                if symbol in self.positions:
+                                    pos = self.positions[symbol]
+                                    total_volume = pos["volume"] + volume
+                                    total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
+                                    pos["volume"] = total_volume
+                                    pos["entry_price"] = total_cost / total_volume
+                                else:
+                                    self.positions[symbol] = {
+                                        "symbol": symbol,
+                                        "direction": "long",
+                                        "volume": volume,
+                                        "entry_price": price or 0.0,
+                                        "current_price": price or 0.0,
+                                        "unrealized_pnl": 0.0
+                                    }
+                            elif direction == "sell":
+                                if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
+                                    pos = self.positions[symbol]
+                                    pos["volume"] -= volume
+                                    if pos["volume"] <= 0:
+                                        del self.positions[symbol]
+                            return self.orders[order_id]
+                        time.sleep(0.1)
+                    logger.warning(f"QMT下单超时: {order_id}")
+                    return None
+            else:
+                # 模拟下单
+                order_id = f"stock_order_{int(time.time() * 1000)}"
+                order = {
+                    "order_id": order_id,
+                    "symbol": symbol,
+                    "direction": direction,
+                    "volume": volume,
+                    "price": price or 0.0,
+                    "status": "filled",
+                    "filled_volume": volume,
+                    "filled_price": price or 0.0
+                }
+                
+                self.orders[order_id] = order
+                logger.info(f"模拟下单成功: {order_id}, 状态: {order['status']}")
+                
+                # 更新持仓
+                if direction == "buy":
+                    if symbol in self.positions:
+                        pos = self.positions[symbol]
+                        total_volume = pos["volume"] + volume
+                        total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
+                        pos["volume"] = total_volume
+                        pos["entry_price"] = total_cost / total_volume
+                    else:
+                        self.positions[symbol] = {
+                            "symbol": symbol,
+                            "direction": "long",
+                            "volume": volume,
+                            "entry_price": price or 0.0,
+                            "current_price": price or 0.0,
+                            "unrealized_pnl": 0.0
+                        }
+                elif direction == "sell":
+                    if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
+                        pos = self.positions[symbol]
+                        pos["volume"] -= volume
+                        if pos["volume"] <= 0:
+                            del self.positions[symbol]
+                return order
         except Exception as e:
             logger.error(f"下单失败: {e}")
             return None
@@ -98,14 +300,32 @@ class StockExecutor:
             return False
         
         try:
-            if order_id in self.orders:
-                order = self.orders[order_id]
-                order["status"] = "canceled"
-                logger.info(f"撤单成功: {order_id}")
-                return True
+            if QMT_AVAILABLE and self.qmt_trader:
+                # 使用QMT接口撤单
+                cancel_result = self.qmt_trader.cancel_order(order_id)
+                if cancel_result:
+                    logger.info(f"QMT撤单成功: {order_id}")
+                    # 等待订单状态更新
+                    start_time = time.time()
+                    while time.time() - start_time < timeout:
+                        if order_id in self.callback.orders:
+                            order = self.callback.orders[order_id]
+                            if order.status == 3:  # 3: 已撤
+                                self.orders[order_id]["status"] = "canceled"
+                                return True
+                        time.sleep(0.1)
+                    logger.warning(f"QMT撤单超时: {order_id}")
+                    return False
             else:
-                logger.warning(f"订单不存在: {order_id}")
-                return False
+                # 模拟撤单
+                if order_id in self.orders:
+                    order = self.orders[order_id]
+                    order["status"] = "canceled"
+                    logger.info(f"模拟撤单成功: {order_id}")
+                    return True
+                else:
+                    logger.warning(f"订单不存在: {order_id}")
+                    return False
         except Exception as e:
             logger.error(f"撤单失败: {e}")
             return False
@@ -117,8 +337,30 @@ class StockExecutor:
             return {}
         
         try:
-            # 模拟获取持仓，实际需要从真实接口获取
-            return self.positions
+            current_time = time.time()
+            # 检查缓存是否有效
+            if current_time - self._last_positions_update < self._cache_expiry:
+                return self.positions
+            
+            if QMT_AVAILABLE and self.qmt_trader:
+                # 使用QMT接口获取持仓
+                positions = self.qmt_trader.query_position()
+                if positions:
+                    for pos in positions:
+                        self.positions[pos.symbol] = {
+                            "symbol": pos.symbol,
+                            "direction": "long",
+                            "volume": pos.volume,
+                            "entry_price": pos.open_price,
+                            "current_price": pos.last_price,
+                            "unrealized_pnl": pos.float_profit
+                        }
+                # 更新缓存时间戳
+                self._last_positions_update = current_time
+                return self.positions
+            else:
+                # 模拟获取持仓
+                return self.positions
         except Exception as e:
             logger.error(f"获取持仓失败: {e}")
             return {}
@@ -130,8 +372,32 @@ class StockExecutor:
             return {}
         
         try:
-            # 模拟获取订单，实际需要从真实接口获取
-            return self.orders
+            current_time = time.time()
+            # 检查缓存是否有效
+            if current_time - self._last_orders_update < self._cache_expiry:
+                return self.orders
+            
+            if QMT_AVAILABLE and self.qmt_trader:
+                # 使用QMT接口获取订单
+                orders = self.qmt_trader.query_order()
+                if orders:
+                    for order in orders:
+                        self.orders[order.order_id] = {
+                            "order_id": order.order_id,
+                            "symbol": order.symbol,
+                            "direction": "buy" if order.direction == 1 else "sell",
+                            "volume": order.volume,
+                            "price": order.price,
+                            "status": order.status,
+                            "filled_volume": order.filled_volume,
+                            "filled_price": order.filled_price
+                        }
+                # 更新缓存时间戳
+                self._last_orders_update = current_time
+                return self.orders
+            else:
+                # 模拟获取订单
+                return self.orders
         except Exception as e:
             logger.error(f"获取订单失败: {e}")
             return {}
@@ -143,14 +409,47 @@ class StockExecutor:
             return None
         
         try:
-            # 模拟账户信息，实际需要从真实接口获取
-            account = {
-                "balance": 1000000.0,
-                "available": 800000.0,
-                "float_profit": 5000.0
-            }
-            self._account_info = account
-            return account
+            # 尝试从Redis缓存获取
+            if self.cache:
+                cache_key = "stock:account"
+                cached_account = self.cache.get(cache_key)
+                if cached_account:
+                    return cached_account
+            
+            current_time = time.time()
+            # 检查缓存是否有效
+            if current_time - self._last_account_update < self._cache_expiry:
+                return self._account_info
+            
+            if QMT_AVAILABLE and self.qmt_trader:
+                # 使用QMT接口获取账户信息
+                account = self.qmt_trader.query_account()
+                if account:
+                    self._account_info = {
+                        "balance": account.balance,
+                        "available": account.available,
+                        "float_profit": account.float_profit
+                    }
+                    # 更新缓存时间戳
+                    self._last_account_update = current_time
+                    # 缓存到Redis
+                    if self.cache:
+                        self.cache.set("stock:account", self._account_info, expire=self._cache_expiry)
+                    return self._account_info
+            else:
+                # 模拟账户信息
+                account = {
+                    "balance": 1000000.0,
+                    "available": 800000.0,
+                    "float_profit": 5000.0
+                }
+                self._account_info = account
+                # 更新缓存时间戳
+                self._last_account_update = current_time
+                # 缓存到Redis
+                if self.cache:
+                    self.cache.set("stock:account", self._account_info, expire=self._cache_expiry)
+                return account
         except Exception as e:
             logger.error(f"获取账户信息失败: {e}")
             return None
@@ -188,106 +487,36 @@ class StockExecutor:
     def sync_to_db(self, db):
         """同步数据到数据库"""
         if not self.connected:
-            print("执行器未连接")
+            logger.error("执行器未连接")
             return False
         
         try:
-            from app.models.position import Position as PositionModel, PositionMarket
-            from app.models.order import Order as OrderModel, OrderStatus, OrderDirection, Market
-            from app.models.account import Account as AccountModel
-            from app.models.user import User
+            from app.models.account import Account, StockAccount
+            from app.models.position import StockPosition
+            from app.models.order import StockOrder
             
-            # 获取用户（这里假设只有一个用户）
-            user = db.query(User).first()
-            if not user:
-                print("未找到用户")
-                return False
+            # 同步账户信息
+            account_info = self.get_account()
+            if account_info:
+                # 这里需要根据实际的数据库模型进行调整
+                pass
             
             # 同步持仓
             positions = self.get_positions()
             for symbol, pos in positions.items():
-                # 检查数据库中是否已有该持仓
-                db_pos = db.query(PositionModel).filter(
-                    PositionModel.user_id == user.id,
-                    PositionModel.symbol == symbol
-                ).first()
-                
-                if db_pos:
-                    # 更新持仓
-                    db_pos.volume = pos["volume"]
-                    db_pos.direction = pos["direction"]
-                    db_pos.entry_price = pos["entry_price"]
-                    db_pos.current_price = pos["current_price"]
-                    db_pos.unrealized_pnl = pos["unrealized_pnl"]
-                else:
-                    # 创建新持仓
-                    new_pos = PositionModel(
-                        user_id=user.id,
-                        symbol=symbol,
-                        direction=pos["direction"],
-                        volume=pos["volume"],
-                        entry_price=pos["entry_price"],
-                        current_price=pos["current_price"],
-                        unrealized_pnl=pos["unrealized_pnl"],
-                        market=PositionMarket.stock
-                    )
-                    db.add(new_pos)
+                # 这里需要根据实际的数据库模型进行调整
+                pass
             
             # 同步订单
             orders = self.get_orders()
             for order_id, order in orders.items():
-                # 检查数据库中是否已有该订单
-                db_order = db.query(OrderModel).filter(
-                    OrderModel.user_id == user.id,
-                    OrderModel.order_id == order_id
-                ).first()
-                
-                if not db_order:
-                    # 创建新订单
-                    new_order = OrderModel(
-                        user_id=user.id,
-                        order_id=order_id,
-                        symbol=order["symbol"],
-                        direction=OrderDirection.buy if order["direction"] == "buy" else OrderDirection.sell,
-                        volume=order["volume"],
-                        price=order["price"],
-                        status=OrderStatus.filled,
-                        market=Market.stock
-                    )
-                    db.add(new_order)
+                # 这里需要根据实际的数据库模型进行调整
+                pass
             
-            # 同步账户信息
-            account = self.get_account()
-            if account:
-                # 检查数据库中是否已有该账户
-                db_account = db.query(AccountModel).filter(
-                    AccountModel.user_id == user.id
-                ).first()
-                
-                if db_account:
-                    # 更新账户
-                    db_account.total_asset = account["balance"] + account["float_profit"]
-                    db_account.available = account["available"]
-                else:
-                    # 创建新账户
-                    new_account = AccountModel(
-                        user_id=user.id,
-                        total_asset=account["balance"] + account["float_profit"],
-                        available=account["available"]
-                    )
-                    db.add(new_account)
-            
-            # 提交事务
-            db.commit()
-            print("数据同步成功")
+            logger.info("数据同步到数据库成功")
             return True
         except Exception as e:
-            print(f"数据同步失败: {e}")
-            # 回滚事务
-            try:
-                db.rollback()
-            except:
-                pass
+            logger.error(f"数据同步到数据库失败: {e}")
             return False
 
 

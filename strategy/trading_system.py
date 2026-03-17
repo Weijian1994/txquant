@@ -1058,9 +1058,22 @@ class TradingSystem:
             print(f"  胜率: {stats['胜率']:.2%}")
             print(f"  总盈亏: ¥{stats['总盈亏']:.2f}")
 
+# ==================== 数据适配器基类 ====================
+
+class DataAdapter:
+    """数据适配器基类"""
+    
+    def fetch_klines(self, symbol: str, duration: int, count: int = 200) -> pd.DataFrame:
+        """获取 K 线数据"""
+        raise NotImplementedError
+    
+    def get_current_price(self, symbol: str) -> float:
+        """获取当前价格"""
+        raise NotImplementedError
+
 # ==================== TQSDK 集成模块 ====================
 
-class TQSDKDataAdapter:
+class TQSDKDataAdapter(DataAdapter):
     """TQSDK 数据适配器"""
     
     def __init__(self, api=None):
@@ -1105,6 +1118,107 @@ class TQSDKDataAdapter:
             
             quote = self.api.get_quote(symbol)
             return quote.last_price
+        
+        except Exception as e:
+            print(f"[ERROR] 获取当前价格失败: {e}")
+            return None
+
+# ==================== AKShare 股票数据适配器 ====================
+
+class AKShareDataAdapter(DataAdapter):
+    """AKShare 股票数据适配器"""
+    
+    def __init__(self):
+        try:
+            import akshare as ak
+            self.ak = ak
+            self.ak_initialized = True
+            print("[OK] AKShare 初始化成功")
+        except ImportError:
+            self.ak = None
+            self.ak_initialized = False
+            print("[ERROR] AKShare 导入失败")
+    
+    def fetch_klines(self, symbol: str, duration: int, count: int = 200) -> pd.DataFrame:
+        """从 AKShare 获取股票 K 线数据"""
+        try:
+            if not self.ak_initialized:
+                print("[WARN] AKShare 未初始化")
+                return None
+            
+            # 转换时间周期
+            if duration == 60:  # 1分钟
+                period = "1"
+            elif duration == 300:  # 5分钟
+                period = "5"
+            elif duration == 900:  # 15分钟
+                period = "15"
+            elif duration == 1800:  # 30分钟
+                period = "30"
+            elif duration == 3600:  # 1小时
+                period = "60"
+            elif duration == 86400:  # 1天
+                period = "1"
+            else:
+                period = "15"  # 默认15分钟
+            
+            # 获取 K 线数据
+            if duration >= 86400:
+                # 日线数据
+                df = self.ak.stock_zh_a_hist(
+                    symbol=symbol,
+                    period="daily",
+                    start_date=(datetime.now() - timedelta(days=count*2)).strftime("%Y%m%d"),
+                    end_date=datetime.now().strftime("%Y%m%d"),
+                    adjust="qfq"
+                )
+            else:
+                # 分钟线数据
+                df = self.ak.stock_zh_a_minute(
+                    symbol=symbol,
+                    period=period
+                )
+            
+            # 转换为标准格式
+            df = df.rename(columns={
+                '日期': 'datetime',
+                '开盘': 'open',
+                '最高': 'high',
+                '最低': 'low',
+                '收盘': 'close',
+                '成交量': 'volume'
+            })
+            
+            # 处理日期格式
+            df['datetime'] = pd.to_datetime(df['datetime'])
+            df.set_index('datetime', inplace=True)
+            
+            # 按时间排序
+            df = df.sort_index()
+            
+            # 取最近的 count 条数据
+            df = df.tail(count)
+            
+            print(f"[OK] 获取 {len(df)} 根 K 线数据: {symbol}")
+            return df
+        
+        except Exception as e:
+            print(f"[ERROR] 获取 K 线数据失败: {e}")
+            return None
+    
+    def get_current_price(self, symbol: str) -> float:
+        """获取当前价格"""
+        try:
+            if not self.ak_initialized:
+                return None
+            
+            # 获取实时行情
+            df = self.ak.stock_zh_a_spot_em()
+            stock_data = df[df['代码'] == symbol]
+            if not stock_data.empty:
+                return stock_data['最新价'].iloc[0]
+            else:
+                return None
         
         except Exception as e:
             print(f"[ERROR] 获取当前价格失败: {e}")
@@ -1163,6 +1277,109 @@ class TQSDKTradingSystem(TradingSystem):
                 print(f"  出场价: {trade['exit_price']:.2f}")
                 print(f"  盈亏: ¥{trade['pnl']:.2f}")
                 print(f"  原因: {trade['exit_reason']}")
+
+# ==================== 股票交易系统 ====================
+
+class StockTradingSystem(TradingSystem):
+    """股票交易系统"""
+    
+    def __init__(self, total_capital=100000):
+        super().__init__(total_capital)
+        self.data_adapter = AKShareDataAdapter()
+    
+    def run_strategy(self, symbols: List[str], duration: int = 900, count: int = 200):
+        """运行策略"""
+        
+        print("=" * 60)
+        print("交易体系实战手册 - 股票版本")
+        print("核心理念: 稳字当头，盈亏比优先，动态适应")
+        print("=" * 60)
+        
+        for symbol in symbols:
+            print(f"\n{'='*60}")
+            print(f"分析标的: {symbol}")
+            print(f"{'='*60}")
+            
+            # 获取数据
+            df = self.data_adapter.fetch_klines(symbol, duration, count)
+            
+            if df is None or len(df) < 60:
+                print(f"[WARN] 数据不足，跳过 {symbol}")
+                continue
+            
+            # 执行策略
+            self.execute_strategy(symbol, df)
+    
+    def monitor_positions(self, symbols: List[str]):
+        """监控持仓"""
+        
+        print("\n=== 持仓监控 ===")
+        
+        for symbol in symbols:
+            current_price = self.data_adapter.get_current_price(symbol)
+            
+            if current_price is None:
+                continue
+            
+            # 检查止损止盈
+            closed_trades = self.executor.monitor_and_close(current_price, symbol)
+            
+            for trade in closed_trades:
+                print(f"\n{symbol} 平仓:")
+                print(f"  入场价: {trade['entry_price']:.2f}")
+                print(f"  出场价: {trade['exit_price']:.2f}")
+                print(f"  盈亏: ¥{trade['pnl']:.2f}")
+                print(f"  原因: {trade['exit_reason']}")
+    
+    def execute_strategy(self, symbol: str, df: pd.DataFrame):
+        """执行策略（股票版本）"""
+        
+        # 诊断市场阶段
+        diagnosis = self.diagnoser.diagnose(df)
+        
+        print(f"\n{'='*60}")
+        print(f"【市场诊断】{symbol}")
+        print(f"{'='*60}")
+        print(f"阶段: {diagnosis.stage.value:8} | 角色: {diagnosis.role.value:6} | 强度: {diagnosis.strength:4.1f}/10")
+        print(f"方向: {diagnosis.direction.value:8} | 置信度: {diagnosis.confidence:6.1%}")
+        print(f"支撑: {diagnosis.key_levels['support']:10.2f} | 阻力: {diagnosis.key_levels['resistance']:10.2f} | 价格: {diagnosis.key_levels['current_price']:10.2f}")
+        
+        # 检测交易信号
+        signals = self.signal_detector.detect_signals(df, diagnosis)
+        
+        if not signals:
+            print("暂无交易信号")
+            print(f"{'='*60}\n")
+            return
+        
+        print(f"\n【检测到 {len(signals)} 个交易信号】")
+        
+        # 执行交易
+        for i, signal in enumerate(signals, 1):
+            signal.symbol = symbol
+            
+            # 计算仓位（股票按股数计算）
+            position_sizing = self.position_manager.calculate_position(signal, diagnosis)
+            
+            # 股票仓位转换为股数（取整）
+            stock_position = int(position_sizing.position_size)
+            
+            print(f"\n信号 {i}: {signal.direction:4} | {signal.signal_type}")
+            print(f"  入场: {signal.entry_price:10.2f} | 止损: {signal.stop_loss:10.2f} | 止盈: {signal.take_profit:10.2f}")
+            print(f"  盈亏比: {signal.risk_reward_ratio:4.1f} | 信号置信度: {signal.confidence:5.1%}")
+            print(f"  动态系数: {position_sizing.dynamic_coefficient:5.2f} | 建议仓位: {stock_position:3} 股")
+            print(f"  风险金额: ¥{position_sizing.risk_amount:8.2f} | 风险比例: {position_sizing.risk_percentage:5.2%}")
+            
+            # 模拟执行
+            result = self.executor.execute_trade(signal, diagnosis)
+            if result["status"] == "executed":
+                # 更新持仓为股数
+                result["trade_record"]["position_size"] = stock_position
+                print(f"  ✅ 交易已执行")
+            else:
+                print(f"  ❌ 交易被拒绝: {result['reason']}")
+        
+        print(f"{'='*60}\n")
 
 # ==================== 使用示例 ====================
 
