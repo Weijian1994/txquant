@@ -24,3 +24,13 @@ export function login(data: LoginReq) {
   }
   return request.post<ApiResponse<{ token: string }>>('/api/auth/login', data)
 }
+
+export function register(data: LoginReq) {
+  if (loginBaseURL) {
+    return axios.post<ApiResponse<{ token: string }>>(`${loginBaseURL}/api/auth/register`, data, {
+      timeout: 10000,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }
+  return request.post<ApiResponse<{ token: string }>>('/api/auth/register', data)
+}

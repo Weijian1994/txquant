@@ -78,3 +78,42 @@ def login(request_body: LoginRequest, request: Request, db: Session = Depends(ge
     log_operation(db, user.id, "login", {"username": request_body.username}, ip)
     token = create_access_token(data={"sub": str(user.id)})
     return ApiResponse(code=0, msg="success", data={"token": token})
+
+
+@router.post("/register")
+def register(request_body: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    """用户注册
+    
+    Args:
+        request_body: 包含用户名和密码的注册请求
+        request: HTTP请求对象
+        db: 数据库会话
+    
+    Returns:
+        ApiResponse: 包含JWT令牌的注册响应
+    """
+    # 检查用户名是否已存在
+    existing_user = db.query(User).filter(User.username == request_body.username).first()
+    if existing_user:
+        return ApiResponse(code=1001, msg="username already exists", data=None)
+    
+    # 检查密码长度
+    if len(request_body.password) < 6:
+        return ApiResponse(code=1002, msg="password too short", data=None)
+    
+    # 创建新用户
+    new_user = User(
+        username=request_body.username,
+        password_hash=get_password_hash(request_body.password)
+    )
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    
+    # 记录操作日志
+    ip = get_client_ip(request)
+    log_operation(db, new_user.id, "register", {"username": request_body.username}, ip)
+    
+    # 生成token
+    token = create_access_token(data={"sub": str(new_user.id)})
+    return ApiResponse(code=0, msg="success", data={"token": token})
