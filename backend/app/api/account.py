@@ -10,6 +10,7 @@ from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.core.encrypt import encrypt_account_password, decrypt_account_password
 from app.core.operation_log import get_client_ip, log_operation
+from app.core.cache import cache
 
 # 延迟导入，避免启动时失败
 try:
@@ -33,7 +34,17 @@ router = APIRouter(prefix="/account", tags=["account"])
 
 
 @router.get("/summary", response_model=ApiResponse)
-def get_account_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+async def get_account_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    # 尝试从缓存获取
+    cache_key = f"account:summary:{user.id}"
+    cached_data = cache.get(cache_key)
+    if cached_data:
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data=cached_data,
+        )
+    
     if EXECUTOR_AVAILABLE and get_executor:
         executor = get_executor()
         if executor.connected:
@@ -42,50 +53,71 @@ def get_account_summary(db: Session = Depends(get_db), user: User = Depends(get_
                 if account:
                     total_asset = account.balance + account.float_profit
                     today_pnl = getattr(account, 'today_profit', 0)
+                    data = {"total_asset": total_asset, "today_pnl": today_pnl}
+                    # 缓存5分钟
+                    cache.set(cache_key, data, expire=300)
                     return ApiResponse(
                         code=0,
                         msg="success",
-                        data={"total_asset": total_asset, "today_pnl": today_pnl},
+                        data=data,
                     )
             except Exception as e:
                 print(f"获取实时账户信息失败: {e}")
     
     row = db.query(Account).filter(Account.user_id == user.id).first()
     if row:
+        data = {"total_asset": row.total_asset, "today_pnl": row.today_pnl or 0}
+        # 缓存5分钟
+        cache.set(cache_key, data, expire=300)
         return ApiResponse(
             code=0,
             msg="success",
-            data={"total_asset": row.total_asset, "today_pnl": row.today_pnl or 0},
+            data=data,
         )
+    data = {"total_asset": 100000, "today_pnl": 0}
+    # 缓存5分钟
+    cache.set(cache_key, data, expire=300)
     return ApiResponse(
         code=0,
         msg="success",
-        data={"total_asset": 100000, "today_pnl": 0},
+        data=data,
     )
 
 
 @router.get("/future", response_model=ApiResponse)
-def get_future_account(
+async def get_future_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    # 尝试从缓存获取
+    cache_key = f"account:future:{user.id}"
+    cached_data = cache.get(cache_key)
+    if cached_data:
+        return ApiResponse(code=0, msg="success", data=cached_data)
+    
     row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
     if not row:
-        return ApiResponse(code=0, msg="success", data={"account_id": "", "ctp_app_id": None, "ctp_auth_code": None, "mode": "sim"})
+        data = {"account_id": "", "ctp_app_id": None, "ctp_auth_code": None, "mode": "sim"}
+        # 缓存1小时
+        cache.set(cache_key, data, expire=3600)
+        return ApiResponse(code=0, msg="success", data=data)
+    data = {
+        "account_id": row.account_id,
+        "ctp_app_id": row.ctp_app_id,
+        "ctp_auth_code": row.ctp_auth_code,
+        "mode": row.mode.value,
+    }
+    # 缓存1小时
+    cache.set(cache_key, data, expire=3600)
     return ApiResponse(
         code=0,
         msg="success",
-        data={
-            "account_id": row.account_id,
-            "ctp_app_id": row.ctp_app_id,
-            "ctp_auth_code": row.ctp_auth_code,
-            "mode": row.mode.value,
-        },
+        data=data,
     )
 
 
 @router.put("/future", response_model=ApiResponse)
-def put_future_account(
+async def put_future_account(
     body: FutureAccountPutRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -112,6 +144,10 @@ def put_future_account(
         row.ctp_auth_code = body.ctp_auth_code
         row.mode = FutureMode(body.mode) if body.mode in ("sim",) else FutureMode.sim
     db.commit()
+    
+    # 清除缓存
+    cache.delete(f"account:future:{user.id}")
+    
     log_operation(db, user.id, "save_future_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
     return ApiResponse(code=0, msg="success")
 
@@ -144,26 +180,38 @@ def test_future_account(body: FutureAccountTestRequest):
 
 
 @router.get("/stock", response_model=ApiResponse)
-def get_stock_account(
+async def get_stock_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    # 尝试从缓存获取
+    cache_key = f"account:stock:{user.id}"
+    cached_data = cache.get(cache_key)
+    if cached_data:
+        return ApiResponse(code=0, msg="success", data=cached_data)
+    
     row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
     if not row:
-        return ApiResponse(code=0, msg="success", data={"account_id": "", "broker_id": None, "mode": "sim"})
+        data = {"account_id": "", "broker_id": None, "mode": "sim"}
+        # 缓存1小时
+        cache.set(cache_key, data, expire=3600)
+        return ApiResponse(code=0, msg="success", data=data)
+    data = {
+        "account_id": row.account_id,
+        "broker_id": row.broker_id,
+        "mode": row.mode.value,
+    }
+    # 缓存1小时
+    cache.set(cache_key, data, expire=3600)
     return ApiResponse(
         code=0,
         msg="success",
-        data={
-            "account_id": row.account_id,
-            "broker_id": row.broker_id,
-            "mode": row.mode.value,
-        },
+        data=data,
     )
 
 
 @router.put("/stock", response_model=ApiResponse)
-def put_stock_account(
+async def put_stock_account(
     body: StockAccountPutRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -188,6 +236,10 @@ def put_stock_account(
         row.broker_id = body.broker_id
         row.mode = StockMode(body.mode) if body.mode in ("sim",) else StockMode.sim
     db.commit()
+    
+    # 清除缓存
+    cache.delete(f"account:stock:{user.id}")
+    
     log_operation(db, user.id, "save_stock_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
     return ApiResponse(code=0, msg="success")
 

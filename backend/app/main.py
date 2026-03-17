@@ -72,8 +72,15 @@ try:
 except Exception as e:
     print(f"❌ 导入ws模块失败: {e}")
 
+try:
+    from app.api import monitor
+    print("✅ 导入monitor模块成功")
+except Exception as e:
+    print(f"❌ 导入monitor模块失败: {e}")
+
 from app.config import settings
 from app.core.security import get_password_hash
+from app.core.cache import cache
 from app.models.user import User
 
 
@@ -104,7 +111,15 @@ async def lifespan(app: FastAPI):
     # 启动系统监控
     logger.info("系统监控启动")
     
+    # 初始化Redis缓存
+    logger.info("初始化Redis缓存...")
+    cache.init()
+    
     yield
+    
+    # 关闭Redis连接
+    logger.info("关闭Redis连接...")
+    cache.close()
     
     # 系统关闭
     logger.info("系统正在关闭...")
@@ -134,6 +149,11 @@ app.include_router(user.router, prefix="/api")
 app.include_router(positions.router, prefix="/api")
 app.include_router(orders.router, prefix="/api")
 app.include_router(ws.router)
+# 条件导入monitor模块
+try:
+    app.include_router(monitor.router)
+except NameError:
+    print("⚠️ 监控模块未加载，跳过注册")
 
 _upload_dir = os.path.abspath(settings.upload_dir)
 os.makedirs(_upload_dir, exist_ok=True)

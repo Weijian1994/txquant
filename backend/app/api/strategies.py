@@ -10,6 +10,7 @@ from app.schemas.strategy import StrategyConfig, StrategiesPutRequest, Strategie
 from app.core.deps import get_current_user_id, get_current_user
 from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
+from app.core.cache import cache
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
 
@@ -50,7 +51,7 @@ def _validate_symbol_code(code: str, market: str) -> bool:
 
 
 @router.get("", response_model=ApiResponse)
-def get_strategies(
+async def get_strategies(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
@@ -63,19 +64,29 @@ def get_strategies(
     Returns:
         ApiResponse: 包含策略配置的响应
     """
+    # 尝试从缓存获取
+    cache_key = f"strategy:config:{user_id}"
+    cached_data = cache.get(cache_key)
+    if cached_data:
+        return ApiResponse(code=0, msg="success", data=cached_data)
+    
     row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
     if not row:
-        default = {"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}, "status": "paused"}
-        return ApiResponse(code=0, msg="success", data=default)
+        data = {"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}, "status": "paused"}
+        # 缓存1小时
+        cache.set(cache_key, data, expire=3600)
+        return ApiResponse(code=0, msg="success", data=data)
     data = dict(row.config) if isinstance(row.config, dict) else {"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}}
     data.setdefault("symbols", [])
     data.setdefault("risk", {"max_position_per_symbol": 10, "daily_loss_limit": 5000})
     data["status"] = row.status.value
+    # 缓存1小时
+    cache.set(cache_key, data, expire=3600)
     return ApiResponse(code=0, msg="success", data=data)
 
 
 @router.put("", response_model=ApiResponse)
-def put_strategies(
+async def put_strategies(
     body: StrategiesPutRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -106,12 +117,16 @@ def put_strategies(
         row.config = config
     db.commit()
     db.refresh(row)
+    
+    # 清除缓存
+    cache.delete(f"strategy:config:{user.id}")
+    
     log_operation(db, user.id, "save_strategy", {"symbols_count": len(body.config.symbols)}, get_client_ip(request))
     return ApiResponse(code=0, msg="success", data=row.config)
 
 
 @router.post("/start-all", response_model=ApiResponse)
-def start_all(
+async def start_all(
     body: StrategiesStartRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -137,12 +152,16 @@ def start_all(
     else:
         row.status = StrategyStatus.running
     db.commit()
+    
+    # 清除缓存
+    cache.delete(f"strategy:config:{user.id}")
+    
     log_operation(db, user.id, "strategy_start", {}, get_client_ip(request))
     return ApiResponse(code=0, msg="success")
 
 
 @router.post("/pause-all", response_model=ApiResponse)
-def pause_all(
+async def pause_all(
     body: StrategiesStartRequest,
     request: Request,
     db: Session = Depends(get_db),
@@ -165,5 +184,9 @@ def pause_all(
     if row:
         row.status = StrategyStatus.paused
         db.commit()
+    
+    # 清除缓存
+    cache.delete(f"strategy:config:{user.id}")
+    
     log_operation(db, user.id, "strategy_pause", {}, get_client_ip(request))
     return ApiResponse(code=0, msg="success")
