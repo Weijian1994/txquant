@@ -56,7 +56,7 @@ export function useWebSocket(
 
   // 处理错误
   function handleError() {
-    if (status.value !== 'error') {
+    if (status.value !== 'error' && reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
       status.value = 'error'
       onStatusChange?.('error')
     }

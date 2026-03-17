@@ -21,25 +21,35 @@ export default defineConfig({
           {
             src: 'favicon.ico',
             sizes: '48x48 72x72 96x96 128x128 256x256 512x512',
-            type: 'image/x-icon'
+            type: 'image/x-icon',
+            purpose: 'any'
+          },
+          {
+            src: 'favicon.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any'
           },
           {
             src: 'favicon.png',
             sizes: '512x512',
-            type: 'image/png'
+            type: 'image/png',
+            purpose: 'any'
           },
           {
             src: 'favicon.svg',
             sizes: '512x512',
-            type: 'image/svg+xml'
+            type: 'image/svg+xml',
+            purpose: 'any maskable'
           }
         ]
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
+        cleanupOutdatedCaches: true,
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/api\//,
+            urlPattern: /^\/api\//,
             handler: 'NetworkFirst',
             options: {
               cacheName: 'api-cache',
@@ -47,7 +57,7 @@ export default defineConfig({
                 maxEntries: 50,
                 maxAgeSeconds: 60 * 60 * 24 // 24小时
               },
-              networkTimeoutSeconds: 10
+              networkTimeoutSeconds: 3
             }
           }
         ]

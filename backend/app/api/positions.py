@@ -34,25 +34,8 @@ def get_positions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if EXECUTOR_AVAILABLE:
-        # 同步期货持仓
-        if get_future_executor:
-            future_executor = get_future_executor()
-            if future_executor.connected:
-                try:
-                    future_executor.sync_to_db(db)
-                except Exception as e:
-                    print(f"同步期货持仓到数据库失败: {e}")
-        
-        # 同步股票持仓
-        if get_stock_executor:
-            stock_executor = get_stock_executor()
-            if stock_executor.connected:
-                try:
-                    stock_executor.sync_to_db(db)
-                except Exception as e:
-                    print(f"同步股票持仓到数据库失败: {e}")
-    
+    # 直接从数据库获取持仓，不每次同步
+    # 同步操作应该在后台进行，而不是在API请求中
     rows = db.query(Position).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     data = [
         {
