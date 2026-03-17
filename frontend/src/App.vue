@@ -2,6 +2,7 @@
 import { useRoute } from 'vue-router'
 import { computed, ref, provide } from 'vue'
 import BottomNav from './components/BottomNav.vue'
+import PwaInstallPrompt from './components/PwaInstallPrompt.vue'
 
 const route = useRoute()
 const showNav = computed(() => ['Home', 'Config', 'Profile'].includes(route.name as string))
@@ -28,6 +29,8 @@ provide('modal', {
       <!-- 底部导航栏 -->
       <BottomNav v-if="showNav && !showModal" />
     </div>
+    <!-- PWA安装提示 -->
+    <PwaInstallPrompt />
   </div>
 </template>
 

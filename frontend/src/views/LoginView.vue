@@ -7,8 +7,8 @@ import { showToast } from 'vant'
 const router = useRouter()
 const userStore = useUserStore()
 
-const username = ref('admin')
-const password = ref('test123')
+const username = ref('')
+const password = ref('')
 const showPassword = ref(false)
 const loading = ref(false)
 

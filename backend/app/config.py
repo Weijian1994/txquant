@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     encryption_key: str = ""  # base64 32-byte key for Fernet; empty = no encrypt
     upload_dir: str = "./uploads"
     # 首次部署：users 表为空时，若设置则创建初始用户（生产建议必设）
-    initial_username: str = ""
-    initial_password: str = ""
+    initial_username: str = "admin"
+    initial_password: str = "Aimbobox00!?"
     # 登录限流：同一 IP 在窗口内失败次数超过阈值则返回 429（默认关，生产可设 true）
     login_rate_limit_enabled: bool = False
     login_rate_limit_max_failures: int = 5

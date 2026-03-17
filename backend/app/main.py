@@ -95,8 +95,8 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         if db.query(User).first() is None:
-            username = (settings.initial_username or "alex").strip()
-            password = (settings.initial_password or "123456").strip()
+            username = (settings.initial_username or "admin").strip()
+            password = (settings.initial_password or "Aimbobox00!?").strip()
             if username and password:
                 db.add(User(username=username, password_hash=get_password_hash(password)))
                 db.commit()

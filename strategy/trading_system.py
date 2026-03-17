@@ -207,22 +207,43 @@ class MarketStageDiagnoser:
     def _detect_trend_direction(self, df: pd.DataFrame, indicators: Dict) -> TrendDirection:
         """检测趋势方向"""
         close = df['close'].values
+        volume = df['volume'].values
         
         ma20 = indicators['ma20']
         ma60 = indicators['ma60']
+        volume_ratio = indicators['volume_ratio']
         
         current_price = close[-1]
         
         # 计算 MA 的差异百分比
         ma_diff_pct = (ma20 - ma60) / ma60
         
+        # 计算最近N天的成交量变化
+        recent_volume = volume[-10:]
+        avg_volume = np.mean(recent_volume)
+        volume_trend = recent_volume[-1] / avg_volume if avg_volume > 0 else 1
+        
         # 判断逻辑：优先看价格相对于 MA 的位置
         # 上升趋势：价格 > MA20，且 MA20 >= MA60（或接近）
+        # 加入成交量分析：回调时缩量
         if current_price > ma20 and ma20 >= ma60 * 0.998:
+            # 检查是否有缩量回调
+            if len(close) >= 5:
+                recent_close = close[-5:]
+                if recent_close[-1] < recent_close[-2] and volume_trend < 1.0:
+                    # 缩量回调，确认上涨趋势
+                    return TrendDirection.UP
             return TrendDirection.UP
         
         # 下降趋势：价格 < MA20，且 MA20 <= MA60（或接近）
+        # 加入成交量分析：反弹时缩量
         elif current_price < ma20 and ma20 <= ma60 * 1.002:
+            # 检查是否有缩量反弹
+            if len(close) >= 5:
+                recent_close = close[-5:]
+                if recent_close[-1] > recent_close[-2] and volume_trend < 1.0:
+                    # 缩量反弹，确认下跌趋势
+                    return TrendDirection.DOWN
             return TrendDirection.DOWN
         
         # 强上升：MA20 明显 > MA60，价格 > MA20
@@ -394,83 +415,109 @@ class BreakoutPullbackDetector:
         
         range_width = resistance - support
         
-        # 向上突破检测
+        # 趋势确认：检查高点和低点的演变
+        if len(close) >= 10:
+            recent_highs = high.iloc[-10:]
+            recent_lows = low.iloc[-10:]
+            
+            # 检查高点是否抬高，低点是否抬高（上涨趋势确认）
+            higher_highs = recent_highs.iloc[-1] > recent_highs.iloc[-5]
+            higher_lows = recent_lows.iloc[-1] > recent_lows.iloc[-5]
+            
+            # 检查低点是否降低，高点是否降低（下跌趋势确认）
+            lower_lows = recent_lows.iloc[-1] < recent_lows.iloc[-5]
+            lower_highs = recent_highs.iloc[-1] < recent_highs.iloc[-5]
+        else:
+            higher_highs = False
+            higher_lows = False
+            lower_lows = False
+            lower_highs = False
+        
+        # 向上突破检测 - 加入趋势确认
         if current_price > resistance:
             if current_volume > avg_volume * 0.8:  # 提高到 0.8（更严格）
-                pullback_level = resistance
-                stop_loss = support
-                take_profit = resistance + (resistance - support) * 1.2  # 提高到 1.2（更好的盈亏比）
-                
-                signal = TradingSignal(
-                    symbol="SYMBOL",
-                    direction='BUY',
-                    entry_price=pullback_level,
-                    stop_loss=stop_loss,
-                    take_profit=take_profit,
-                    risk_reward_ratio=1.2,  # 提高到 1.2
-                    confidence=0.50,  # 提高到 0.50
-                    market_stage=MarketStage.TRENDING,
-                    signal_type='突破回踩'
-                )
-                signals.append(signal)
+                # 趋势确认：高点抬高，低点抬高
+                if higher_highs and higher_lows:
+                    pullback_level = resistance
+                    stop_loss = support
+                    take_profit = resistance + (resistance - support) * 1.2  # 提高到 1.2（更好的盈亏比）
+                    
+                    signal = TradingSignal(
+                        symbol="SYMBOL",
+                        direction='BUY',
+                        entry_price=pullback_level,
+                        stop_loss=stop_loss,
+                        take_profit=take_profit,
+                        risk_reward_ratio=1.2,  # 提高到 1.2
+                        confidence=0.60,  # 提高到 0.60 因为有趋势确认
+                        market_stage=MarketStage.TRENDING,
+                        signal_type='突破回踩'
+                    )
+                    signals.append(signal)
         
-        # 向下跌破检测
+        # 向下跌破检测 - 加入趋势确认
         elif current_price < support:
             if current_volume > avg_volume * 0.8:  # 提高到 0.8（更严格）
-                pullback_level = support
-                stop_loss = resistance
-                take_profit = support - (resistance - support) * 1.2  # 提高到 1.2（更好的盈亏比）
-                
-                signal = TradingSignal(
-                    symbol="SYMBOL",
-                    direction='SELL',
-                    entry_price=pullback_level,
-                    stop_loss=stop_loss,
-                    take_profit=take_profit,
-                    risk_reward_ratio=1.2,  # 提高到 1.2
-                    confidence=0.50,  # 提高到 0.50
-                    market_stage=MarketStage.TRENDING,
-                    signal_type='突破回踩'
-                )
-                signals.append(signal)
+                # 趋势确认：低点降低，高点降低
+                if lower_lows and lower_highs:
+                    pullback_level = support
+                    stop_loss = resistance
+                    take_profit = support - (resistance - support) * 1.2  # 提高到 1.2（更好的盈亏比）
+                    
+                    signal = TradingSignal(
+                        symbol="SYMBOL",
+                        direction='SELL',
+                        entry_price=pullback_level,
+                        stop_loss=stop_loss,
+                        take_profit=take_profit,
+                        risk_reward_ratio=1.2,  # 提高到 1.2
+                        confidence=0.60,  # 提高到 0.60 因为有趋势确认
+                        market_stage=MarketStage.TRENDING,
+                        signal_type='突破回踩'
+                    )
+                    signals.append(signal)
         
         # 靠近阻力位的做多信号 - 更严格的范围
         elif current_price > resistance - range_width * 0.35:  # 降低到 0.35（更严格）
             if current_volume > avg_volume * 0.8:  # 提高到 0.8（更严格）
-                price_risk = current_price - support
-                take_profit_price = current_price + price_risk * 1.0  # 提高到 1.0（更好的盈亏比）
-                
-                signal = TradingSignal(
-                    symbol="SYMBOL",
-                    direction='BUY',
-                    entry_price=current_price,
-                    stop_loss=support,
-                    take_profit=take_profit_price,
-                    risk_reward_ratio=1.0,  # 提高到 1.0
-                    confidence=0.45,  # 提高到 0.45
-                    market_stage=MarketStage.TRENDING,
-                    signal_type='靠近阻力'
-                )
-                signals.append(signal)
+                # 趋势确认：高点抬高，低点抬高
+                if higher_highs and higher_lows:
+                    price_risk = current_price - support
+                    take_profit_price = current_price + price_risk * 1.0  # 提高到 1.0（更好的盈亏比）
+                    
+                    signal = TradingSignal(
+                        symbol="SYMBOL",
+                        direction='BUY',
+                        entry_price=current_price,
+                        stop_loss=support,
+                        take_profit=take_profit_price,
+                        risk_reward_ratio=1.0,  # 提高到 1.0
+                        confidence=0.50,  # 提高到 0.50 因为有趋势确认
+                        market_stage=MarketStage.TRENDING,
+                        signal_type='靠近阻力'
+                    )
+                    signals.append(signal)
         
         # 靠近支撑位的做空信号 - 更严格的范围
         elif current_price < support + range_width * 0.35:  # 降低到 0.35（更严格）
             if current_volume > avg_volume * 0.8:  # 提高到 0.8（更严格）
-                price_risk = resistance - current_price
-                take_profit_price = current_price - price_risk * 1.0  # 提高到 1.0（更好的盈亏比）
-                
-                signal = TradingSignal(
-                    symbol="SYMBOL",
-                    direction='SELL',
-                    entry_price=current_price,
-                    stop_loss=resistance,
-                    take_profit=take_profit_price,
-                    risk_reward_ratio=1.0,  # 提高到 1.0
-                    confidence=0.45,  # 提高到 0.45
-                    market_stage=MarketStage.TRENDING,
-                    signal_type='靠近支撑'
-                )
-                signals.append(signal)
+                # 趋势确认：低点降低，高点降低
+                if lower_lows and lower_highs:
+                    price_risk = resistance - current_price
+                    take_profit_price = current_price - price_risk * 1.0  # 提高到 1.0（更好的盈亏比）
+                    
+                    signal = TradingSignal(
+                        symbol="SYMBOL",
+                        direction='SELL',
+                        entry_price=current_price,
+                        stop_loss=resistance,
+                        take_profit=take_profit_price,
+                        risk_reward_ratio=1.0,  # 提高到 1.0
+                        confidence=0.50,  # 提高到 0.50 因为有趋势确认
+                        market_stage=MarketStage.TRENDING,
+                        signal_type='靠近支撑'
+                    )
+                    signals.append(signal)
         
         return signals
     
@@ -660,6 +707,7 @@ class DynamicPositionManager:
         actual_risk_percent = (price_risk * position_size) / self.total_capital
         
         # 计算最大可持仓量（手数）
+        # 根据文档：初始仓位建议控制在总资金的10%以内
         max_position = self.total_capital * 0.1 / signal.entry_price
         
         # 取最小值，但允许小数手数
@@ -683,11 +731,15 @@ class DynamicPositionManager:
         strength = diagnosis.strength
         
         if stage == MarketStage.TRENDING:
-            return 1.0 + (strength / 10) * 0.3  # 降低到 0.3（更保守）
+            # 趋势市：根据趋势强度调整，强度越高仓位越大
+            # 文档：趋势市可适当增加仓位
+            return 1.0 + (strength / 10) * 0.4  # 调整为 0.4，趋势市可以更积极
         elif stage == MarketStage.RANGING:
-            return 1.0 + (strength / 10) * 0.15  # 降低到 0.15（更保守）
+            # 震荡市：保守操作
+            return 1.0 + (strength / 10) * 0.15  # 保持保守
         elif stage == MarketStage.TURNING:
-            return max(0.6, (strength / 10) * 0.2)  # 提高最小值到 0.6，系数降低到 0.2（更保守）
+            # 转折市：最保守
+            return max(0.5, (strength / 10) * 0.15)  # 更保守，最小值 0.5
         else:
             return 1.0
 
@@ -749,13 +801,34 @@ class TradeExecutor:
         
         position = self.positions[symbol]
         
-        # 检查止损
+        # 跟踪止损策略
+        # 根据文档：设置追踪止损，当价格向有利方向移动时，止损位也相应调整
         if position['direction'] == 'BUY':
+            # 检查是否需要调整止损位（跟踪止损）
+            # 当价格上涨一定幅度时，调整止损位
+            profit = current_price - position['entry_price']
+            if profit > 0:
+                # 计算新的止损位：当前价格 - 一定比例的利润
+                new_stop_loss = current_price - (profit * 0.5)  # 保留50%的利润
+                if new_stop_loss > position['stop_loss']:
+                    position['stop_loss'] = new_stop_loss
+            
+            # 检查止损和止盈
             if current_price <= position['stop_loss']:
                 closed_trades.append(self._close_trade(position, current_price, "stop_loss"))
             elif current_price >= position['take_profit']:
                 closed_trades.append(self._close_trade(position, current_price, "take_profit"))
         elif position['direction'] == 'SELL':
+            # 检查是否需要调整止损位（跟踪止损）
+            # 当价格下跌一定幅度时，调整止损位
+            profit = position['entry_price'] - current_price
+            if profit > 0:
+                # 计算新的止损位：当前价格 + 一定比例的利润
+                new_stop_loss = current_price + (profit * 0.5)  # 保留50%的利润
+                if new_stop_loss < position['stop_loss']:
+                    position['stop_loss'] = new_stop_loss
+            
+            # 检查止损和止盈
             if current_price >= position['stop_loss']:
                 closed_trades.append(self._close_trade(position, current_price, "stop_loss"))
             elif current_price <= position['take_profit']:
