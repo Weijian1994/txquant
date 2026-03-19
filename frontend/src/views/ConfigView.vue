@@ -6,10 +6,12 @@ import { useStrategyStore } from '../stores/strategy'
 import type { SymbolConfig } from '../api/strategy'
 import { putStrategies } from '../api/strategy'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
+import { useKeyboard } from '../composables/useKeyboard'
 
 const router = useRouter()
 const strategyStore = useStrategyStore()
 const modal = inject('modal')
+const { isKeyboardActive } = useKeyboard()
 
 const showPassword = ref(false)
 const showAddModal = ref(false)
@@ -21,6 +23,8 @@ const newSymbol = ref<Partial<SymbolConfig>>({
   volatility: 1.0,
   enabled: true,
 })
+
+const activeInput = ref(null)
 
 // 缓存策略配置，避免重复计算
 const symbols = computed(() => strategyStore.config.symbols)
@@ -60,12 +64,31 @@ function goToPage(page: number) {
 
 onMounted(() => {
   strategyStore.fetchConfig()
+  // 监听输入框焦点
+  document.addEventListener('focusin', handleFocusIn)
+  document.addEventListener('focusout', handleFocusOut)
 })
 
 // 清理定时器
 onUnmounted(() => {
   stopParamRepeat()
+  document.removeEventListener('focusin', handleFocusIn)
+  document.removeEventListener('focusout', handleFocusOut)
 })
+
+function handleFocusIn(event) {
+  if (event.target.tagName === 'INPUT' || event.target.tagName === 'SELECT') {
+    activeInput.value = event.target
+    // 滚动到可见区域
+    setTimeout(() => {
+      activeInput.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 100)
+  }
+}
+
+function handleFocusOut() {
+  activeInput.value = null
+}
 
 function step(value: number, delta: number, min: number, max: number) {
   const v = value + delta
@@ -257,7 +280,7 @@ watch([showPassword, showAddModal], (values) => {
 </script>
 
 <template>
-  <div class="page">
+  <div class="page" :class="{ 'keyboard-active': isKeyboardActive }">
     <div class="header">
       <span class="header-icon" @click="router.replace('/home')">←</span>
       <span class="header-title">品种配置</span>
@@ -1000,6 +1023,26 @@ select.modal-input:focus {
   background: var(--color-bg);
   font-family: var(--font-family);
   padding-bottom: calc(var(--space-lg) + var(--bottom-nav-height));
+  transition: all 0.3s ease;
+}
+
+/* 键盘唤起时的样式 */
+.page.keyboard-active {
+  padding-bottom: 20px;
+}
+
+/* 优化输入框样式 */
+input:focus,
+select:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  outline: none;
+}
+
+/* 避免iOS自动缩放 */
+input,
+select {
+  font-size: 16px !important;
 }
 
 /* iPhone 13 specific adjustments */

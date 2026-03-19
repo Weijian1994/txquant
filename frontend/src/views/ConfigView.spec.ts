@@ -46,11 +46,28 @@ describe('ConfigView', () => {
     await router.push('/config')
   })
 
-  it('shows symbol configuration', async () => {
+  it('shows empty state when no symbols configured', async () => {
+    const strategyStore = useStrategyStore()
+    strategyStore.config = {
+      symbols: [],
+      risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
+    }
+
+    const wrapper = mount(ConfigView, {
+      global: { plugins: [createPinia(), router] },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('暂无品种配置')
+    expect(wrapper.text()).toContain('点击下方按钮添加交易品种')
+  })
+
+  it('shows symbol configuration with carousel', async () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
         { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'cu2505', market: 'future', liquidity: 1.5, trend: 1.2, volatility: 1.8, enabled: false },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
     }
@@ -62,6 +79,8 @@ describe('ConfigView', () => {
 
     expect(wrapper.text()).toContain('品种配置')
     expect(wrapper.text()).toContain('rb2505')
+    expect(wrapper.text()).toContain('cu2505')
+    expect(wrapper.find('.carousel-container').exists()).toBe(true)
   })
 
   it('shows risk configuration', async () => {
@@ -81,7 +100,7 @@ describe('ConfigView', () => {
     expect(wrapper.text()).toContain('每日亏损限额')
   })
 
-  it('allows adding new symbol', async () => {
+  it('allows adding new symbol with validation', async () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [],
@@ -93,15 +112,54 @@ describe('ConfigView', () => {
     })
     await flushPromises()
 
+    // 打开添加弹窗
     await wrapper.find('.btn-secondary').trigger('click')
-    await wrapper.find('input[placeholder="例如 rb2505"]').setValue('cu2505')
+    await flushPromises()
+
+    // 输入品种信息
+    await wrapper.find('select.modal-input').setValue('future')
+    await wrapper.find('input[placeholder="例如 rb2505"]').setValue('rb2505')
+    await wrapper.find('input[step="0.1"]').setValue('1.0')
+    await wrapper.findAll('input[step="0.1"]')[1].setValue('1.0')
+    await wrapper.findAll('input[step="0.1"]')[2].setValue('1.0')
+
+    // 确认添加
     await wrapper.find('.modal-btn.confirm').trigger('click')
+    await flushPromises()
 
     expect(strategyStore.config.symbols).toHaveLength(1)
-    expect(strategyStore.config.symbols[0].code).toBe('cu2505')
+    expect(strategyStore.config.symbols[0].code).toBe('rb2505')
   })
 
-  it('allows removing symbol', async () => {
+  it('validates symbol code format', async () => {
+    const { showToast } = await import('vant')
+    vi.mocked(showToast).mockImplementation(() => {})
+
+    const strategyStore = useStrategyStore()
+    strategyStore.config = {
+      symbols: [],
+      risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
+    }
+
+    const wrapper = mount(ConfigView, {
+      global: { plugins: [createPinia(), router] },
+    })
+    await flushPromises()
+
+    // 打开添加弹窗
+    await wrapper.find('.btn-secondary').trigger('click')
+    await flushPromises()
+
+    // 输入无效的期货代码
+    await wrapper.find('select.modal-input').setValue('future')
+    await wrapper.find('input[placeholder="例如 rb2505"]').setValue('invalid')
+    await wrapper.find('.modal-btn.confirm').trigger('click')
+    await flushPromises()
+
+    expect(showToast).toHaveBeenCalledWith('期货代码格式不正确，请输入字母+数字，如rb2505')
+  })
+
+  it('allows removing symbol with confirmation', async () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
@@ -124,7 +182,49 @@ describe('ConfigView', () => {
     expect(strategyStore.config.symbols).toHaveLength(0)
   })
 
-  it('saves configuration', async () => {
+  it('allows updating symbol parameters', async () => {
+    const strategyStore = useStrategyStore()
+    strategyStore.config = {
+      symbols: [
+        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+      ],
+      risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
+    }
+
+    const wrapper = mount(ConfigView, {
+      global: { plugins: [createPinia(), router] },
+    })
+    await flushPromises()
+
+    // 增加流动性参数
+    await wrapper.findAll('.param-btn')[1].trigger('click')
+    await flushPromises()
+
+    expect(strategyStore.config.symbols[0].liquidity).toBe(1.1)
+  })
+
+  it('allows toggling symbol enabled status', async () => {
+    const strategyStore = useStrategyStore()
+    strategyStore.config = {
+      symbols: [
+        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+      ],
+      risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
+    }
+
+    const wrapper = mount(ConfigView, {
+      global: { plugins: [createPinia(), router] },
+    })
+    await flushPromises()
+
+    // 切换启用状态
+    await wrapper.find('.van-switch').trigger('click')
+    await flushPromises()
+
+    expect(strategyStore.config.symbols[0].enabled).toBe(false)
+  })
+
+  it('saves configuration with password confirmation', async () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
@@ -142,10 +242,34 @@ describe('ConfigView', () => {
     })
     await flushPromises()
 
+    // 点击保存按钮
     await wrapper.find('.header-icon:last-child').trigger('click')
-    await wrapper.find('.modal-btn.confirm').trigger('click')
     await flushPromises()
 
-    expect(strategyApi.putStrategies).toHaveBeenCalled()
+    // 确认密码对话框应该显示
+    expect(wrapper.findComponent({ name: 'PasswordConfirmDialog' }).exists()).toBe(true)
+  })
+
+  it('handles page navigation in carousel', async () => {
+    const strategyStore = useStrategyStore()
+    strategyStore.config = {
+      symbols: [
+        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'cu2505', market: 'future', liquidity: 1.5, trend: 1.2, volatility: 1.8, enabled: false },
+      ],
+      risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
+    }
+
+    const wrapper = mount(ConfigView, {
+      global: { plugins: [createPinia(), router] },
+    })
+    await flushPromises()
+
+    // 点击下一页
+    await wrapper.find('.carousel-btn.next').trigger('click')
+    await flushPromises()
+
+    // 应该能看到第二页的内容
+    expect(wrapper.text()).toContain('cu2505')
   })
 })

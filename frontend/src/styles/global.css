@@ -619,3 +619,51 @@ html {
     font-size: 20px;
   }
 }
+
+/* 键盘唤起时的全局样式 */
+body.keyboard-active {
+  .bottom-nav {
+    position: relative;
+    transform: none;
+    box-shadow: none;
+  }
+  
+  .page {
+    padding-bottom: 20px;
+  }
+}
+
+/* 优化输入框样式 */
+input:focus,
+select:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-glow);
+  outline: none;
+}
+
+/* 避免iOS自动缩放 */
+input,
+select {
+  font-size: 16px !important;
+}
+
+/* 确保输入框在键盘唤起时不会被遮挡 */
+.modal-input {
+  padding: var(--space-md);
+  font-size: 16px !important;
+  height: 50px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-lighter);
+  transition: all var(--transition-normal);
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.modal-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-glow);
+  background: var(--color-bg-white);
+  outline: none;
+}

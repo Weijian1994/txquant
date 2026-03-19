@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch, computed, inject } from 'vue'
+import { ref, watch, computed, inject, onMounted, onUnmounted } from 'vue'
 import { showToast } from 'vant'
+import { useKeyboard } from '../composables/useKeyboard'
 
 const props = defineProps<{
   show: boolean
@@ -14,6 +15,7 @@ const emit = defineEmits<{
 const password = ref('')
 const showPassword = ref(false)
 const modal = inject('modal')
+const { isKeyboardActive } = useKeyboard()
 
 const showModel = computed({
   get: () => props.show,
@@ -30,6 +32,11 @@ watch(() => props.show, (v) => {
     password.value = ''
     showPassword.value = false
     modal?.show()
+    // 延迟聚焦，确保弹窗已完全显示
+    setTimeout(() => {
+      const input = document.querySelector('.modal-input')
+      input?.focus()
+    }, 300)
   } else {
     modal?.hide()
   }
@@ -62,7 +69,7 @@ function cancel() {
     @click-overlay="cancel"
     :lock-scroll="true"
   >
-    <div class="dialog">
+    <div class="dialog" :class="{ 'keyboard-active': isKeyboardActive }">
       <div class="title">{{ title || '输入密码' }}</div>
       <div class="password-wrapper">
         <input
@@ -92,6 +99,13 @@ function cancel() {
   box-sizing: border-box;
   /* 添加底部安全区域 */
   padding-bottom: calc(48px + env(safe-area-inset-bottom, 24px));
+  transition: all 0.3s ease;
+}
+
+/* 键盘唤起时的样式 */
+.dialog.keyboard-active {
+  max-height: 70vh;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
 }
 
 /* 标题 */
@@ -109,7 +123,31 @@ function cancel() {
 /* 密码包装器 */
 .password-wrapper {
   position: relative;
-  margin-bottom: 8px;
+  margin-bottom: 24px;
+}
+
+/* 输入框样式 */
+.modal-input {
+  width: 100%;
+  height: 50px;
+  padding: 0 16px;
+  padding-right: 48px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-bg-light);
+  font-size: 16px !important;
+  color: var(--color-text);
+  transition: all var(--transition-normal);
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.modal-input:focus {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  background: var(--color-bg-white);
+  outline: none;
 }
 
 /* 眼睛图标 */
