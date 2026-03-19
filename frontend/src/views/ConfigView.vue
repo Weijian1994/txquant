@@ -266,8 +266,15 @@ watch([showPassword, showAddModal], (values) => {
 
 
 
+    <!-- 空状态 -->
+    <div v-if="symbols.length === 0" class="empty-state">
+      <div class="empty-icon">📊</div>
+      <div class="empty-title">暂无品种配置</div>
+      <div class="empty-subtitle">点击下方按钮添加交易品种</div>
+    </div>
+
     <!-- 轮播容器 -->
-    <div class="carousel-container">
+    <div v-else class="carousel-container">
       <!-- 轮播内容 -->
       <div 
         class="carousel-content"
@@ -955,6 +962,37 @@ select.modal-input:focus {
   border-radius: 4px;
 }
 
+/* 空状态 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 300px;
+  text-align: center;
+  padding: 0 32px;
+  margin: 32px 0;
+}
+
+.empty-icon {
+  font-size: 64px;
+  margin-bottom: 16px;
+  opacity: 0.6;
+}
+
+.empty-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+
+.empty-subtitle {
+  font-size: 14px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
 /* 页面布局 */
 .page {
   min-height: 100%;
@@ -1090,6 +1128,26 @@ select.modal-input:focus {
   
   .page-indicator.active {
     width: 20px;
+  }
+  
+  /* 空状态响应式调整 */
+  .empty-state {
+    height: 250px;
+    margin: 24px 0;
+    padding: 0 24px;
+  }
+  
+  .empty-icon {
+    font-size: 56px;
+    margin-bottom: 12px;
+  }
+  
+  .empty-title {
+    font-size: 16px;
+  }
+  
+  .empty-subtitle {
+    font-size: 13px;
   }
 }
 </style>

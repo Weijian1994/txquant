@@ -83,13 +83,12 @@ const navigate = (path: string) => {
 .nav-item:hover {
   color: var(--color-primary);
   background: rgba(37, 99, 235, 0.05);
-  transform: translateY(-2px);
 }
 
 .nav-item.active {
   color: var(--color-primary);
   font-weight: 600;
-  transform: translateY(-2px);
+  background: rgba(37, 99, 235, 0.05);
 }
 
 .nav-item.active::after {
