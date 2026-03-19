@@ -27,4 +27,5 @@ class Position(Base):
     current_price = Column(Float)
     unrealized_pnl = Column(Float)
     market = Column(Enum(PositionMarket), default=PositionMarket.future)
+    mode = Column(String(10), default="sim")  # sim 或 real
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

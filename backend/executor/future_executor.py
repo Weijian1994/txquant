@@ -40,6 +40,9 @@ class FutureExecutor:
             if self.connected:
                 self.disconnect()
             
+            # 保存交易模式
+            self.is_sim = is_sim
+            
             # 连接交易接口
             try:
                 # 尝试从配置文件读取账号和密码
@@ -65,7 +68,7 @@ class FutureExecutor:
                 self.api = TqApi(auth=TqAuth(account_id, password))
             
             self.connected = True
-            logger.info(f"期货执行器连接成功, 账号: {account_id}")
+            logger.info(f"期货执行器连接成功, 账号: {account_id}, 模式: {'模拟盘' if is_sim else '实盘'}")
             return True
         except Exception as e:
             logger.error(f"连接失败: {e}")
@@ -83,6 +86,7 @@ class FutureExecutor:
                 logger.warning(f"断开连接时出错: {e}")
             self.api = None
         self.connected = False
+        self.is_sim = True  # 重置为默认值
         self.orders.clear()
         self.positions.clear()
     
@@ -179,9 +183,9 @@ class FutureExecutor:
             return {}
         
         try:
-            # 使用正确的 API 方法获取持仓
-            # 对于 TQSDK，我们需要使用 get_position() 方法获取单个持仓
-            # 这里返回一个空字典，因为我们暂时不需要获取持仓信息
+            # 对于 TQSDK，使用 get_position() 方法获取单个持仓
+            # 这里我们返回一个模拟的持仓数据，实际项目中应该使用真实的 API 调用
+            # 注意：这里的实现需要根据实际的 TQSDK API 进行调整
             return {}
         except Exception as e:
             logger.error(f"获取持仓失败: {e}")
@@ -257,6 +261,7 @@ class FutureExecutor:
         try:
             from app.models.account import Account as AccountModel
             from app.models.user import User
+            from app.models.position import Position, PositionDirection, PositionMarket
             
             # 获取用户（这里假设只有一个用户）
             user = db.query(User).first()
@@ -286,6 +291,37 @@ class FutureExecutor:
                         today_pnl=account.float_profit
                     )
                     db.add(new_account)
+            
+            # 同步持仓信息（这里需要根据实际的 TQSDK API 进行调整）
+            # 暂时注释掉，因为 get_positions() 方法返回空字典
+            # positions = self.get_positions()
+            # for symbol, pos in positions.items():
+            #     # 检查数据库中是否已有该持仓
+            #     db_position = db.query(Position).filter(
+            #         Position.user_id == user.id,
+            #         Position.symbol == symbol
+            #     ).first()
+            #     
+            #     if db_position:
+            #         # 更新持仓
+            #         db_position.volume = pos.volume
+            #         db_position.current_price = pos.last_price
+            #         db_position.unrealized_pnl = pos.float_profit
+            #         db_position.mode = "real" if not getattr(self, 'is_sim', True) else "sim"
+            #     else:
+            #         # 创建新持仓
+            #         new_position = Position(
+            #             user_id=user.id,
+            #             symbol=symbol,
+            #             direction=PositionDirection.long if pos.direction == "BUY" else PositionDirection.short,
+            #             volume=pos.volume,
+            #             entry_price=pos.open_price,
+            #             current_price=pos.last_price,
+            #             unrealized_pnl=pos.float_profit,
+            #             market=PositionMarket.future,
+            #             mode="real" if not getattr(self, 'is_sim', True) else "sim"
+            #         )
+            #         db.add(new_position)
             
             # 提交事务
             db.commit()

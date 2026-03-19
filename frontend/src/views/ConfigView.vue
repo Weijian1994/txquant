@@ -5,6 +5,7 @@ import { showToast, showConfirmDialog } from 'vant'
 import { useStrategyStore } from '../stores/strategy'
 import type { SymbolConfig } from '../api/strategy'
 import { putStrategies } from '../api/strategy'
+import { get_future_account } from '../api/account'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useKeyboard } from '../composables/useKeyboard'
 
@@ -15,6 +16,7 @@ const { isKeyboardActive } = useKeyboard()
 
 const showPassword = ref(false)
 const showAddModal = ref(false)
+const hasRealAccount = ref(false) // 实盘账户绑定状态
 const newSymbol = ref<Partial<SymbolConfig>>({
   code: '',
   market: 'future',
@@ -22,6 +24,7 @@ const newSymbol = ref<Partial<SymbolConfig>>({
   trend: 1.0,
   volatility: 1.0,
   enabled: true,
+  mode: 'sim', // 默认模拟盘
 })
 
 const activeInput = ref(null)
@@ -62,8 +65,19 @@ function goToPage(page: number) {
   currentPage.value = page
 }
 
-onMounted(() => {
+onMounted(async () => {
   strategyStore.fetchConfig()
+  
+  // 获取实盘账户信息，检查是否绑定了实盘账户
+  try {
+    const response = await get_future_account()
+    if (response.data.code === 0 && response.data.data) {
+      hasRealAccount.value = response.data.data.account_id !== ''
+    }
+  } catch (error) {
+    console.error('获取账户信息失败:', error)
+  }
+  
   // 监听输入框焦点
   document.addEventListener('focusin', handleFocusIn)
   document.addEventListener('focusout', handleFocusOut)
@@ -161,6 +175,7 @@ function openAdd() {
     trend: 1.0,
     volatility: 1.0,
     enabled: false,
+    mode: 'sim', // 默认模拟盘
   }
   showAddModal.value = true
 }
@@ -235,6 +250,7 @@ function confirmAdd() {
     trend: s.trend ?? 1.0,
     volatility: s.volatility ?? 1.0,
     enabled: s.enabled ?? false,
+    mode: s.mode ?? 'sim',
   })
   showAddModal.value = false
   showToast('添加成功')
@@ -317,6 +333,7 @@ watch([showPassword, showAddModal], (values) => {
               <div class="header-left">
                 <span class="market-badge">{{ sym.market === 'stock' ? '股票' : '期货' }}</span>
                 <span class="code-value">{{ sym.code }}</span>
+                <span class="mode-badge" :class="{ 'mode-real': sym.mode === 'real', 'mode-sim': sym.mode === 'sim' }">{{ sym.mode === 'real' ? '实盘' : '模拟' }}</span>
               </div>
               <span class="delete-icon" @click="() => remove(i + pageIndex * itemsPerPage)">🗑️</span>
             </div>
@@ -407,6 +424,36 @@ watch([showPassword, showAddModal], (values) => {
                 @update:model-value="(v: boolean) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { enabled: v })"
                 size="24"
               />
+            </div>
+            <div class="switch-row">
+              <span class="switch-label">交易模式</span>
+              <div class="mode-switch">
+                <button 
+                  class="mode-btn" 
+                  :class="{ active: sym.mode === 'sim' }"
+                  @click="strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { mode: 'sim' })"
+                >
+                  模拟
+                </button>
+                <button 
+                  class="mode-btn" 
+                  :class="{ active: sym.mode === 'real', disabled: !hasRealAccount }"
+                  @click="() => {
+                    if (hasRealAccount) {
+                      showConfirmDialog({
+                        title: '切换到实盘模式',
+                        message: '实盘交易存在风险，请确认是否切换到实盘模式？',
+                      }).then(() => {
+                        strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { mode: 'real' })
+                      }).catch(() => {})
+                    } else {
+                      showToast('请先绑定实盘账户')
+                    }
+                  }"
+                >
+                  实盘
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -625,6 +672,25 @@ watch([showPassword, showAddModal], (values) => {
   transition: all 0.2s;
 }
 
+.mode-badge {
+  padding: 4px 12px;
+  border-radius: 40px;
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 8px;
+  transition: all 0.2s;
+}
+
+.mode-badge.mode-sim {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.mode-badge.mode-real {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 .code-value {
   font-weight: 700;
   font-size: 20px;
@@ -712,6 +778,56 @@ watch([showPassword, showAddModal], (values) => {
   font-weight: 600;
   color: #0f172a;
   font-size: 16px;
+}
+
+/* 模式切换 */
+.mode-switch {
+  display: flex;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #f8fafc;
+}
+
+.mode-btn {
+  padding: 6px 16px;
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mode-btn.active {
+  background: #2563eb;
+  color: white;
+}
+
+.mode-btn:first-child {
+  border-top-left-radius: 20px;
+  border-bottom-left-radius: 20px;
+}
+
+.mode-btn:last-child {
+  border-top-right-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+.mode-btn:active:not(.active) {
+  background: #e2e8f0;
+}
+
+.mode-btn.disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mode-btn.disabled:active {
+  background: transparent;
+  transform: none;
 }
 
 /* 添加按钮 */

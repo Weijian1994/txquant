@@ -14,6 +14,7 @@ class SymbolConfig(BaseModel):
     trend: float = Field(1.0, ge=0.1, le=2.0)
     volatility: float = Field(1.0, ge=0.1, le=2.0)
     enabled: bool = True
+    mode: str = "sim"
 
 
 class StrategyConfig(BaseModel):

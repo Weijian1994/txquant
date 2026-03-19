@@ -421,9 +421,14 @@ def main():
     if not TQSDK_AVAILABLE:
         logger.warning("TQSDK 未安装")
     
-    # 初始化执行器
-    future_executor = get_future_executor()
+    # 初始化执行器 - 分别为实盘和模拟盘创建执行器实例
+    future_executor_sim = get_future_executor()
+    future_executor_real = get_future_executor()
     stock_executor = get_stock_executor()
+    
+    # 标记执行器是否已连接
+    future_sim_connected = False
+    future_real_connected = False
     
     while True:
         try:
@@ -437,16 +442,20 @@ def main():
                 
                 user_id = strategy.user_id
                 
-                # 连接期货账户
-                if not future_executor.connected:
+                # 连接模拟盘期货账户
+                if not future_sim_connected:
+                    # 使用默认的模拟账号
+                    from app.config import settings
+                    future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
+                    future_sim_connected = future_executor_sim.connected
+                
+                # 连接实盘期货账户
+                if not future_real_connected:
                     future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
                     if future_account:
                         password = decrypt_account_password(future_account.password_encrypted)
-                        future_executor.connect(future_account.account_id, password, is_sim=True)
-                    else:
-                        # 使用默认的模拟账号
-                        from app.config import settings
-                        future_executor.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
+                        future_executor_real.connect(future_account.account_id, password, is_sim=False)
+                        future_real_connected = future_executor_real.connected
                 
                 # 连接股票账户（这里需要根据实际情况实现）
                 if not stock_executor.connected:
@@ -463,6 +472,7 @@ def main():
                     
                     symbol = symbol_config.get('code')
                     market = symbol_config.get('market', 'future')
+                    mode = symbol_config.get('mode', 'sim')  # 获取品种的交易模式，默认为模拟盘
                     if not symbol:
                         continue
                     
@@ -477,10 +487,17 @@ def main():
                             # 模拟股票交易
                             stock_executor.sync_to_db(db)
                     else:
-                        executor = future_executor
+                        # 根据品种的交易模式选择执行器
+                        if mode == 'real' and future_real_connected:
+                            executor = future_executor_real
+                            logger.info(f"使用实盘执行器: {symbol}")
+                        else:
+                            executor = future_executor_sim
+                            logger.info(f"使用模拟盘执行器: {symbol}")
+                        
                         # 期货策略执行
-                        if not future_executor.connected:
-                            logger.warning(f"期货账户未连接，跳过 {symbol}")
+                        if not executor.connected:
+                            logger.warning(f"执行器未连接，跳过 {symbol}")
                             continue
                         
                         # 优先使用 TradingSystem，失败则回退到 MA 策略
@@ -502,9 +519,12 @@ def main():
                             )
             
             # 同步数据到数据库
-            if future_executor.connected:
-                future_executor.sync_to_db(db)
-                logger.info("同步期货账户数据到数据库")
+            if future_executor_sim.connected:
+                future_executor_sim.sync_to_db(db)
+                logger.info("同步模拟盘期货账户数据到数据库")
+            if future_executor_real.connected:
+                future_executor_real.sync_to_db(db)
+                logger.info("同步实盘期货账户数据到数据库")
             if stock_executor.connected:
                 stock_executor.sync_to_db(db)
                 logger.info("同步股票账户数据到数据库")

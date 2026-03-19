@@ -41,7 +41,7 @@ def get_positions(
             "current_price": r.current_price,
             "unrealized_pnl": r.unrealized_pnl,
             "market": r.market.value if r.market else "future",
-            "mode": "sim"  # 默认模拟盘
+            "mode": r.mode if hasattr(r, 'mode') else "sim"  # 使用数据库中存储的模式
         }
         for r in rows
     ]

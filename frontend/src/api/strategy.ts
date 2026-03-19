@@ -8,6 +8,7 @@ export interface SymbolConfig {
   trend: number
   volatility: number
   enabled: boolean
+  mode: string // 'sim' or 'real'
 }
 
 export interface RiskConfig {
