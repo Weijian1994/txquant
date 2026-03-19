@@ -38,9 +38,11 @@ watch(() => route.path, async () => {
     <div class="app-container">
       <!-- 中间内容区域 -->
       <div class="content-wrapper">
-        <transition name="page" mode="out-in">
-          <router-view />
-        </transition>
+        <router-view v-slot="{ Component }">
+          <transition name="page" mode="out-in">
+            <component :is="Component" />
+          </transition>
+        </router-view>
       </div>
       <!-- 底部导航栏 -->
       <BottomNav v-if="showNav && !showModal" />

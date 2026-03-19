@@ -333,7 +333,6 @@ watch([showPassword, showAddModal], (values) => {
               <div class="header-left">
                 <span class="market-badge">{{ sym.market === 'stock' ? '股票' : '期货' }}</span>
                 <span class="code-value">{{ sym.code }}</span>
-                <span class="mode-badge" :class="{ 'mode-real': sym.mode === 'real', 'mode-sim': sym.mode === 'sim' }">{{ sym.mode === 'real' ? '实盘' : '模拟' }}</span>
               </div>
               <span class="delete-icon" @click="() => remove(i + pageIndex * itemsPerPage)">🗑️</span>
             </div>
@@ -417,42 +416,53 @@ watch([showPassword, showAddModal], (values) => {
                 </div>
               </div>
             </div>
-            <div class="switch-row">
-              <span class="switch-label">启用</span>
-              <van-switch
-                :model-value="sym.enabled"
-                @update:model-value="(v: boolean) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { enabled: v })"
-                size="24"
-              />
-            </div>
-            <div class="switch-row">
-              <span class="switch-label">交易模式</span>
-              <div class="mode-switch">
-                <button 
-                  class="mode-btn" 
-                  :class="{ active: sym.mode === 'sim' }"
-                  @click="strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { mode: 'sim' })"
+            <div class="controls-row">
+              <div class="control-item">
+                <div class="mode-switch" role="group" aria-label="交易模式选择">
+                  <button 
+                    class="mode-btn" 
+                    :class="{ active: sym.mode === 'sim' }"
+                    @click="strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { mode: 'sim' })"
+                    :aria-pressed="sym.mode === 'sim'"
+                    aria-label="模拟模式"
+                  >
+                    模拟
+                  </button>
+                  <button 
+                    class="mode-btn" 
+                    :class="{ active: sym.mode === 'real', disabled: !hasRealAccount }"
+                    @click="() => {
+                      if (hasRealAccount) {
+                        showConfirmDialog({
+                          title: '切换到实盘模式',
+                          message: '实盘交易存在风险，请确认是否切换到实盘模式？',
+                        }).then(() => {
+                          strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { mode: 'real' })
+                        }).catch(() => {})
+                      } else {
+                        showToast('请先绑定实盘账户')
+                      }
+                    }"
+                    :aria-pressed="sym.mode === 'real'"
+                    :aria-disabled="!hasRealAccount"
+                    aria-label="实盘模式"
+                  >
+                    实盘
+                  </button>
+                </div>
+              </div>
+              <div class="control-item">
+                <div class="custom-switch"
+                  :class="{ 'active': sym.enabled }"
+                  @click="strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { enabled: !sym.enabled })"
+                  role="switch"
+                  :aria-checked="sym.enabled"
+                  aria-label="启用状态"
                 >
-                  模拟
-                </button>
-                <button 
-                  class="mode-btn" 
-                  :class="{ active: sym.mode === 'real', disabled: !hasRealAccount }"
-                  @click="() => {
-                    if (hasRealAccount) {
-                      showConfirmDialog({
-                        title: '切换到实盘模式',
-                        message: '实盘交易存在风险，请确认是否切换到实盘模式？',
-                      }).then(() => {
-                        strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { mode: 'real' })
-                      }).catch(() => {})
-                    } else {
-                      showToast('请先绑定实盘账户')
-                    }
-                  }"
-                >
-                  实盘
-                </button>
+                  <div class="switch-slider">
+                    <span class="switch-text">{{ sym.enabled ? '启用' : '禁用' }}</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -636,12 +646,12 @@ watch([showPassword, showAddModal], (values) => {
 /* 品种卡片 */
 .symbol-card {
   background: #ffffff;
-  border-radius: 28px;
+  border-radius: 24px;
   padding: 20px;
   margin-bottom: 16px;
   border: 1px solid #f0f4fa;
-  box-shadow: 0 6px 14px rgba(0,0,0,0.02);
-  transition: box-shadow 0.2s ease, transform 0.1s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  transition: box-shadow 0.3s ease, transform 0.2s ease;
 }
 
 .symbol-card:active {
@@ -664,7 +674,7 @@ watch([showPassword, showAddModal], (values) => {
 
 .market-badge {
   padding: 4px 14px;
-  border-radius: 40px;
+  border-radius: 30px;
   font-size: 12px;
   font-weight: 600;
   background: #eef2ff;
@@ -672,6 +682,7 @@ watch([showPassword, showAddModal], (values) => {
   transition: all 0.2s;
 }
 
+/* 模式标签（已废弃，保留以确保兼容性） */
 .mode-badge {
   padding: 4px 12px;
   border-radius: 40px;
@@ -706,7 +717,7 @@ watch([showPassword, showAddModal], (values) => {
 .param-row {
   display: flex;
   align-items: center;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .param-label {
@@ -722,7 +733,7 @@ watch([showPassword, showAddModal], (values) => {
   align-items: center;
   justify-content: space-between;
   background: #f8fafc;
-  border-radius: 40px;
+  border-radius: 30px;
   padding: 4px;
   border: 1px solid #e2e8f0;
   transition: all 0.2s;
@@ -739,11 +750,11 @@ watch([showPassword, showAddModal], (values) => {
   border: none;
   background: white;
   border-radius: 50%;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   color: #2563eb;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.04);
   transition: background 0.15s;
   -webkit-tap-highlight-color: transparent;
   -webkit-appearance: none;
@@ -763,14 +774,106 @@ watch([showPassword, showAddModal], (values) => {
   text-align: center;
   color: #0f172a;
   font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
+  font-size: 15px;
 }
 
-/* 开关行 */
+/* 控制行 */
+.controls-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.controls-row .control-item:first-child {
+  margin-right: auto;
+}
+
+.controls-row .control-item:last-child {
+  margin-left: auto;
+  text-align: right;
+}
+
+.control-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.control-label {
+  font-weight: 600;
+  color: #0f172a;
+  font-size: 14px;
+}
+
+/* 自定义开关 */
+.custom-switch {
+  position: relative;
+  width: 60px;
+  height: 30px;
+  background: var(--color-border);
+  border-radius: 30px;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+  display: flex;
+  align-items: center;
+  padding: 2px;
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.1);
+  border: 1px solid var(--color-border);
+}
+
+.custom-switch:hover {
+  transform: scale(1.05);
+}
+
+.custom-switch:active {
+  transform: scale(0.95);
+}
+
+.custom-switch.active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 8px rgba(37,99,235,0.1);
+}
+
+.switch-slider {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  background: white;
+  border-radius: 50%;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+
+.custom-switch.active .switch-slider {
+  transform: translateX(30px);
+  box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+}
+
+.switch-text {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748b;
+  transition: color 0.3s ease;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.custom-switch.active .switch-text {
+  color: white;
+}
+
+/* 开关行（已废弃，保留以确保兼容性） */
 .switch-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-top: 16px;
+  padding: 16px 0;
   border-top: 1px solid #f1f5f9;
 }
 
@@ -786,14 +889,15 @@ watch([showPassword, showAddModal], (values) => {
   border: 1px solid #e2e8f0;
   border-radius: 20px;
   overflow: hidden;
-  background: #f8fafc;
+  background: #f1f5f9;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);
 }
 
 .mode-btn {
-  padding: 6px 16px;
+  padding: 8px 18px;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   color: #64748b;
   cursor: pointer;
@@ -802,8 +906,10 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .mode-btn.active {
-  background: #2563eb;
-  color: white;
+  background: white;
+  color: #2563eb;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
 }
 
 .mode-btn:first-child {
@@ -816,8 +922,14 @@ watch([showPassword, showAddModal], (values) => {
   border-bottom-right-radius: 20px;
 }
 
-.mode-btn:active:not(.active) {
+.mode-btn:hover:not(.active):not(.disabled) {
+  background: #f1f5f9;
+  transform: translateY(-1px);
+}
+
+.mode-btn:active:not(.active):not(.disabled) {
   background: #e2e8f0;
+  transform: translateY(0);
 }
 
 .mode-btn.disabled {
@@ -825,6 +937,7 @@ watch([showPassword, showAddModal], (values) => {
   cursor: not-allowed;
 }
 
+.mode-btn.disabled:hover,
 .mode-btn.disabled:active {
   background: transparent;
   transform: none;
@@ -999,13 +1112,14 @@ select.modal-input:focus {
   overflow: hidden;
   margin: 0 -16px;
   padding: 0 16px;
-  height: 350px;
+  min-height: 300px;
+  height: auto;
+  padding-bottom: 12px;
 }
 
 .carousel-content {
   display: flex;
   transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1);
-  height: 100%;
   perspective: 1200px;
 }
 
@@ -1013,8 +1127,6 @@ select.modal-input:focus {
 .carousel-page {
   flex: 0 0 100%;
   padding: 0 8px;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   transform-style: preserve-3d;
   transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.5s ease;
 }
@@ -1042,16 +1154,16 @@ select.modal-input:focus {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.9);
   color: #2563eb;
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
   transition: all 0.2s;
   z-index: 10;
   display: flex;
@@ -1061,11 +1173,11 @@ select.modal-input:focus {
 }
 
 .carousel-btn.prev {
-  left: 8px;
+  left: 4px;
 }
 
 .carousel-btn.next {
-  right: 8px;
+  right: 4px;
 }
 
 .carousel-btn:disabled {
@@ -1083,7 +1195,7 @@ select.modal-input:focus {
   display: flex;
   justify-content: center;
   gap: 8px;
-  margin: 20px 0;
+  margin: 12px 0;
 }
 
 .page-indicator {
@@ -1178,9 +1290,11 @@ select {
   }
   
   .carousel-container {
-    height: 320px;
+    min-height: 300px;
+    height: auto;
     margin: 0 -12px;
     padding: 0 12px;
+    padding-bottom: 20px;
   }
   
   .carousel-page {
@@ -1194,35 +1308,79 @@ select {
   }
   
   .symbol-card {
-    padding: 18px;
-    margin-bottom: 16px;
+    padding: 14px;
+    margin-bottom: 10px;
+  }
+  
+  .card-header {
+    margin-bottom: 10px;
+  }
+  
+  .header-left {
+    gap: 6px;
+  }
+  
+  .market-badge {
+    padding: 2px 10px;
+    font-size: 10px;
   }
   
   .code-value {
-    font-size: 18px;
+    font-size: 16px;
   }
   
   .param-row {
-    margin-bottom: 14px;
+    margin-bottom: 8px;
+  }
+  
+  .param-label {
+    font-size: 12px;
   }
   
   .param-control {
-    padding: 4px;
+    padding: 2px;
   }
   
   .param-btn {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
     font-size: 16px;
   }
   
   .param-value {
-    min-width: 44px;
-    font-size: 15px;
+    min-width: 32px;
+    font-size: 13px;
   }
   
-  .switch-row {
-    padding-top: 14px;
+  .controls-row {
+    padding: 10px 0;
+  }
+  
+  .control-item {
+    gap: 4px;
+  }
+  
+  .custom-switch {
+    width: 50px;
+    height: 26px;
+  }
+  
+  .switch-slider {
+    width: 22px;
+    height: 22px;
+  }
+  
+  .switch-text {
+    font-size: 9px;
+  }
+  
+  .custom-switch.active .switch-slider {
+    transform: translateX(24px);
+  }
+  
+  .mode-btn {
+    padding: 6px 14px;
+    font-size: 13px;
   }
   
   .btn-secondary {
@@ -1231,22 +1389,22 @@ select {
   }
   
   .risk-card {
-    padding: 18px;
-    margin-bottom: 16px;
+    padding: 14px;
+    margin-bottom: 12px;
   }
   
   .risk-header {
-    font-size: 16px;
-    margin-bottom: 16px;
+    font-size: 14px;
+    margin-bottom: 12px;
   }
   
   .risk-row {
-    margin-bottom: 14px;
+    margin-bottom: 10px;
   }
   
   .risk-input {
     padding: 8px 10px;
-    font-size: 15px;
+    font-size: 14px;
   }
   
   .modal {
@@ -1277,7 +1435,7 @@ select {
   }
   
   .page-indicators {
-    margin: 16px 0;
+    margin: 12px 0;
   }
   
   .page-indicator {
@@ -1286,7 +1444,7 @@ select {
   }
   
   .page-indicator.active {
-    width: 20px;
+    width: 18px;
   }
   
   /* 空状态响应式调整 */
