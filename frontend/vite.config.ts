@@ -14,9 +14,13 @@ export default defineConfig({
       includeAssets: ['favicon.ico', 'favicon.png', 'favicon.svg'],
       manifest: {
         name: '天行量化',
-        short_name: '天行量化',
+        short_name: 'TxQuant',
         description: '为个人投资者设计的量化交易系统',
         theme_color: '#2563eb',
+        display: 'standalone',
+        start_url: '/',
+        scope: '/',
+        background_color: '#ffffff',
         icons: [
           {
             src: 'favicon.ico',

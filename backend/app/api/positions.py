@@ -12,14 +12,9 @@ from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
 
 # 延迟导入，避免启动时失败
-try:
-    from executor import get_future_executor, get_stock_executor
-    EXECUTOR_AVAILABLE = True
-except Exception as e:
-    print(f"❌ 导入Executor失败: {e}")
-    EXECUTOR_AVAILABLE = False
-    get_future_executor = None
-    get_stock_executor = None
+EXECUTOR_AVAILABLE = False
+get_future_executor = None
+get_stock_executor = None
 
 router = APIRouter(prefix="/positions", tags=["positions"])
 
@@ -39,13 +34,14 @@ def get_positions(
     rows = db.query(Position).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     data = [
         {
-            "symbol": r.symbol,
+            "symbol": r.symbol.split('.')[1] if '.' in r.symbol else r.symbol,  # 移除交易所前缀
             "direction": r.direction.value if r.direction else "long",
             "volume": r.volume,
             "entry_price": r.entry_price,
             "current_price": r.current_price,
             "unrealized_pnl": r.unrealized_pnl,
             "market": r.market.value if r.market else "future",
+            "mode": "sim"  # 默认模拟盘
         }
         for r in rows
     ]
@@ -85,23 +81,57 @@ def close_positions(
     results = []
     for symbol in body.symbols:
         # 获取持仓的市场类型
+        # 首先尝试直接匹配
         position = db.query(Position).filter(
             Position.user_id == user.id,
             Position.symbol == symbol
         ).first()
         
+        # 如果没有找到，尝试匹配带有交易所前缀的格式
+        if not position:
+            # 对于股票代码，尝试添加正确的交易所后缀
+            if len(symbol) == 6 and symbol.isdigit():
+                # 6开头的股票是上海交易所
+                if symbol.startswith('6'):
+                    stock_symbol = f"{symbol}.SH"
+                # 0或3开头的股票是深圳交易所
+                elif symbol.startswith(('0', '3')):
+                    stock_symbol = f"{symbol}.SZ"
+                # 8开头的股票是北交所
+                elif symbol.startswith('8'):
+                    stock_symbol = f"{symbol}.BJ"
+                else:
+                    stock_symbol = symbol
+                
+                position = db.query(Position).filter(
+                    Position.user_id == user.id,
+                    Position.symbol == stock_symbol
+                ).first()
+            
+            # 对于期货代码，尝试添加交易所前缀
+            if not position:
+                from app.engine.runner import format_tqsdk_symbol
+                tqsdk_symbol = format_tqsdk_symbol(symbol)
+                position = db.query(Position).filter(
+                    Position.user_id == user.id,
+                    Position.symbol == tqsdk_symbol
+                ).first()
+        
         market = position.market.value if position and position.market else "future"
         order = None
+        
+        # 平仓时使用数据库中存储的完整符号（可能带有交易所前缀）
+        close_symbol = position.symbol if position else symbol
         
         if market == "stock" and get_stock_executor:
             stock_executor = get_stock_executor()
             if stock_executor.connected:
-                order = stock_executor.close_position(symbol)
+                order = stock_executor.close_position(close_symbol)
         else:
             if get_future_executor:
                 future_executor = get_future_executor()
                 if future_executor.connected:
-                    order = future_executor.close_position(symbol)
+                    order = future_executor.close_position(close_symbol)
         
         results.append({
             "symbol": symbol,

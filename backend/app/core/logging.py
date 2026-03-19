@@ -43,19 +43,6 @@ def setup_logging():
     file_handler.setFormatter(file_formatter)
     logger.addHandler(file_handler)
     
-    # 按日期轮转的文件处理器
-    time_file_handler = TimedRotatingFileHandler(
-        os.path.join(LOG_DIR, "txquant.log"),
-        when="midnight",
-        interval=1,
-        backupCount=30,  # 保留30天的日志
-        encoding='utf-8'
-    )
-    time_file_handler.setLevel(logging.DEBUG)
-    time_file_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(lineno)d - %(message)s')
-    time_file_handler.setFormatter(time_file_formatter)
-    logger.addHandler(time_file_handler)
-    
     # 禁用某些库的日志
     logging.getLogger('urllib3').setLevel(logging.WARNING)
     logging.getLogger('tqsdk').setLevel(logging.WARNING)

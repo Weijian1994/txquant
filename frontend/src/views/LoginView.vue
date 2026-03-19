@@ -11,6 +11,9 @@ const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
 const loading = ref(false)
+const submitted = ref(false)
+const usernameTouched = ref(false)
+const passwordTouched = ref(false)
 
 const usernameError = computed(() => {
   const v = username.value
@@ -29,9 +32,12 @@ const passwordError = computed(() => {
   return ''
 })
 
+const showUsernameError = computed(() => (submitted.value || usernameTouched.value) && usernameError.value)
+const showPasswordError = computed(() => (submitted.value || passwordTouched.value) && passwordError.value)
 const canSubmit = computed(() => !usernameError.value && !passwordError.value && !loading.value)
 
 async function handleLogin() {
+  submitted.value = true
   if (!canSubmit.value) {
     if (usernameError.value) showToast(usernameError.value)
     else if (passwordError.value) showToast(passwordError.value)
@@ -56,131 +62,163 @@ async function handleLogin() {
 </script>
 
 <template>
-  <div class="login-page">
-    <div class="header">
-      <h1>天行量化</h1>
-      <p>登录你的交易系统</p>
-    </div>
-    <div class="form">
-      <div class="modal-field">
-        <div class="modal-label">用户名</div>
-        <input v-model="username" type="text" class="modal-input" placeholder="用户名" maxlength="20" />
-      </div>
-      <div class="modal-field">
-        <div class="modal-label">密码</div>
-        <div class="password-wrapper">
-          <input
-            v-model="password"
-            :type="showPassword ? 'text' : 'password'"
-            class="modal-input"
-            placeholder="密码"
-            maxlength="20"
-          />
-          <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🔓' : '🔒' }}</span>
+  <div class="login-container">
+    <div class="login-page">
+      <div class="login-content">
+        <div class="login-header">
+          <h2 class="login-title">天行量化</h2>
+          <p class="login-subtitle">专业程序化交易 · 极致体验</p>
+        </div>
+        <div class="login-form">
+          <div class="form-field">
+            <label class="field-label">用户名</label>
+            <input v-model="username" type="text" class="form-input" :class="{ 'input-error': showUsernameError }" placeholder="请输入用户名" maxlength="20" @blur="usernameTouched = true" />
+            <p v-if="showUsernameError" class="error-message">{{ usernameError }}</p>
+          </div>
+          <div class="form-field">
+            <label class="field-label">密码</label>
+            <div class="password-wrapper">
+              <input
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                class="form-input"
+                :class="{ 'input-error': showPasswordError }"
+                placeholder="请输入密码"
+                maxlength="20"
+                @blur="passwordTouched = true"
+              />
+              <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🙉' : '🙈' }}</span>
+            </div>
+            <p v-if="showPasswordError" class="error-message">{{ passwordError }}</p>
+          </div>
+          <button class="login-button" :disabled="!canSubmit" @click="handleLogin">
+            {{ loading ? '登录中...' : '登录' }}
+          </button>
         </div>
       </div>
-      <button class="btn-primary" :disabled="!canSubmit" @click="handleLogin">
-        {{ loading ? '登录中...' : '登录' }}
-      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
+/* 登录容器 */
+.login-container {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: #ffffff;
+  z-index: 9999;
+  overflow: hidden;
+}
+
 /* 登录页面 */
 .login-page {
-  min-height: 100vh;
-  padding: 40px 24px;
+  height: 100%;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  background: linear-gradient(135deg, #f5f7fa 0%, #e2e8f0 100%);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  overflow: hidden;
+  position: relative;
+  box-sizing: border-box;
+  padding: 0 20px;
+  margin: 0;
 }
 
-/* 头部 */
-.header {
-  margin-bottom: 48px;
+.login-content {
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+  box-sizing: border-box;
+}
+
+.login-header {
   text-align: center;
-  max-width: 360px;
+  margin-bottom: 40px;
   width: 100%;
 }
 
-.header h1 {
+.login-title {
   font-size: 40px;
-  font-weight: 700;
-  color: #0f172a;
-  margin: 0 0 12px 0;
-  letter-spacing: -0.5px;
+  font-weight: 800;
+  background: linear-gradient(145deg, #1e3a8a, #2563eb);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin-bottom: 8px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-.header p {
-  color: #64748b;
-  margin: 0;
-  font-size: 18px;
-  line-height: 1.5;
-}
-
-/* 表单 */
-.form {
-  width: 100%;
-  max-width: 360px;
-  background: white;
-  border-radius: 24px;
-  padding: 32px;
-  box-shadow: 0 12px 40px rgba(0,0,0,0.08);
-  transition: all 0.3s;
-}
-
-.form:hover {
-  box-shadow: 0 16px 50px rgba(0,0,0,0.12);
-  transform: translateY(-2px);
-}
-
-/* 模态框字段 */
-.modal-field {
-  margin-bottom: 24px;
-}
-
-.modal-label {
-  font-size: 14px;
-  color: #64748b;
-  margin-bottom: 8px;
+.login-subtitle {
+  color: #475569;
   font-weight: 500;
+  font-size: 16px;
+  margin: 0;
+}
+
+.login-form {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.form-field {
+  margin-bottom: 24px;
+  width: 100%;
+}
+
+.field-label {
+  font-size: 14px;
+  color: #475569;
+  margin-bottom: 8px;
+  font-weight: 600;
   display: block;
 }
 
-.modal-input {
+.form-input {
   width: 100%;
-  padding: 16px 18px;
+  padding: 16px 20px;
   border: 1px solid #e2e8f0;
-  border-radius: 18px;
+  border-radius: 24px;
   font-size: 16px;
-  background: #f8fafc;
-  transition: all 0.2s;
+  background: #ffffff;
+  transition: border-color 0.2s, box-shadow 0.2s;
+  box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
-.modal-input:focus {
+.form-input:focus {
   outline: none;
   border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
-  background: white;
+  box-shadow: 0 0 0 4px rgba(37,99,235,0.1), inset 0 2px 4px rgba(0,0,0,0.02);
 }
 
 /* 密码包装器 */
 .password-wrapper {
   position: relative;
+  width: 100%;
+}
+
+.password-wrapper input {
+  width: 100%;
+  padding-right: 60px;
 }
 
 .eye-icon {
   position: absolute;
-  right: 18px;
+  right: 20px;
   top: 50%;
   transform: translateY(-50%);
   font-size: 20px;
@@ -191,33 +229,60 @@ async function handleLogin() {
 }
 
 .eye-icon:active {
-  color: #334155;
+  color: var(--color-primary);
+}
+
+/* 错误消息 */
+.error-message {
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  margin-top: var(--space-xs);
+  margin-left: var(--space-sm);
+  font-weight: 500;
+  animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 输入错误状态 */
+.input-error {
+  border-color: var(--color-danger) !important;
+  box-shadow: 0 0 0 3px rgba(229, 62, 62, 0.1) !important;
 }
 
 /* 登录按钮 */
-.btn-primary {
-  background: #2563eb;
+.login-button {
+  background: var(--color-primary);
   color: white;
-  padding: 16px;
-  border-radius: 32px;
+  padding: 16px 32px;
+  border-radius: 44px;
   text-align: center;
   font-weight: 600;
-  font-size: 16px;
+  font-size: 17px;
+  width: 100%;
   border: none;
   cursor: pointer;
-  transition: all 0.2s;
-  width: 100%;
-  margin-top: 8px;
-  box-shadow: 0 4px 12px rgba(37,99,235,0.2);
+  box-shadow: 0 8px 20px -8px rgba(37, 99, 235, 0.5);
+  transition: all 0.15s ease;
   -webkit-tap-highlight-color: transparent;
+  margin-top: 8px;
 }
 
-.btn-primary:active {
-  background: #1d4ed8;
-  transform: scale(0.98);
+.login-button:active {
+  transform: scale(0.97);
+  box-shadow: 0 4px 12px -6px var(--color-primary);
 }
 
-.btn-primary:disabled {
+.login-button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;
@@ -233,13 +298,13 @@ async function handleLogin() {
   }
   
   /* Improve button tap area */
-  .btn-primary,
+  .login-button,
   .eye-icon {
     -webkit-tap-highlight-color: transparent;
   }
   
   /* Improve text rendering */
-  .header h1 {
+  .login-title {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -248,40 +313,36 @@ async function handleLogin() {
 /* iPhone 13 specific adjustments */
 @media screen and (max-width: 390px) {
   .login-page {
-    padding: 20px 20px;
+    padding: 0 20px;
   }
   
-  .header {
+  .login-content {
+    padding: 16px;
+  }
+  
+  .login-header {
     margin-bottom: 32px;
   }
   
-  .header h1 {
-    font-size: 32px;
+  .login-title {
+    font-size: 36px;
   }
   
-  .header p {
-    font-size: 16px;
-  }
-  
-  .form {
-    padding: 24px;
-  }
-  
-  .modal-field {
+  .form-field {
     margin-bottom: 20px;
   }
   
-  .modal-input {
-    padding: 14px 16px;
+  .form-input {
+    padding: 14px 18px;
   }
   
-  .btn-primary {
-    padding: 14px;
-    font-size: 15px;
+  .login-button {
+    padding: 14px 24px;
+    font-size: 16px;
   }
   
   .eye-icon {
-    right: 16px;
+    right: 18px;
     font-size: 18px;
   }
 }

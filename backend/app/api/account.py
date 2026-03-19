@@ -13,22 +13,10 @@ from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
 
 # 延迟导入，避免启动时失败
-try:
-    from executor.future_executor import get_executor
-    EXECUTOR_AVAILABLE = True
-except Exception as e:
-    print(f"❌ 导入FutureExecutor失败: {e}")
-    EXECUTOR_AVAILABLE = False
-    get_executor = None
-
-# 延迟导入，避免启动时失败
-try:
-    from executor.stock_executor import get_stock_executor
-    STOCK_EXECUTOR_AVAILABLE = True
-except Exception as e:
-    print(f"❌ 导入StockExecutor失败: {e}")
-    STOCK_EXECUTOR_AVAILABLE = False
-    get_stock_executor = None
+EXECUTOR_AVAILABLE = False
+get_executor = None
+STOCK_EXECUTOR_AVAILABLE = False
+get_stock_executor = None
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -146,9 +134,12 @@ def test_future_account(body: FutureAccountTestRequest):
         if not EXECUTOR_AVAILABLE or not get_executor:
             return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
         
+        # 记录CTP参数（供未来扩展使用）
+        print(f"测试连接CTP参数 - App ID: {body.ctp_app_id}, Auth Code: {body.ctp_auth_code}")
+        
         executor = get_executor()
         try:
-            connected = executor.connect(body.account_id, body.password, is_sim=True)
+            connected = executor.connect(body.account_id, body.password, is_sim=(body.mode == "sim"))
             if connected:
                 try:
                     account = executor.get_account()
@@ -252,7 +243,8 @@ def test_stock_account(body: StockAccountTestRequest):
         
         executor = get_stock_executor()
         try:
-            connected = executor.connect(body.account_id, body.password, is_sim=True)
+            # 测试连接时使用实盘模式，验证用户提供的账号和密码
+            connected = executor.connect(body.account_id, body.password, is_sim=False, broker_id=body.broker_id)
             if connected:
                 try:
                     account = executor.get_account()

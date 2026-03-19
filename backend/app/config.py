@@ -13,7 +13,7 @@ class Settings(BaseSettings):
         env_file=str(_ENV_FILE) if _ENV_FILE.exists() else ".env",
         extra="ignore",
     )
-    database_url: str = "sqlite:///./txquant.db"
+    database_url: str = f"sqlite:///{_BACKEND_DIR}/txquant.db"
     jwt_secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 24
@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     login_rate_limit_enabled: bool = False
     login_rate_limit_max_failures: int = 5
     login_rate_limit_window_seconds: int = 900  # 15 分钟
+    # 模拟账号配置
+    # 期货模拟账号
+    future_sim_account_id: str = "18978963066"
+    future_sim_password: str = "Aimbobox00!?"
+    # 股票模拟账号
+    stock_sim_account_id: str = "18978963066"
+    stock_sim_password: str = "Aimbobox00!?"
 
 
 settings = Settings()

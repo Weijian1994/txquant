@@ -9,6 +9,8 @@ class BacktestPostRequest(BaseModel):
     end_date: str
     initial_capital: float = Field(100000, ge=1000)
     password: str
+    account_id: str = ""
+    account_password: str = ""
 
 
 class BacktestTaskResponse(BaseModel):

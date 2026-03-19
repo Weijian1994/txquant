@@ -29,16 +29,18 @@ class FutureAccountPutRequest(BaseModel):
 
 
 class FutureAccountTestRequest(BaseModel):
-    account_id: str = Field(..., description="TQSDK格式的期货代码，如SHFE.cu2209")
+    account_id: str = Field(..., description="快期账号")
     password: str = Field(..., min_length=6, description="快期交易密码，长度至少6位")
+    mode: str = Field(default="sim", pattern="^(sim|real)$", description="交易模式，sim为模拟，real为实盘")
+    ctp_app_id: Optional[str] = Field(None, description="CTP App ID")
+    ctp_auth_code: Optional[str] = Field(None, description="Auth Code")
     
     @field_validator('account_id')
     @classmethod
     def validate_future_account_id(cls, v):
-        # 验证TQSDK格式：交易所代码.合约代码
-        pattern = r'^[A-Z]+\.[A-Z0-9]+$'
-        if not re.match(pattern, v):
-            raise ValueError('期货代码格式错误，应为TQSDK格式，如SHFE.cu2209')
+        # 验证账号不为空
+        if not v:
+            raise ValueError('账号不能为空')
         return v
 
 
@@ -68,6 +70,7 @@ class StockAccountPutRequest(BaseModel):
 class StockAccountTestRequest(BaseModel):
     account_id: str = Field(..., description="6位数字的股票代码，如600000")
     password: str = Field(..., min_length=6, description="股票交易密码，长度至少6位")
+    broker_id: Optional[str] = Field(default="720200", description="券商代码，默认国金证券720200")
     
     @field_validator('account_id')
     @classmethod

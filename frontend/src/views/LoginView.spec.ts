@@ -61,9 +61,12 @@ describe('LoginView', () => {
     const wrapper = mount(LoginView, {
       global: { plugins: [createPinia(), router] },
     })
+    await wrapper.find('input[type="text"]').setValue('admin')
+    await wrapper.find('input[type="password"]').setValue('Aimbobox00!?')
+    await wrapper.vm.$nextTick()
     await wrapper.find('button.btn-primary').trigger('click')
     await flushPromises()
-    expect(authApi.login).toHaveBeenCalledWith({ username: 'admin', password: 'test123' })
+    expect(authApi.login).toHaveBeenCalledWith({ username: 'admin', password: 'Aimbobox00!?' })
     expect(router.currentRoute.value.path).toBe('/home')
   })
 })

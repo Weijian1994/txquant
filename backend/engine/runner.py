@@ -11,7 +11,17 @@ import logging
 # 添加项目根目录到 Python 路径
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import sys
+import os
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+# 确保使用正确的数据库配置
+db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'txquant.db')
+os.environ['DATABASE_URL'] = f'sqlite:///{db_path}'
+
 from app.db import get_db
+from app.config import settings
+print("数据库连接URL:", settings.database_url)
 from app.models.strategy import Strategy, StrategyStatus
 from app.models.position import Position
 from app.models.order import Order
@@ -21,6 +31,9 @@ from app.core.encrypt import decrypt_account_password
 from executor import get_future_executor, get_stock_executor
 
 # 导入策略核心
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 from strategy import TradingSystem
 
 logger = logging.getLogger(__name__)
@@ -32,6 +45,116 @@ except ImportError:
     TQSDK_AVAILABLE = False
 
 
+def get_exchange_prefix(symbol: str) -> str:
+    """获取期货品种对应的交易所前缀"""
+    # 常见期货品种的交易所映射
+    exchange_map = {
+        # 上海期货交易所
+        'cu': 'SHFE',  # 铜
+        'al': 'SHFE',  # 铝
+        'zn': 'SHFE',  # 锌
+        'pb': 'SHFE',  # 铅
+        'ni': 'SHFE',  # 镍
+        'sn': 'SHFE',  # 锡
+        'au': 'SHFE',  # 黄金
+        'ag': 'SHFE',  # 白银
+        'rb': 'SHFE',  # 螺纹钢
+        'wr': 'SHFE',  # 线材
+        'hc': 'SHFE',  # 热轧卷板
+        'fu': 'SHFE',  # 燃料油
+        'sc': 'INE',   # 原油
+        'lu': 'INE',   # 低硫燃料油
+        'pg': 'INE',   # 液化石油气
+        'br': 'INE',   # 20号胶
+        # 大连商品交易所
+        'm': 'DCE',    # 豆粕
+        'y': 'DCE',    # 豆油
+        'a': 'DCE',    # 豆一
+        'b': 'DCE',    # 豆二
+        'p': 'DCE',    # 棕榈油
+        'c': 'DCE',    # 玉米
+        'cs': 'DCE',   # 玉米淀粉
+        'l': 'DCE',    # 塑料
+        'v': 'DCE',    # PVC
+        'pp': 'DCE',   # PP
+        'j': 'DCE',    # 焦炭
+        'jm': 'DCE',   # 焦煤
+        'i': 'DCE',    # 铁矿石
+        'eg': 'DCE',   # 乙二醇
+        'eb': 'DCE',   # 苯乙烯
+        'st': 'DCE',   # 粳米
+        'rr': 'DCE',   # 粳米
+        # 郑州商品交易所
+        'czce': 'CZCE',  # 郑州商品交易所前缀
+        'sr': 'CZCE',  # 白糖
+        'cf': 'CZCE',  # 棉花
+        'pm': 'CZCE',  # 普麦
+        'rm': 'CZCE',  # 菜粕
+        'rs': 'CZCE',  # 菜籽
+        'oi': 'CZCE',  # 菜油
+        'fg': 'CZCE',  # 玻璃
+        'ma': 'CZCE',  # 甲醇
+        'ta': 'CZCE',  # PTA
+        'zc': 'CZCE',  # 动力煤
+        'sp': 'CZCE',  # 棉纱
+        'ri': 'CZCE',  # 早籼稻
+        'lr': 'CZCE',  # 晚籼稻
+        'wh': 'CZCE',  # 小麦
+        # 中金所
+        'if': 'CFFEX', # 沪深300股指
+        'ih': 'CFFEX', # 上证50股指
+        'ic': 'CFFEX', # 中证500股指
+        'tf': 'CFFEX', # 10年期国债
+        't': 'CFFEX',  # 5年期国债
+        'ts': 'CFFEX', # 2年期国债
+        # 广州期货交易所
+        'ss': 'GFEX',  # 工业硅
+        'pb2': 'GFEX', # 铅
+        'al2': 'GFEX', # 铝
+    }
+    
+    # 提取品种代码前缀（1-2个字母）
+    import re
+    match = re.match(r'^([a-zA-Z]{1,2})', symbol)
+    if match:
+        product_code = match.group(1).lower()
+        return exchange_map.get(product_code, 'SHFE')  # 默认返回上海期货交易所
+    
+    return 'SHFE'  # 默认返回上海期货交易所
+
+
+def get_main_contract_code(symbol: str) -> str:
+    """将期货品种代码转换为主连代码"""
+    if not symbol:
+        return symbol
+    
+    import re
+    # 匹配类似 rb2605 -> rb888
+    # 匹配字母部分（1-2个字母，后面跟数字
+    match = re.match(r'^([a-zA-Z]{1,2})\d+', symbol)
+    if match:
+        product_code = match.group(1).upper()
+        # 返回主连代码，例如：rb888
+        return f"{product_code}888"
+    
+    return symbol
+
+
+def format_tqsdk_symbol(symbol: str) -> str:
+    """格式化期货代码为TQSDK格式（添加交易所前缀）"""
+    if not symbol:
+        return symbol
+    
+    # 如果已经是TQSDK格式（包含.），直接返回
+    if '.' in symbol:
+        return symbol
+    
+    # 获取交易所前缀
+    exchange = get_exchange_prefix(symbol)
+    # 组合成TQSDK格式
+    return f"{exchange}.{symbol}"
+
+
 def check_risk(account, position, symbol, volume, risk_config):
     """基础风控检查"""
     max_position_per_symbol = risk_config.get('max_position_per_symbol', 10)
@@ -41,7 +164,7 @@ def check_risk(account, position, symbol, volume, risk_config):
         logger.warning(f"风控: {symbol} 超出单品种最大持仓限制")
         return False
     
-    today_pnl = getattr(account, 'today_profit', 0)
+    today_pnl = getattr(account, 'today_pnl', 0)
     if account and today_pnl < -daily_loss_limit:
         logger.warning(f"风控: 超出每日亏损限制")
         return False
@@ -57,15 +180,18 @@ def execute_strategy_with_trading_system(
     user_id: int
 ):
     """使用 TradingSystem 执行策略"""
-    logger.info(f"执行策略 (TradingSystem): {symbol}")
+    # 实盘/模拟盘不做主连映射，直接使用原始合约代码
+    # 但需要格式化为TQSDK格式（添加交易所前缀）
+    tqsdk_symbol = format_tqsdk_symbol(symbol)
+    logger.info(f"执行策略 (TradingSystem): {symbol} -> {tqsdk_symbol}")
     
     try:
         if not TQSDK_AVAILABLE or not executor.api:
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        # 获取K线数据
-        klines = executor.api.get_kline_serial(symbol, duration_seconds=60*60*24, data_length=200)
+        # 获取K线数据 - 使用TQSDK格式的合约代码
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*15, data_length=200)
         
         if len(klines) < 60:
             logger.warning(f"K线数据不足: {symbol}")
@@ -95,12 +221,59 @@ def execute_strategy_with_trading_system(
         
         logger.info(f"品种系数 - 流动性: {liquidity_coeff}, 趋势性: {trend_coeff}, 波动性: {volatility_coeff}")
         
-        # 执行策略
-        system.execute_strategy(symbol, df)
+        # 执行策略，传递品种系数
+        signals = system.execute_strategy(
+            symbol, 
+            df, 
+            liquidity_coeff=liquidity_coeff, 
+            trend_coeff=trend_coeff, 
+            volatility_coeff=volatility_coeff
+        )
         
-        # 获取产生的信号
-        # 注意：这里需要根据实际的 TradingSystem 接口来获取交易信号
-        # 目前的策略源码会输出到控制台，实际使用时需要修改为返回信号列表
+        # 执行交易信号
+        if signals:
+            logger.info(f"执行 {len(signals)} 个交易信号")
+            positions = executor.get_positions()
+            has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
+            
+            for signal in signals:
+                # 确保信号使用TQSDK格式的symbol
+                signal.symbol = tqsdk_symbol
+                
+                direction = signal.direction
+                # 根据信号类型和当前持仓状态决定开平方向
+                if not has_position:
+                    offset = "OPEN"
+                else:
+                    # 如果已有持仓，根据信号方向决定是平仓还是反手
+                    current_pos = positions[tqsdk_symbol]
+                    if current_pos.direction == direction:
+                        # 同方向，继续开仓
+                        offset = "OPEN"
+                    else:
+                        # 反方向，先平仓
+                        offset = "CLOSE"
+                
+                # 计算合适的仓位大小
+                volume = symbol_config.get('volume', 1)
+                
+                # 检查风控
+                account = executor.get_account()
+                position = positions.get(tqsdk_symbol)
+                risk_config = symbol_config.get('risk', {})
+                
+                if check_risk(account, position, tqsdk_symbol, volume, risk_config):
+                    order = executor.place_order(
+                        symbol=tqsdk_symbol,
+                        direction=direction,
+                        offset=offset,
+                        volume=volume
+                    )
+                    if order:
+                        executor.sync_to_db(db)
+                        logger.info(f"下单成功: {symbol}, {order.order_id}")
+                        # 不立即返回，继续处理其他信号
+                        has_position = True  # 更新持仓状态
         
         logger.info(f"策略执行完成: {symbol}")
         
@@ -121,14 +294,18 @@ def execute_strategy_ma_fallback(
     user_id: int
 ):
     """策略核心执行函数 - MA交叉策略（备用）"""
-    logger.info(f"执行策略 (MA交叉): {symbol}")
+    # 实盘/模拟盘不做主连映射，直接使用原始合约代码
+    # 但需要格式化为TQSDK格式（添加交易所前缀）
+    tqsdk_symbol = format_tqsdk_symbol(symbol)
+    logger.info(f"执行策略 (MA交叉): {symbol} -> {tqsdk_symbol}")
     
     try:
         if not TQSDK_AVAILABLE or not executor.api:
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        klines = executor.api.get_kline_serial(symbol, duration_seconds=60*60*24, data_length=100)
+        # 获取K线数据 - 使用TQSDK格式的合约代码
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*15, data_length=100)
         
         if len(klines) < 20:
             logger.warning(f"K线数据不足: {symbol}")
@@ -138,7 +315,7 @@ def execute_strategy_ma_fallback(
         klines['ma20'] = klines['close'].rolling(window=20).mean()
         
         positions = executor.get_positions()
-        has_position = symbol in positions and positions[symbol].volume > 0
+        has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
         
         current_ma5 = klines['ma5'].iloc[-1]
         current_ma20 = klines['ma20'].iloc[-1]
@@ -156,7 +333,7 @@ def execute_strategy_ma_fallback(
                 logger.info(f"金叉信号: {symbol}, 开多")
         elif current_ma5 < current_ma20 and prev_ma5 >= prev_ma20:
             if has_position:
-                pos = positions[symbol]
+                pos = positions[tqsdk_symbol]
                 direction = "SELL" if pos.direction == "BUY" else "BUY"
                 offset = "CLOSE"
                 volume = pos.volume
@@ -164,12 +341,12 @@ def execute_strategy_ma_fallback(
         
         if direction and offset:
             account = executor.get_account()
-            position = positions.get(symbol)
+            position = positions.get(tqsdk_symbol)
             risk_config = symbol_config.get('risk', {})
             
-            if check_risk(account, position, symbol, volume, risk_config):
+            if check_risk(account, position, tqsdk_symbol, volume, risk_config):
                 order = executor.place_order(
-                    symbol=symbol,
+                    symbol=tqsdk_symbol,
                     direction=direction,
                     offset=offset,
                     volume=volume
@@ -184,6 +361,59 @@ def execute_strategy_ma_fallback(
         logger.error(f"策略执行失败 (MA交叉): {symbol}, {e}")
         return None
 
+
+def test_open_position(future_executor):
+    """测试开仓功能"""
+    logger.info("测试开仓功能...")
+    
+    if not TQSDK_AVAILABLE:
+        logger.warning("TQSDK 未安装")
+        return
+    
+    if not future_executor.connected:
+        logger.error("期货账户连接失败")
+        return
+    
+    # 测试开仓 - 使用主连合约
+    symbol = "rb888"
+    tqsdk_symbol = format_tqsdk_symbol(symbol)
+    
+    try:
+        logger.info(f"测试合约: {tqsdk_symbol}")
+        
+        # 获取当前价格作为限价
+        klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
+        logger.info(f"获取K线数据: {len(klines)} 条")
+        
+        if len(klines) > 0:
+            current_price = klines['close'][-1]
+            logger.info(f"当前价格: {current_price}")
+            
+            # 使用限价单
+            logger.info("准备下单...")
+            order = future_executor.place_order(
+                symbol=tqsdk_symbol,
+                direction="BUY",
+                offset="OPEN",
+                volume=1,
+                limit_price=current_price
+            )
+            
+            if order:
+                logger.info(f"测试开仓成功: {symbol}, 订单ID: {order.order_id}")
+                # 同步到数据库
+                db = next(get_db())
+                future_executor.sync_to_db(db)
+                db.commit()
+                db.close()
+            else:
+                logger.error("测试开仓失败")
+        else:
+            logger.error("获取价格失败")
+    except Exception as e:
+        logger.error(f"测试开仓出错: {e}")
+        import traceback
+        traceback.print_exc()
 
 def main():
     logger.info("策略引擎启动中...")
@@ -213,6 +443,10 @@ def main():
                     if future_account:
                         password = decrypt_account_password(future_account.password_encrypted)
                         future_executor.connect(future_account.account_id, password, is_sim=True)
+                    else:
+                        # 使用默认的模拟账号
+                        from app.config import settings
+                        future_executor.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
                 
                 # 连接股票账户（这里需要根据实际情况实现）
                 if not stock_executor.connected:
@@ -266,6 +500,14 @@ def main():
                                 db,
                                 user_id
                             )
+            
+            # 同步数据到数据库
+            if future_executor.connected:
+                future_executor.sync_to_db(db)
+                logger.info("同步期货账户数据到数据库")
+            if stock_executor.connected:
+                stock_executor.sync_to_db(db)
+                logger.info("同步股票账户数据到数据库")
             
             db.commit()
             

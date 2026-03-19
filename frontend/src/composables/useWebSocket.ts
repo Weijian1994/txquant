@@ -62,6 +62,17 @@ export function useWebSocket(
     }
   }
 
+  // 检查是否为Too many connections错误
+  function isTooManyConnectionsError(error: any): boolean {
+    if (error?.message) {
+      return error.message.includes('Too many connections') || error.message.includes('400')
+    }
+    if (error?.toString) {
+      return error.toString().includes('Too many connections') || error.toString().includes('400')
+    }
+    return false
+  }
+
   function connect() {
     // 检查URL是否有效
     if (!url || typeof url !== 'string') {
@@ -86,6 +97,7 @@ export function useWebSocket(
         status.value = 'connected'
         connected.value = true
         onStatusChange?.('connected')
+        // 重置重连参数
         nextDelay = MIN_DELAY
         reconnectAttempts = 0
         startHeartbeat()
@@ -113,12 +125,21 @@ export function useWebSocket(
         
         // 尝试重连
         if (reconnectTimer != null) return
+        
+        // 遇到400错误（Too many connections）时，增加重连延迟而不是停止
+        if (event.code === 1006 && (event.reason.includes('400') || event.reason.includes('Too many connections'))) {
+          console.warn('WebSocket 连接被服务器拒绝（连接数过多），增加重连延迟')
+          // 增加延迟到最大值，避免频繁重连
+          nextDelay = MAX_DELAY
+        }
+        
         if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
           reconnectAttempts++
-          console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`)
+          console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms`)
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null
             connect()
+            // 指数退避，但不超过最大值
             nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
           }, nextDelay)
         } else {
@@ -129,19 +150,40 @@ export function useWebSocket(
       
       ws.onerror = (error) => {
         console.error('WebSocket 错误:', error)
+        // 检查是否为Too many connections错误
+        if (isTooManyConnectionsError(error)) {
+          console.warn('WebSocket 连接被服务器拒绝（连接数过多），增加重连延迟')
+          // 增加延迟到最大值，避免频繁重连
+          nextDelay = MAX_DELAY
+          status.value = 'disconnected'
+          onStatusChange?.('disconnected')
+          ws = null
+          stopHeartbeat()
+          return
+        }
         handleError()
       }
     } catch (error) {
       console.error('WebSocket 连接失败:', error)
-      status.value = 'error'
-      onStatusChange?.('error')
-      connected.value = false
+      // 检查是否为Too many connections错误
+      if (isTooManyConnectionsError(error)) {
+        console.warn('WebSocket 连接被服务器拒绝（连接数过多），增加重连延迟')
+        // 增加延迟到最大值，避免频繁重连
+        nextDelay = MAX_DELAY
+        status.value = 'error'
+        onStatusChange?.('error')
+        connected.value = false
+      } else {
+        status.value = 'error'
+        onStatusChange?.('error')
+        connected.value = false
+      }
       
       // 尝试重连
       if (reconnectTimer != null) return
       if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
         reconnectAttempts++
-        console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS})`)
+        console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms`)
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null
           connect()

@@ -12,6 +12,8 @@ router = APIRouter(tags=["websocket"])
 connections: dict[int, list[WebSocket]] = {}
 # 每个用户的最大连接数
 MAX_CONNECTIONS_PER_USER = 5
+# 数据更新间隔（秒）
+DATA_UPDATE_INTERVAL = 5
 
 
 def get_user_id_from_token(token: str) -> int | None:
@@ -46,18 +48,19 @@ async def send_user_data(user_id: int):
         account = db.query(Account).filter(Account.user_id == user_id).first()
         account_data = {
             "total_asset": account.total_asset if account else 100000,
-            "today_pnl": account.today_profit if account else 0
+            "today_pnl": account.today_pnl if account else 0
         }
         
         # 获取持仓信息
         positions = db.query(Position).filter(Position.user_id == user_id).all()
         position_data = [
             {
-                "symbol": p.symbol,
+                "symbol": p.symbol.split('.')[1] if '.' in p.symbol else p.symbol,  # 移除交易所前缀
                 "direction": p.direction.value if p.direction else "long",
                 "volume": p.volume,
                 "unrealized_pnl": p.unrealized_pnl,
-                "market": p.market.value if p.market else "future"
+                "market": p.market.value if p.market else "future",
+                "mode": "sim"  # 默认模拟盘
             }
             for p in positions
         ]
@@ -73,6 +76,7 @@ async def send_user_data(user_id: int):
             try:
                 for message in messages:
                     await ws.send_json(message)
+                print(f"成功发送数据到用户 {user_id}")
             except Exception as e:
                 print(f"发送数据失败: {e}")
                 # 移除无效连接
@@ -87,8 +91,31 @@ async def send_user_data(user_id: int):
         print(f"获取用户数据失败: {e}")
 
 
+async def periodic_data_update():
+    """定期更新所有用户的数据"""
+    while True:
+        try:
+            # 遍历所有连接的用户
+            for user_id in list(connections.keys()):
+                await send_user_data(user_id)
+            # 等待指定的时间间隔
+            await asyncio.sleep(DATA_UPDATE_INTERVAL)
+        except Exception as e:
+            print(f"定期更新数据失败: {e}")
+            # 继续执行，不中断循环
+            await asyncio.sleep(DATA_UPDATE_INTERVAL)
+
+# 启动定期更新任务
+update_task = None
+
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    global update_task
+    
+    # 启动定期更新任务（如果还没有启动）
+    if update_task is None or update_task.done():
+        update_task = asyncio.create_task(periodic_data_update())
+    
     await websocket.accept()
     token = websocket.query_params.get("token") or websocket.query_params.get("access_token")
     user_id = get_user_id_from_token(token) if token else None

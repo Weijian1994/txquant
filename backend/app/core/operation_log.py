@@ -37,16 +37,28 @@ def log_operation(
             if isinstance(value, str) and any(sensitive in key.lower() for sensitive in ['password', 'token', 'secret']):
                 details[key] = '***'
     
-    db.add(OperationLog(
-        user_id=user_id, 
-        op_type=op_type, 
-        details=details, 
-        ip=ip,
-        user_agent=user_agent,
-        result=result,
-        duration=duration
-    ))
-    db.commit()
+    # 尝试不同的方式插入日志，以适应不同的数据库表结构
+    try:
+        # 首先尝试只使用基本字段创建OperationLog
+        # 这样可以确保即使表结构不完整也能插入成功
+        log_entry = OperationLog(
+            user_id=user_id, 
+            op_type=op_type, 
+            details=details, 
+            ip=ip
+        )
+        
+        # 不要尝试添加可选字段，避免表结构不匹配的问题
+        # 直接插入基本字段版本
+        db.add(log_entry)
+        db.commit()
+    except Exception as e:
+        # 如果仍然失败，记录错误但不影响主流程
+        sensitive_log(f"记录操作日志失败: {str(e)}")
+        try:
+            db.rollback()
+        except:
+            pass
 
 # 操作日志装饰器
 def operation_log(op_type: str):

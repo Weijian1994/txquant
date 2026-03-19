@@ -156,7 +156,7 @@ def test_stock_account_management(client, token):
     # 保存股票账户
     payload = {
         "account_id": "12345678",
-        "password": "test123",
+        "password": "Aimbobox00!?",
         "broker_id": "720200",
         "mode": "sim",
         "login_pwd": "123456"
@@ -178,7 +178,7 @@ def test_stock_account_test_connection(client, token):
     # 测试股票账户连接
     payload = {
         "account_id": "12345678",
-        "password": "test123"
+        "password": "Aimbobox00!?"
     }
     r = client.post("/api/account/stock/test", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200

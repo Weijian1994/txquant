@@ -13,8 +13,8 @@ export function putAccountFuture(data: { account_id: string; password: string; c
   return request.put<ApiResponse<unknown>>('/api/account/future', data)
 }
 
-export function testAccountFuture(account_id: string, password: string) {
-  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/future/test', { account_id, password })
+export function testAccountFuture(account_id: string, password: string, mode: string, ctp_app_id?: string, ctp_auth_code?: string) {
+  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/future/test', { account_id, password, mode, ctp_app_id, ctp_auth_code })
 }
 
 export function getAccountStock() {
@@ -25,8 +25,8 @@ export function putAccountStock(data: { account_id: string; password: string; br
   return request.put<ApiResponse<unknown>>('/api/account/stock', data)
 }
 
-export function testAccountStock(account_id: string, password: string) {
-  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/stock/test', { account_id, password })
+export function testAccountStock(account_id: string, password: string, broker_id: string) {
+  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/stock/test', { account_id, password, broker_id })
 }
 
 export function getComplianceFuture() {

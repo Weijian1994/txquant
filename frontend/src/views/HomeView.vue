@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, nextTick } from 'vue'
+import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions } from '../api/user'
@@ -7,6 +7,7 @@ import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/st
 import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWebSocket'
 import { useLoading } from '../composables/useLoading'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
+import { useUserStore } from '../stores/user'
 
 // 路由实例
 const router = useRouter()
@@ -32,6 +33,9 @@ const endIndex = ref(itemsPerPage.value) // 结束索引
 // 加载状态管理
 const { isLoading: loading, showLoading, hideLoading, withLoading } = useLoading()
 
+// 使用user store
+const userStore = useUserStore()
+
 // 交易模式映射
 const modeMap: Record<string, string> = {
   'sim': '期货模拟',
@@ -39,6 +43,9 @@ const modeMap: Record<string, string> = {
   'stock_sim': '股票模拟',
   'stock_real': '股票实盘',
 }
+
+// 交易模式标签数组
+const modeTags = ref<Array<{ label: string; type: 'sim' | 'live' }>>([])
 
 /**
  * 格式化金额
@@ -56,26 +63,48 @@ const todayPnlText = computed(() => {
 const todayPnlClass = computed(() => (todayPnl.value >= 0 ? 'profit-positive' : 'profit-negative'))
 
 // 优化WebSocket连接管理
-const token = ref(localStorage.getItem('token') || '')
-const { status: wsConnectionStatus, connected, connect, disconnect } = useWebSocket(
-  buildWsUrl(token.value),
-  (msg: { type?: string; data?: unknown }) => {
-    if (msg?.type === 'account' && msg.data != null && typeof msg.data === 'object' && !Array.isArray(msg.data)) {
-      const d = msg.data as { total_asset?: number; today_pnl?: number }
-      if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
-      if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
-    }
-    if (msg?.type === 'position' && Array.isArray(msg.data)) {
-      positions.value = (msg.data as Array<{ symbol?: string; [k: string]: unknown }>) || []
-    }
-  },
-  (status: WebSocketStatus) => {
-    wsStatus.value = status
-    if (status === 'error') {
-      showToast('WebSocket连接失败，数据可能不是最新的')
-    }
+const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
+
+let wsInstance: ReturnType<typeof useWebSocket> | null = null
+
+function connectWebSocket() {
+  if (wsInstance) {
+    wsInstance.disconnect()
   }
-)
+  
+  if (!userStore.token) {
+    return
+  }
+  
+  wsInstance = useWebSocket(
+    wsUrl.value,
+    (msg: { type?: string; data?: unknown }) => {
+      if (msg?.type === 'account' && msg.data != null && typeof msg.data === 'object' && !Array.isArray(msg.data)) {
+        const d = msg.data as { total_asset?: number; today_pnl?: number }
+        if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
+        if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
+      }
+      if (msg?.type === 'position' && Array.isArray(msg.data) && msg.data.length > 0) {
+        positions.value = (msg.data as Array<{ symbol?: string; [k: string]: unknown }>) || []
+      }
+    },
+    (status: WebSocketStatus) => {
+      wsStatus.value = status
+      if (status === 'error') {
+        showToast('WebSocket连接失败，数据可能不是最新的')
+      }
+    }
+  )
+  
+  wsInstance.connect()
+}
+
+// 监听token变化
+watch(() => userStore.token, (newToken) => {
+  if (newToken) {
+    connectWebSocket()
+  }
+})
 
 async function refreshStrategyStatus() {
   try {
@@ -92,11 +121,14 @@ async function refreshStrategyStatus() {
 async function refreshPositions() {
   try {
     const r = await getPositions()
-    if (r.data.code === 0 && Array.isArray(r.data.data)) {
+    // 检查响应结构
+    console.log('getPositions response:', r)
+    if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
       positions.value = r.data.data
     }
   } catch (error) {
     console.error('刷新持仓失败:', error)
+    positions.value = []
   }
   return positions.value
 }
@@ -227,12 +259,33 @@ onMounted(async () => {
         refreshPositions()
       ])
       
-      // 优先使用股票账户模式（如果已绑定）
-      if (stockRes.data?.code === 0 && stockRes.data?.data?.account_id) {
+      // 重置模式标签
+      modeTags.value = []
+      
+      // 股票账户模式
+      if (stockRes.data?.code === 0 && stockRes.data?.data?.mode) {
         const stockMode = stockRes.data.data.mode === 'real' ? 'stock_real' : 'stock_sim'
-        modeLabel.value = modeMap[stockMode] ?? '股票模拟'
-      } else if (futureRes.data?.code === 0 && futureRes.data?.data?.mode) {
-        modeLabel.value = modeMap[futureRes.data.data.mode] ?? futureRes.data.data.mode
+        modeTags.value.push({
+          label: modeMap[stockMode] ?? '股票模拟',
+          type: stockMode.includes('real') ? 'live' : 'sim'
+        })
+      }
+      
+      // 期货账户模式
+      if (futureRes.data?.code === 0 && futureRes.data?.data?.mode) {
+        const futureMode = futureRes.data.data.mode === 'real' ? 'real' : 'sim'
+        modeTags.value.push({
+          label: modeMap[futureMode] ?? futureRes.data.data.mode,
+          type: futureMode === 'real' ? 'live' : 'sim'
+        })
+      }
+      
+      // 如果没有模式标签，默认添加期货模拟
+      if (modeTags.value.length === 0) {
+        modeTags.value.push({
+          label: '期货模拟',
+          type: 'sim'
+        })
       }
       
       if (summaryRes.data?.code === 0 && summaryRes.data?.data) {
@@ -248,8 +301,8 @@ onMounted(async () => {
   }
   
   // 只有在有token的情况下才连接WebSocket
-  if (token.value) {
-    connect()
+  if (userStore.token) {
+    connectWebSocket()
   }
   
   // 添加滚动事件监听器
@@ -260,10 +313,14 @@ onMounted(async () => {
   })
 })
 
-// 组件卸载时移除滚动事件监听器
+// 组件卸载时移除滚动事件监听器和WebSocket连接
 onUnmounted(() => {
   if (positionListRef.value) {
     positionListRef.value.removeEventListener('scroll', handleScroll)
+  }
+  // 断开WebSocket连接
+  if (wsInstance) {
+    wsInstance.disconnect()
   }
 })
 </script>
@@ -286,9 +343,20 @@ onUnmounted(() => {
     
     <div class="header">
       <span class="header-title">天行量化</span>
-      <span class="header-icon" @click="router.push('/config')" data-tooltip="品种配置">⚙️</span>
+      <div class="header-right">
+        <span class="ws-status" :class="wsStatus">
+          <span v-if="wsStatus === 'connected'" class="ws-icon" title="WebSocket连接正常">🟢</span>
+          <span v-else-if="wsStatus === 'connecting'" class="ws-icon" title="WebSocket连接中...">🔄</span>
+          <span v-else-if="wsStatus === 'error'" class="ws-icon" title="WebSocket连接失败">🔴</span>
+          <span v-else class="ws-icon" title="WebSocket未连接">⚪</span>
+        </span>
+      </div>
     </div>
-    <div class="mode-tag" :class="modeLabel.includes('实盘') ? 'live' : 'sim'"> {{ modeLabel }}</div>
+    <div class="mode-tags">
+      <span v-for="(tag, index) in modeTags" :key="index" class="mode-tag" :class="tag.type">
+        {{ tag.label }}
+      </span>
+    </div>
     <div class="asset-card">
       <div class="asset-row">
         <span class="asset-label">总资产</span>
@@ -355,49 +423,142 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* 页面样式 */
+.page {
+  min-height: 100%;
+  padding: 20px;
+  background: #ffffff;
+  font-family: var(--font-family);
+  box-sizing: border-box;
+}
+
 /* 头部样式 */
 .header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  padding: 0 4px;
-  position: sticky;
+  position: fixed;
   top: 0;
-  background: var(--color-bg-light);
-  z-index: 10;
-  padding-top: 12px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--color-border);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  left: 0;
+  right: 0;
+  z-index: 100;
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+  background: var(--color-bg-overlay);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: var(--shadow-header);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  padding: var(--space-md);
+  padding-top: calc(var(--space-md) + var(--safe-area-inset-top));
 }
 
 .header-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: #0f172a;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
   letter-spacing: -0.5px;
+  background: linear-gradient(145deg, var(--color-primary), var(--color-primary-accent));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  transition: all 0.2s ease;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
 }
 
 .header-icon {
+  font-size: var(--font-size-xl);
+  color: var(--color-text-light);
   width: 44px;
   height: 44px;
-  font-size: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-md);
   background: var(--color-bg-lighter);
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: all 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+  box-shadow: var(--shadow-sm);
   -webkit-tap-highlight-color: transparent;
 }
 
-.header-icon:active {
+.header-icon:hover {
   background: var(--color-border);
-  transform: scale(0.96);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.header-icon:active {
+  background: var(--color-border-dark);
+  transform: scale(0.94);
+  box-shadow: var(--shadow-sm);
+}
+
+/* WebSocket状态指示器 */
+.ws-status {
+  position: relative;
+}
+
+.ws-icon {
+  font-size: 12px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  transition: all 0.3s ease;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.2);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.ws-status.connected .ws-icon {
+  color: var(--color-success);
+  animation: pulse 2s infinite;
+}
+
+.ws-status.connecting .ws-icon {
+  color: var(--color-warning);
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.ws-status.error .ws-icon {
+  color: var(--color-danger);
+  animation: pulse 1s infinite;
+}
+
+.ws-status.disconnected .ws-icon {
+  color: var(--color-text-muted);
+  animation: none;
+}
+
+/* 模式标签容器 */
+.mode-tags {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
 }
 
 /* 模式标签 */
@@ -405,41 +566,48 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px;
-  border-radius: var(--radius-full);
-  font-size: 14px;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-size: 13px;
   font-weight: 600;
-  margin-bottom: 20px;
-  box-shadow: var(--shadow-sm);
-  transition: all var(--transition-normal);
+  padding: 6px 14px;
+  border-radius: 40px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+  transition: all 0.1s;
 }
 
 .mode-tag.sim {
-  background: #dbeafe;
-  color: var(--color-primary);
-  border: 1px solid #bfdbfe;
+  background: #eef2ff;
+  color: #2563eb;
+  border-color: #cbd5ff;
 }
 
 .mode-tag.live {
-  background: #fee2e2;
-  color: var(--color-danger);
-  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
 }
 
 /* 资产卡片 */
 .asset-card {
-  background: linear-gradient(145deg, var(--color-bg-lighter), var(--color-bg-white));
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-2xl);
+  background: linear-gradient(150deg, #ffffff, #f9fcff);
+  border-radius: 32px;
   padding: 24px;
-  margin-bottom: 20px;
-  box-shadow: var(--shadow-sm);
-  transition: all var(--transition-normal);
+  margin-bottom: 16px;
+  box-shadow: 0 12px 24px -14px rgba(37, 99, 235, 0.2), 0 0 0 1px rgba(37, 99, 235, 0.05);
+  transition: box-shadow 0.3s ease, transform 0.2s ease;
+  cursor: pointer;
 }
 
 .asset-card:hover {
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 16px 30px -10px rgba(37, 99, 235, 0.25);
   transform: translateY(-2px);
+}
+
+.asset-card:active {
+  box-shadow: 0 20px 36px -12px rgba(37, 99, 235, 0.3);
+  transform: translateY(-4px);
 }
 
 .asset-row {
@@ -477,18 +645,22 @@ onUnmounted(() => {
 
 /* 卡片样式 */
 .card {
-  background: var(--color-bg-white);
-  border-radius: var(--radius-2xl);
-  padding: 20px;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 18px;
   margin-bottom: 20px;
-  border: 1px solid var(--color-border-light);
-  box-shadow: var(--shadow-sm);
-  transition: all var(--transition-normal);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  transition: box-shadow 0.3s ease, transform 0.2s ease;
 }
 
 .card:hover {
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
   transform: translateY(-2px);
+}
+
+.card:active {
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+  transform: translateY(-4px);
 }
 
 /* 策略开关 */
@@ -562,11 +734,11 @@ onUnmounted(() => {
 .position-item {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--color-border-light);
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #e2e8f0;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: all 0.2s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -575,8 +747,8 @@ onUnmounted(() => {
 }
 
 .position-item:active {
-  background: var(--color-bg-lighter);
-  border-radius: var(--radius-md);
+  background: #f8fafc;
+  border-radius: 12px;
   padding-left: 8px;
   padding-right: 8px;
 }
@@ -662,25 +834,34 @@ onUnmounted(() => {
 
 /* 平仓按钮 */
 .btn-danger {
-  background: #ef4444;
+  background: linear-gradient(145deg, var(--color-danger), var(--color-danger-dark));
   color: white;
-  padding: 16px;
-  border-radius: 32px;
+  padding: 16px 32px;
+  border-radius: 44px;
   text-align: center;
   font-weight: 600;
+  font-size: 17px;
   cursor: pointer;
   border: none;
-  transition: all 0.2s;
+  transition: all 0.3s ease;
   width: 100%;
   margin-top: 20px;
-  font-size: 16px;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 4px 12px rgba(239,68,68,0.2);
+  box-shadow: 0 8px 20px -8px rgba(239, 68, 68, 0.5);
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-danger:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px -8px rgba(239, 68, 68, 0.6);
+  background: linear-gradient(145deg, var(--color-danger-light), var(--color-danger));
 }
 
 .btn-danger:active {
-  background: #dc2626;
-  transform: scale(0.98);
+  transform: scale(0.97) translateY(-1px);
+  box-shadow: 0 6px 16px -6px var(--color-danger-dark);
+  background: var(--color-danger-dark);
 }
 
 .btn-danger:disabled {
@@ -688,6 +869,7 @@ onUnmounted(() => {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+  background: var(--color-danger);
 }
 
 /* 辅助类 */

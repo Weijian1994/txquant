@@ -75,12 +75,12 @@ class StockExecutor:
             logger.warning(f"Redis缓存导入失败: {e}")
             self.cache = None
     
-    def connect(self, account_id: str, password: str, is_sim: bool = True):
+    def connect(self, account_id: str, password: str, is_sim: bool = True, broker_id: str = "720200"):
         """连接到交易接口"""
         try:
             if QMT_AVAILABLE:
                 # 使用QMT接口连接
-                logger.info(f"使用QMT接口连接股票账户: {account_id}")
+                logger.info(f"使用QMT接口连接股票账户: {account_id}, 券商代码: {broker_id}")
                 
                 # 验证密码是否为空
                 if not password:
@@ -135,7 +135,15 @@ class StockExecutor:
                 self.qmt_trader.register_callback(self.callback)
                 
                 # 登录账户
-                login_result = self.qmt_trader.login(account_id, password, "720200")  # 720200是国金证券的券商代码
+                if is_sim:
+                    # 模拟交易使用配置文件中的账号和密码
+                    from app.config import settings
+                    sim_account_id = settings.stock_sim_account_id
+                    sim_password = settings.stock_sim_password
+                    login_result = self.qmt_trader.login(sim_account_id, sim_password, broker_id)
+                else:
+                    # 实盘交易使用用户提供的账号和密码
+                    login_result = self.qmt_trader.login(account_id, password, broker_id)
                 if login_result:
                     self.connected = True
                     logger.info(f"QMT股票执行器连接成功, 账号: {account_id}")
@@ -491,28 +499,42 @@ class StockExecutor:
             return False
         
         try:
-            from app.models.account import Account, StockAccount
-            from app.models.position import StockPosition
-            from app.models.order import StockOrder
+            from app.models.account import Account
+            from app.models.position import Position
+            from app.models.order import Order
+            from app.models.user import User
+            
+            # 获取用户（这里假设只有一个用户）
+            user = db.query(User).first()
+            if not user:
+                logger.error("未找到用户")
+                return False
             
             # 同步账户信息
             account_info = self.get_account()
             if account_info:
-                # 这里需要根据实际的数据库模型进行调整
-                pass
+                # 检查数据库中是否已有该账户
+                db_account = db.query(Account).filter(
+                    Account.user_id == user.id
+                ).first()
+                
+                if db_account:
+                    # 更新账户
+                    db_account.total_asset = account_info['balance'] + account_info.get('float_profit', 0)
+                    db_account.available = account_info['available']
+                    db_account.today_pnl = account_info.get('float_profit', 0)
+                else:
+                    # 创建新账户
+                    new_account = Account(
+                        user_id=user.id,
+                        total_asset=account_info['balance'] + account_info.get('float_profit', 0),
+                        available=account_info['available'],
+                        today_pnl=account_info.get('float_profit', 0)
+                    )
+                    db.add(new_account)
             
-            # 同步持仓
-            positions = self.get_positions()
-            for symbol, pos in positions.items():
-                # 这里需要根据实际的数据库模型进行调整
-                pass
-            
-            # 同步订单
-            orders = self.get_orders()
-            for order_id, order in orders.items():
-                # 这里需要根据实际的数据库模型进行调整
-                pass
-            
+            # 提交事务
+            db.commit()
             logger.info("数据同步到数据库成功")
             return True
         except Exception as e:

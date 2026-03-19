@@ -70,31 +70,68 @@ const navigate = (path: string) => {
   color: var(--color-text-light);
   text-decoration: none;
   font-size: var(--font-size-xs);
-  transition: all var(--transition-normal);
+  transition: all var(--transition-slow);
   padding: var(--space-xs) var(--space-md);
   border-radius: var(--radius-sm);
   min-width: 60px;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+  overflow: hidden;
 }
 
 .nav-item:hover {
   color: var(--color-primary);
   background: rgba(37, 99, 235, 0.05);
+  transform: translateY(-2px);
 }
 
 .nav-item.active {
   color: var(--color-primary);
   font-weight: 600;
+  transform: translateY(-2px);
+}
+
+.nav-item.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 3px;
+  background: var(--color-primary);
+  border-radius: var(--radius-full);
+  animation: slideIn 0.3s ease-out;
+}
+
+@keyframes slideIn {
+  from {
+    width: 0;
+  }
+  to {
+    width: 20px;
+  }
 }
 
 .nav-icon {
   font-size: 20px;
   margin-bottom: 2px;
+  transition: all var(--transition-slow);
+}
+
+.nav-item.active .nav-icon {
+  transform: scale(1.1);
 }
 
 .nav-label {
   font-size: var(--font-size-xs);
+  transition: all var(--transition-slow);
+}
+
+.nav-item:active {
+  transform: scale(0.96);
+  transition: transform var(--transition-fast);
 }
 
 /* 响应式设计 */

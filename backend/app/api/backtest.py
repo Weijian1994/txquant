@@ -21,6 +21,7 @@ router = APIRouter(prefix="/backtest", tags=["backtest"])
 def run_backtest_async(task_id: int):
     """异步运行回测"""
     from app.db import SessionLocal
+    from app.models.account import FutureAccount
     db = SessionLocal()
     
     try:
@@ -31,12 +32,29 @@ def run_backtest_async(task_id: int):
         task.status = BacktestStatus.running
         db.commit()
         
+        # 获取用户绑定的期货账号和密码
+        from app.core.encrypt import decrypt_account_password
+        future_account = db.query(FutureAccount).filter(FutureAccount.user_id == task.user_id).first()
+        account_id = ""
+        password = ""
+        if future_account:
+            # 绑定了账户，使用实盘账号
+            account_id = future_account.account_id
+            password = decrypt_account_password(future_account.password_encrypted)
+        else:
+            # 未绑定账户，使用配置文件中的期货模拟账号和密码
+            from app.config import settings
+            account_id = settings.future_sim_account_id
+            password = settings.future_sim_password
+        
         engine = get_backtest_engine()
         result = engine.run_backtest(
             symbols=task.symbols,
             start_date=task.start_date.strftime("%Y-%m-%d"),
             end_date=task.end_date.strftime("%Y-%m-%d"),
-            initial_capital=task.initial_capital
+            initial_capital=task.initial_capital,
+            account_id=account_id,
+            password=password
         )
         
         task.status = BacktestStatus.completed

@@ -26,6 +26,38 @@ const newSymbol = ref<Partial<SymbolConfig>>({
 const symbols = computed(() => strategyStore.config.symbols)
 const riskConfig = computed(() => strategyStore.config.risk)
 
+// 分页相关
+const currentPage = ref(1)
+const itemsPerPage = ref(1)
+
+// 分页处理
+const paginatedSymbols = computed(() => {
+  const pages = []
+  for (let i = 0; i < symbols.value.length; i += itemsPerPage.value) {
+    pages.push(symbols.value.slice(i, i + itemsPerPage.value))
+  }
+  return pages
+})
+
+const totalPages = computed(() => paginatedSymbols.value.length)
+
+// 页面切换
+function prevPage() {
+  if (currentPage.value > 1) {
+    currentPage.value--
+  }
+}
+
+function nextPage() {
+  if (currentPage.value < totalPages.value) {
+    currentPage.value++
+  }
+}
+
+function goToPage(page: number) {
+  currentPage.value = page
+}
+
 onMounted(() => {
   strategyStore.fetchConfig()
 })
@@ -87,6 +119,13 @@ function remove(i: number) {
     .then(() => {
       strategyStore.removeSymbol(i)
       showToast('已删除')
+      // 如果删除后没有品种了，跳回第一页
+      if (symbols.value.length === 0) {
+        currentPage.value = 1
+      } else if (currentPage.value > totalPages.value) {
+        // 如果当前页面超出范围，跳转到最后一页
+        currentPage.value = totalPages.value
+      }
     })
     .catch(() => {})
 }
@@ -98,28 +137,72 @@ function openAdd() {
     liquidity: 1.0,
     trend: 1.0,
     volatility: 1.0,
-    enabled: true,
+    enabled: false,
   }
   showAddModal.value = true
 }
 
 function confirmAdd() {
   const s = newSymbol.value
+  // 表单校验
   if (!s.code?.trim()) {
     showToast('请输入品种代码')
     return
   }
   
+  if (!s.market) {
+    showToast('请选择市场')
+    return
+  }
+  
+  if (s.liquidity === undefined || s.liquidity < 0.1 || s.liquidity > 2.0) {
+    showToast('请输入有效的流动性系数（0.1-2.0）')
+    return
+  }
+  
+  if (s.trend === undefined || s.trend < 0.1 || s.trend > 2.0) {
+    showToast('请输入有效的趋势性系数（0.1-2.0）')
+    return
+  }
+  
+  if (s.volatility === undefined || s.volatility < 0.1 || s.volatility > 2.0) {
+    showToast('请输入有效的波动性系数（0.1-2.0）')
+    return
+  }
+  
   let code = s.code.trim()
-  // 自动处理股票代码后缀
-  if (s.market === 'stock' && !code.includes('.')) {
-    // 6开头的股票默认为上海交易所
-    if (code.startsWith('6')) {
-      code += '.SH'
-    } else {
-      // 其他开头的股票默认为深圳交易所
-      code += '.SZ'
+  
+  // 品种代码格式校验
+  if (s.market === 'stock') {
+    // 股票代码格式校验：6位数字或6位数字.SH/.SZ
+    if (!/^\d{6}([.]SH|[.]SZ)?$/.test(code)) {
+      showToast('股票代码格式不正确，请输入6位数字，如600000')
+      return
     }
+    
+    // 自动处理股票代码后缀
+    if (!code.includes('.')) {
+      // 6开头的股票默认为上海交易所
+      if (code.startsWith('6')) {
+        code += '.SH'
+      } else {
+        // 其他开头的股票默认为深圳交易所
+        code += '.SZ'
+      }
+    }
+  } else if (s.market === 'future') {
+    // 期货代码格式校验：字母+数字，如rb2505
+    if (!/^[a-zA-Z]+\d+$/.test(code)) {
+      showToast('期货代码格式不正确，请输入字母+数字，如rb2505')
+      return
+    }
+  }
+  
+  // 检查品种是否已配置
+  const existingSymbol = symbols.value.find(sym => sym.code === code && sym.market === s.market)
+  if (existingSymbol) {
+    showToast('该品种已配置，请勿重复添加')
+    return
   }
   
   strategyStore.addSymbol({
@@ -128,10 +211,12 @@ function confirmAdd() {
     liquidity: s.liquidity ?? 1.0,
     trend: s.trend ?? 1.0,
     volatility: s.volatility ?? 1.0,
-    enabled: s.enabled ?? true,
+    enabled: s.enabled ?? false,
   })
   showAddModal.value = false
   showToast('添加成功')
+  // 跳转到新添加的品种页面
+  currentPage.value = totalPages.value
 }
 
 async function onPasswordConfirm(pwd: string) {
@@ -179,101 +264,150 @@ watch([showPassword, showAddModal], (values) => {
       <span class="header-icon" @click="save" data-tooltip="保存配置">💾</span>
     </div>
 
-    <div v-for="(sym, i) in symbols" :key="i" class="symbol-card">
-      <div class="card-header">
-        <span class="market-badge">{{ sym.market === 'stock' ? '股票' : '期货' }}</span>
-        <span class="delete-icon" @click="() => remove(i)">🗑️</span>
-      </div>
-      <div class="code-row">
-        <span class="code-label">代码</span>
-        <span class="code-value">{{ sym.code }}</span>
-      </div>
-      <div class="param-row">
-        <span class="param-label">流动</span>
-        <div class="param-control">
-          <button
-            type="button"
-            class="param-btn"
-            @mousedown="startParamRepeat(sym, 'liquidity', -0.1)"
-            @mouseup="stopParamRepeat"
-            @mouseleave="stopParamRepeat"
-            @touchstart.prevent="startParamRepeat(sym, 'liquidity', -0.1)"
-            @touchend="stopParamRepeat"
-            @touchcancel="stopParamRepeat"
-          >−</button>
-          <span class="param-value">{{ sym.liquidity }}</span>
-          <button
-            type="button"
-            class="param-btn"
-            @mousedown="startParamRepeat(sym, 'liquidity', 0.1)"
-            @mouseup="stopParamRepeat"
-            @mouseleave="stopParamRepeat"
-            @touchstart.prevent="startParamRepeat(sym, 'liquidity', 0.1)"
-            @touchend="stopParamRepeat"
-            @touchcancel="stopParamRepeat"
-          >+</button>
+
+
+    <!-- 轮播容器 -->
+    <div class="carousel-container">
+      <!-- 轮播内容 -->
+      <div 
+        class="carousel-content"
+        :style="{ transform: `translateX(-${currentPage - 1}00%)` }"
+      >
+        <div 
+          v-for="(page, pageIndex) in paginatedSymbols" 
+          :key="pageIndex"
+          class="carousel-page"
+        >
+          <div 
+            v-for="(sym, i) in page" 
+            :key="i"
+            class="symbol-card"
+          >
+            <div class="card-header">
+              <div class="header-left">
+                <span class="market-badge">{{ sym.market === 'stock' ? '股票' : '期货' }}</span>
+                <span class="code-value">{{ sym.code }}</span>
+              </div>
+              <span class="delete-icon" @click="() => remove(i + pageIndex * itemsPerPage)">🗑️</span>
+            </div>
+            <div class="param-section">
+              <div class="param-row">
+                <span class="param-label">流动性</span>
+                <div class="param-control">
+                  <button
+                    type="button"
+                    class="param-btn"
+                    @mousedown="startParamRepeat(sym, 'liquidity', -0.1)"
+                    @mouseup="stopParamRepeat"
+                    @mouseleave="stopParamRepeat"
+                    @touchstart.prevent="startParamRepeat(sym, 'liquidity', -0.1)"
+                    @touchend="stopParamRepeat"
+                    @touchcancel="stopParamRepeat"
+                  >−</button>
+                  <span class="param-value">{{ sym.liquidity }}</span>
+                  <button
+                    type="button"
+                    class="param-btn"
+                    @mousedown="startParamRepeat(sym, 'liquidity', 0.1)"
+                    @mouseup="stopParamRepeat"
+                    @mouseleave="stopParamRepeat"
+                    @touchstart.prevent="startParamRepeat(sym, 'liquidity', 0.1)"
+                    @touchend="stopParamRepeat"
+                    @touchcancel="stopParamRepeat"
+                  >+</button>
+                </div>
+              </div>
+              <div class="param-row">
+                <span class="param-label">趋势性</span>
+                <div class="param-control">
+                  <button
+                    type="button"
+                    class="param-btn"
+                    @mousedown="startParamRepeat(sym, 'trend', -0.1)"
+                    @mouseup="stopParamRepeat"
+                    @mouseleave="stopParamRepeat"
+                    @touchstart.prevent="startParamRepeat(sym, 'trend', -0.1)"
+                    @touchend="stopParamRepeat"
+                    @touchcancel="stopParamRepeat"
+                  >−</button>
+                  <span class="param-value">{{ sym.trend }}</span>
+                  <button
+                    type="button"
+                    class="param-btn"
+                    @mousedown="startParamRepeat(sym, 'trend', 0.1)"
+                    @mouseup="stopParamRepeat"
+                    @mouseleave="stopParamRepeat"
+                    @touchstart.prevent="startParamRepeat(sym, 'trend', 0.1)"
+                    @touchend="stopParamRepeat"
+                    @touchcancel="stopParamRepeat"
+                  >+</button>
+                </div>
+              </div>
+              <div class="param-row">
+                <span class="param-label">波动性</span>
+                <div class="param-control">
+                  <button
+                    type="button"
+                    class="param-btn"
+                    @mousedown="startParamRepeat(sym, 'volatility', -0.1)"
+                    @mouseup="stopParamRepeat"
+                    @mouseleave="stopParamRepeat"
+                    @touchstart.prevent="startParamRepeat(sym, 'volatility', -0.1)"
+                    @touchend="stopParamRepeat"
+                    @touchcancel="stopParamRepeat"
+                  >−</button>
+                  <span class="param-value">{{ sym.volatility }}</span>
+                  <button
+                    type="button"
+                    class="param-btn"
+                    @mousedown="startParamRepeat(sym, 'volatility', 0.1)"
+                    @mouseup="stopParamRepeat"
+                    @mouseleave="stopParamRepeat"
+                    @touchstart.prevent="startParamRepeat(sym, 'volatility', 0.1)"
+                    @touchend="stopParamRepeat"
+                    @touchcancel="stopParamRepeat"
+                  >+</button>
+                </div>
+              </div>
+            </div>
+            <div class="switch-row">
+              <span class="switch-label">启用</span>
+              <van-switch
+                :model-value="sym.enabled"
+                @update:model-value="(v: boolean) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { enabled: v })"
+                size="24"
+              />
+            </div>
+          </div>
         </div>
       </div>
-      <div class="param-row">
-        <span class="param-label">趋势</span>
-        <div class="param-control">
-          <button
-            type="button"
-            class="param-btn"
-            @mousedown="startParamRepeat(sym, 'trend', -0.1)"
-            @mouseup="stopParamRepeat"
-            @mouseleave="stopParamRepeat"
-            @touchstart.prevent="startParamRepeat(sym, 'trend', -0.1)"
-            @touchend="stopParamRepeat"
-            @touchcancel="stopParamRepeat"
-          >−</button>
-          <span class="param-value">{{ sym.trend }}</span>
-          <button
-            type="button"
-            class="param-btn"
-            @mousedown="startParamRepeat(sym, 'trend', 0.1)"
-            @mouseup="stopParamRepeat"
-            @mouseleave="stopParamRepeat"
-            @touchstart.prevent="startParamRepeat(sym, 'trend', 0.1)"
-            @touchend="stopParamRepeat"
-            @touchcancel="stopParamRepeat"
-          >+</button>
-        </div>
-      </div>
-      <div class="param-row">
-        <span class="param-label">波动</span>
-        <div class="param-control">
-          <button
-            type="button"
-            class="param-btn"
-            @mousedown="startParamRepeat(sym, 'volatility', -0.1)"
-            @mouseup="stopParamRepeat"
-            @mouseleave="stopParamRepeat"
-            @touchstart.prevent="startParamRepeat(sym, 'volatility', -0.1)"
-            @touchend="stopParamRepeat"
-            @touchcancel="stopParamRepeat"
-          >−</button>
-          <span class="param-value">{{ sym.volatility }}</span>
-          <button
-            type="button"
-            class="param-btn"
-            @mousedown="startParamRepeat(sym, 'volatility', 0.1)"
-            @mouseup="stopParamRepeat"
-            @mouseleave="stopParamRepeat"
-            @touchstart.prevent="startParamRepeat(sym, 'volatility', 0.1)"
-            @touchend="stopParamRepeat"
-            @touchcancel="stopParamRepeat"
-          >+</button>
-        </div>
-      </div>
-      <div class="switch-row">
-        <span class="switch-label">启用</span>
-        <van-switch
-          :model-value="sym.enabled"
-          @update:model-value="(v: boolean) => strategyStore.updateSymbol(i, { enabled: v })"
-          size="24"
-        />
-      </div>
+
+      <!-- 左右切换按钮 -->
+      <button 
+        class="carousel-btn prev"
+        @click="prevPage"
+        :disabled="currentPage === 1"
+      >
+        ←
+      </button>
+      <button 
+        class="carousel-btn next"
+        @click="nextPage"
+        :disabled="currentPage === totalPages"
+      >
+        →
+      </button>
+    </div>
+
+    <!-- 页面指示器 -->
+    <div v-if="totalPages > 1" class="page-indicators">
+      <span 
+        v-for="page in totalPages" 
+        :key="page"
+        class="page-indicator"
+        :class="{ active: currentPage === page }"
+        @click="goToPage(page)"
+      ></span>
     </div>
 
     <button class="btn-secondary" @click="openAdd">+ 添加品种</button>
@@ -314,7 +448,7 @@ watch([showPassword, showAddModal], (values) => {
         <div class="modal-title">添加品种</div>
         <div class="modal-field">
           <div class="modal-label">市场</div>
-          <select v-model="newSymbol.market" class="modal-input">
+          <select v-model="newSymbol.market" class="modal-input" :class="{ 'modal-input-focused': newSymbol.market }">
             <option value="stock">股票</option>
             <option value="future">期货</option>
           </select>
@@ -347,49 +481,59 @@ watch([showPassword, showAddModal], (values) => {
 <style scoped>
 /* 头部样式 */
 .header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  padding: 0 4px;
-  position: sticky;
+  position: fixed;
   top: 0;
-  background: var(--color-bg-light);
-  z-index: 10;
-  padding-top: 12px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--color-border);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  left: 0;
+  right: 0;
+  z-index: 100;
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  flex-shrink: 0;
+  transition: all var(--transition-normal);
+  background: var(--color-bg-overlay);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: var(--shadow-header);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  padding: var(--space-md);
+  padding-top: calc(var(--space-md) + var(--safe-area-inset-top));
 }
 
 .header-title {
   font-size: 24px;
-  font-weight: 600;
-  color: #0f172a;
-  letter-spacing: -0.3px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  background: linear-gradient(145deg, #1e3a8a, #2563eb);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  transition: all 0.2s ease;
 }
 
 .header-icon {
-  font-size: 20px;
-  color: #64748b;
+  font-size: 22px;
+  color: #4b5565;
   width: 40px;
   height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
-  background: #f1f5f9;
+  border-radius: 14px;
+  background: #f0f4fa;
   cursor: pointer;
-  transition: background 0.2s, transform 0.1s;
+  transition: all 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.02);
   -webkit-tap-highlight-color: transparent;
 }
 
 .header-icon:active {
   background: #e2e8f0;
-  transform: scale(0.96);
+  transform: scale(0.94);
+  box-shadow: 0 4px 8px rgba(0,0,0,0.04);
 }
+
+
 
 /* 删除图标 */
 .delete-icon {
@@ -415,68 +559,65 @@ watch([showPassword, showAddModal], (values) => {
 /* 品种卡片 */
 .symbol-card {
   background: #ffffff;
-  border-radius: 20px;
-  padding: 18px;
+  border-radius: 28px;
+  padding: 20px;
   margin-bottom: 16px;
-  border: 1px solid #f1f5f9;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.02);
-  transition: box-shadow 0.2s;
+  border: 1px solid #f0f4fa;
+  box-shadow: 0 6px 14px rgba(0,0,0,0.02);
+  transition: box-shadow 0.2s ease, transform 0.1s ease;
 }
 
-.symbol-card:hover {
-  box-shadow: 0 8px 20px rgba(0,0,0,0.05);
+.symbol-card:active {
+  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
+  transform: translateY(-2px);
 }
 
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
-}
-
-.market-badge {
-  padding: 4px 12px;
-  border-radius: 30px;
-  font-size: 12px;
-  font-weight: 500;
-  background: #f1f5f9;
-  color: #334155;
-  transition: all 0.2s;
-}
-
-
-
-/* 代码行 */
-.code-row {
-  display: flex;
-  align-items: center;
   margin-bottom: 16px;
 }
 
-.code-label {
-  width: 50px;
-  font-size: 14px;
-  color: #64748b;
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.market-badge {
+  padding: 4px 14px;
+  border-radius: 40px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #eef2ff;
+  color: #2563eb;
+  transition: all 0.2s;
 }
 
 .code-value {
-  font-weight: 600;
-  font-size: 18px;
+  font-weight: 700;
+  font-size: 20px;
   color: #0f172a;
-  flex: 1;
+  letter-spacing: -0.3px;
 }
+
+
+
+
 
 /* 参数行 */
 .param-row {
   display: flex;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .param-label {
   width: 50px;
   font-size: 14px;
   color: #64748b;
+  font-weight: 500;
 }
 
 .param-control {
@@ -485,7 +626,7 @@ watch([showPassword, showAddModal], (values) => {
   align-items: center;
   justify-content: space-between;
   background: #f8fafc;
-  border-radius: 30px;
+  border-radius: 40px;
   padding: 4px;
   border: 1px solid #e2e8f0;
   transition: all 0.2s;
@@ -497,17 +638,17 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .param-btn {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border: none;
   background: white;
   border-radius: 50%;
-  font-size: 16px;
+  font-size: 20px;
   font-weight: 600;
   color: #2563eb;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.02);
-  transition: background 0.2s;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  transition: background 0.15s;
   -webkit-tap-highlight-color: transparent;
   -webkit-appearance: none;
   appearance: none;
@@ -517,14 +658,15 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .param-btn:active {
-  background: #f1f5f9;
+  background: #eef2ff;
 }
 
 .param-value {
-  font-weight: 600;
+  font-weight: 700;
   min-width: 40px;
   text-align: center;
   color: #0f172a;
+  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
 }
 
 /* 开关行 */
@@ -544,34 +686,47 @@ watch([showPassword, showAddModal], (values) => {
 
 /* 添加按钮 */
 .btn-secondary {
-  background: #f1f5f9;
+  background: #ffffff;
   color: #2563eb;
-  padding: 14px;
-  border-radius: 30px;
+  padding: 16px 32px;
+  border-radius: 44px;
   text-align: center;
-  font-weight: 500;
+  font-weight: 600;
+  font-size: 17px;
   cursor: pointer;
-  border: 1px solid #e2e8f0;
-  transition: background 0.2s;
+  border: 1px solid #d9e6f2;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  transition: all 0.15s ease;
   width: 100%;
-  margin: 16px 0;
+  margin: 12px 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .btn-secondary:active {
-  background: #e2e8f0;
+  background: #f1f5f9;
+  border-color: #2563eb;
+  transform: scale(0.97);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.12);
 }
 
 /* 风控设置 */
 .risk-card {
   background: #ffffff;
-  border-radius: 20px;
-  padding: 18px;
+  border-radius: 28px;
+  padding: 20px;
   margin-bottom: 16px;
-  border: 1px solid #f0f0f0;
+  border: 1px solid #f0f4fa;
+  box-shadow: 0 8px 22px -10px rgba(0, 20, 40, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.01);
+  transition: box-shadow 0.2s ease, transform 0.1s ease;
+}
+
+.risk-card:active {
+  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
+  transform: translateY(-2px);
 }
 
 .risk-header {
-  font-weight: 600;
+  font-weight: 700;
   color: #0f172a;
   margin-bottom: 16px;
   font-size: 16px;
@@ -592,43 +747,47 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .risk-label {
-  color: #64748b;
+  color: #475569;
   font-weight: 500;
   font-size: 14px;
 }
 
 .risk-input {
   width: 90px;
-  padding: 10px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
   text-align: center;
-  background: #f8fafc;
+  background: var(--color-bg-light);
+  font-weight: 600;
   font-size: 15px;
-  color: #0f172a;
-  transition: all 0.2s;
+  color: var(--color-text-primary);
+  transition: all var(--transition-normal);
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
+  font-family: var(--font-family);
 }
 
 .risk-input:focus {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
-  background: white;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  background: var(--color-bg-white);
 }
 
 /* 模态框样式已移至 design-tokens.css */
 
 select.modal-input {
-  appearance: none;
-  -webkit-appearance: none;
-  -moz-appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   padding-right: 36px;
+  cursor: pointer;
+}
+
+select.modal-input:focus {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
 }
 
 /* 覆盖 van-popup 样式 */
@@ -683,17 +842,132 @@ select.modal-input {
   /* Fix switch styling */
   .van-switch {
     --van-switch-size: 24px;
+    --van-switch-on-background: var(--color-primary);
+    --van-switch-off-background: var(--color-border);
   }
+}
+
+/* 轮播容器 */
+.carousel-container {
+  position: relative;
+  overflow: hidden;
+  margin: 0 -16px;
+  padding: 0 16px;
+  height: 350px;
+}
+
+.carousel-content {
+  display: flex;
+  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1);
+  height: 100%;
+  perspective: 1200px;
+}
+
+/* 轮播页面进入和离开时的动画效果 */
+.carousel-page {
+  flex: 0 0 100%;
+  padding: 0 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.5s ease;
+}
+
+/* 当页面在左侧时的样式 */
+.carousel-page.prev {
+  transform: translateX(-100%) rotateY(-15deg);
+  opacity: 0.7;
+}
+
+/* 当页面在右侧时的样式 */
+.carousel-page.next {
+  transform: translateX(100%) rotateY(15deg);
+  opacity: 0.7;
+}
+
+/* 当前页面的样式 */
+.carousel-page.current {
+  transform: translateX(0) rotateY(0);
+  opacity: 1;
+}
+
+/* 轮播按钮 */
+.carousel-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  color: #2563eb;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  transition: all 0.2s;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.carousel-btn.prev {
+  left: 8px;
+}
+
+.carousel-btn.next {
+  right: 8px;
+}
+
+.carousel-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.carousel-btn:active:not(:disabled) {
+  background: #eef2ff;
+  transform: translateY(-50%) scale(0.9);
+}
+
+/* 页面指示器 */
+.page-indicators {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 20px 0;
+}
+
+.page-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.page-indicator.active {
+  background: #2563eb;
+  width: 24px;
+  border-radius: 4px;
+}
+
+/* 页面布局 */
+.page {
+  min-height: 100%;
+  padding: var(--space-lg);
+  background: var(--color-bg);
+  font-family: var(--font-family);
+  padding-bottom: calc(var(--space-lg) + var(--bottom-nav-height));
 }
 
 /* iPhone 13 specific adjustments */
 @media screen and (max-width: 390px) {
-  .header {
-    margin-bottom: 20px;
-  }
-  
   .header-title {
-    font-size: 24px;
+    font-size: var(--font-size-2xl);
   }
   
   .header-icon {
@@ -701,14 +975,30 @@ select.modal-input {
     height: 40px;
   }
   
+  .page {
+    padding: var(--space-md);
+    padding-bottom: calc(var(--space-md) + var(--bottom-nav-height-mobile));
+  }
+  
+  .carousel-container {
+    height: 320px;
+    margin: 0 -12px;
+    padding: 0 12px;
+  }
+  
+  .carousel-page {
+    padding: 0 6px;
+  }
+  
+  .carousel-btn {
+    width: 40px;
+    height: 40px;
+    font-size: 18px;
+  }
+  
   .symbol-card {
     padding: 18px;
     margin-bottom: 16px;
-  }
-  
-  .code-row {
-    margin-bottom: 16px;
-    padding-bottom: 12px;
   }
   
   .code-value {
@@ -740,7 +1030,7 @@ select.modal-input {
   
   .btn-secondary {
     padding: 14px;
-    margin: 16px 0;
+    margin: 12px 0;
   }
   
   .risk-card {
@@ -787,6 +1077,19 @@ select.modal-input {
   
   .modal-btn {
     padding: 14px;
+  }
+  
+  .page-indicators {
+    margin: 16px 0;
+  }
+  
+  .page-indicator {
+    width: 6px;
+    height: 6px;
+  }
+  
+  .page-indicator.active {
+    width: 20px;
   }
 }
 </style>

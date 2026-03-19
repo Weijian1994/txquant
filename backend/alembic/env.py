@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from alembic import context
 from app.db import Base
 from app.config import settings
-from app.models import User
+from app.models import User, Strategy, Position, Order, FutureAccount, BacktestTask
 
 config = context.config
 if config.config_file_name is not None:

@@ -71,7 +71,7 @@ function cancel() {
           class="modal-input"
           placeholder="登录密码"
         />
-        <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🔓' : '🔒' }}</span>
+        <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🙉' : '🙈' }}</span>
       </div>
       <div class="modal-buttons">
         <button class="modal-btn cancel" @click="cancel">取消</button>

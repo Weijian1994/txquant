@@ -36,6 +36,28 @@ def _get_or_create_stock(db: Session, user_id: int) -> ComplianceStock:
     return row
 
 
+def _update_future_status(db: Session, user_id: int):
+    """更新期货合规状态"""
+    row = _get_or_create(db, user_id)
+    # 检查是否完成所有必要步骤
+    if row.report_data and row.agreement_signed and row.test_record_file and row.confirmation_file:
+        row.status = ComplianceStatus.confirmed
+        if not row.confirmed_at:
+            row.confirmed_at = datetime.utcnow()
+        db.commit()
+
+
+def _update_stock_status(db: Session, user_id: int):
+    """更新股票合规状态"""
+    row = _get_or_create_stock(db, user_id)
+    # 检查是否完成所有必要步骤
+    if row.report_data and row.agreement_signed:
+        row.status = ComplianceStatus.confirmed
+        if not row.confirmed_at:
+            row.confirmed_at = datetime.utcnow()
+        db.commit()
+
+
 @router.get("/future", response_model=ApiResponse)
 def get_compliance_future(
     db: Session = Depends(get_db),
@@ -67,6 +89,8 @@ def post_compliance_report(
     row.report_data = body
     row.status = ComplianceStatus.submitted
     db.commit()
+    # 检查并更新状态
+    _update_future_status(db, user.id)
     return ApiResponse(code=0, msg="success")
 
 
@@ -81,6 +105,8 @@ def post_compliance_agreement(
     row.agreement_signed_at = datetime.utcnow()
     row.agreement_ip = request.client.host if request.client else None
     db.commit()
+    # 检查并更新状态
+    _update_future_status(db, user.id)
     return ApiResponse(code=0, msg="success")
 
 
@@ -90,13 +116,21 @@ async def post_test_record(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    row = _get_or_create(db, user.id)
-    path = os.path.join(settings.upload_dir, f"test_record_{user.id}_{datetime.utcnow().timestamp()}")
-    with open(path, "wb") as f:
-        f.write(await file.read())
-    row.test_record_file = path
-    db.commit()
-    return ApiResponse(code=0, msg="success")
+    try:
+        row = _get_or_create(db, user.id)
+        # 提取文件扩展名
+        ext = os.path.splitext(file.filename)[1] if file.filename else ""
+        path = os.path.join(settings.upload_dir, f"test_record_{user.id}_{datetime.utcnow().timestamp()}{ext}")
+        with open(path, "wb") as f:
+            f.write(await file.read())
+        row.test_record_file = path
+        db.commit()
+        # 检查并更新状态
+        _update_future_status(db, user.id)
+        return ApiResponse(code=0, msg="success")
+    except Exception as e:
+        db.rollback()
+        return ApiResponse(code=500, msg=f"上传测试记录失败: {str(e)}")
 
 
 @router.post("/future/confirmation", response_model=ApiResponse)
@@ -105,15 +139,21 @@ async def post_confirmation(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    row = _get_or_create(db, user.id)
-    path = os.path.join(settings.upload_dir, f"confirmation_{user.id}_{datetime.utcnow().timestamp()}")
-    with open(path, "wb") as f:
-        f.write(await file.read())
-    row.confirmation_file = path
-    row.status = ComplianceStatus.confirmed
-    row.confirmed_at = datetime.utcnow()
-    db.commit()
-    return ApiResponse(code=0, msg="success")
+    try:
+        row = _get_or_create(db, user.id)
+        # 提取文件扩展名
+        ext = os.path.splitext(file.filename)[1] if file.filename else ""
+        path = os.path.join(settings.upload_dir, f"confirmation_{user.id}_{datetime.utcnow().timestamp()}{ext}")
+        with open(path, "wb") as f:
+            f.write(await file.read())
+        row.confirmation_file = path
+        db.commit()
+        # 检查并更新状态
+        _update_future_status(db, user.id)
+        return ApiResponse(code=0, msg="success")
+    except Exception as e:
+        db.rollback()
+        return ApiResponse(code=500, msg=f"上传确认函失败: {str(e)}")
 
 
 @router.get("/stock", response_model=ApiResponse)
@@ -147,6 +187,8 @@ def post_compliance_stock_report(
     row.report_data = body
     row.status = ComplianceStatus.submitted
     db.commit()
+    # 检查并更新状态
+    _update_stock_status(db, user.id)
     return ApiResponse(code=0, msg="success")
 
 
@@ -161,6 +203,8 @@ def post_compliance_stock_agreement(
     row.agreement_signed_at = datetime.utcnow()
     row.agreement_ip = request.client.host if request.client else None
     db.commit()
+    # 检查并更新状态
+    _update_stock_status(db, user.id)
     return ApiResponse(code=0, msg="success")
 
 
@@ -170,13 +214,21 @@ async def post_stock_test_record(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    row = _get_or_create_stock(db, user.id)
-    path = os.path.join(settings.upload_dir, f"stock_test_record_{user.id}_{datetime.utcnow().timestamp()}")
-    with open(path, "wb") as f:
-        f.write(await file.read())
-    row.test_record_file = path
-    db.commit()
-    return ApiResponse(code=0, msg="success")
+    try:
+        row = _get_or_create_stock(db, user.id)
+        # 提取文件扩展名
+        ext = os.path.splitext(file.filename)[1] if file.filename else ""
+        path = os.path.join(settings.upload_dir, f"stock_test_record_{user.id}_{datetime.utcnow().timestamp()}{ext}")
+        with open(path, "wb") as f:
+            f.write(await file.read())
+        row.test_record_file = path
+        db.commit()
+        # 检查并更新状态
+        _update_stock_status(db, user.id)
+        return ApiResponse(code=0, msg="success")
+    except Exception as e:
+        db.rollback()
+        return ApiResponse(code=500, msg=f"上传测试记录失败: {str(e)}")
 
 
 @router.post("/stock/confirmation", response_model=ApiResponse)
@@ -185,12 +237,18 @@ async def post_stock_confirmation(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    row = _get_or_create_stock(db, user.id)
-    path = os.path.join(settings.upload_dir, f"stock_confirmation_{user.id}_{datetime.utcnow().timestamp()}")
-    with open(path, "wb") as f:
-        f.write(await file.read())
-    row.confirmation_file = path
-    row.status = ComplianceStatus.confirmed
-    row.confirmed_at = datetime.utcnow()
-    db.commit()
-    return ApiResponse(code=0, msg="success")
+    try:
+        row = _get_or_create_stock(db, user.id)
+        # 提取文件扩展名
+        ext = os.path.splitext(file.filename)[1] if file.filename else ""
+        path = os.path.join(settings.upload_dir, f"stock_confirmation_{user.id}_{datetime.utcnow().timestamp()}{ext}")
+        with open(path, "wb") as f:
+            f.write(await file.read())
+        row.confirmation_file = path
+        db.commit()
+        # 检查并更新状态
+        _update_stock_status(db, user.id)
+        return ApiResponse(code=0, msg="success")
+    except Exception as e:
+        db.rollback()
+        return ApiResponse(code=500, msg=f"上传确认函失败: {str(e)}")

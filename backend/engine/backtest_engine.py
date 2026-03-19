@@ -32,6 +32,116 @@ from strategy import TradingSystem, StockTradingSystem
 from app.core.cache import cache
 
 
+def get_exchange_prefix(symbol: str) -> str:
+    """获取期货品种对应的交易所前缀"""
+    # 常见期货品种的交易所映射
+    exchange_map = {
+        # 上海期货交易所
+        'cu': 'SHFE',  # 铜
+        'al': 'SHFE',  # 铝
+        'zn': 'SHFE',  # 锌
+        'pb': 'SHFE',  # 铅
+        'ni': 'SHFE',  # 镍
+        'sn': 'SHFE',  # 锡
+        'au': 'SHFE',  # 黄金
+        'ag': 'SHFE',  # 白银
+        'rb': 'SHFE',  # 螺纹钢
+        'wr': 'SHFE',  # 线材
+        'hc': 'SHFE',  # 热轧卷板
+        'fu': 'SHFE',  # 燃料油
+        'sc': 'INE',   # 原油
+        'lu': 'INE',   # 低硫燃料油
+        'pg': 'INE',   # 液化石油气
+        'br': 'INE',   # 20号胶
+        # 大连商品交易所
+        'm': 'DCE',    # 豆粕
+        'y': 'DCE',    # 豆油
+        'a': 'DCE',    # 豆一
+        'b': 'DCE',    # 豆二
+        'p': 'DCE',    # 棕榈油
+        'c': 'DCE',    # 玉米
+        'cs': 'DCE',   # 玉米淀粉
+        'l': 'DCE',    # 塑料
+        'v': 'DCE',    # PVC
+        'pp': 'DCE',   # PP
+        'j': 'DCE',    # 焦炭
+        'jm': 'DCE',   # 焦煤
+        'i': 'DCE',    # 铁矿石
+        'eg': 'DCE',   # 乙二醇
+        'eb': 'DCE',   # 苯乙烯
+        'st': 'DCE',   # 粳米
+        'rr': 'DCE',   # 粳米
+        # 郑州商品交易所
+        'czce': 'CZCE',  # 郑州商品交易所前缀
+        'sr': 'CZCE',  # 白糖
+        'cf': 'CZCE',  # 棉花
+        'pm': 'CZCE',  # 普麦
+        'rm': 'CZCE',  # 菜粕
+        'rs': 'CZCE',  # 菜籽
+        'oi': 'CZCE',  # 菜油
+        'fg': 'CZCE',  # 玻璃
+        'ma': 'CZCE',  # 甲醇
+        'ta': 'CZCE',  # PTA
+        'zc': 'CZCE',  # 动力煤
+        'sp': 'CZCE',  # 棉纱
+        'ri': 'CZCE',  # 早籼稻
+        'lr': 'CZCE',  # 晚籼稻
+        'wh': 'CZCE',  # 小麦
+        # 中金所
+        'if': 'CFFEX', # 沪深300股指
+        'ih': 'CFFEX', # 上证50股指
+        'ic': 'CFFEX', # 中证500股指
+        'tf': 'CFFEX', # 10年期国债
+        't': 'CFFEX',  # 5年期国债
+        'ts': 'CFFEX', # 2年期国债
+        # 广州期货交易所
+        'ss': 'GFEX',  # 工业硅
+        'pb2': 'GFEX', # 铅
+        'al2': 'GFEX', # 铝
+    }
+    
+    # 提取品种代码前缀（1-2个字母）
+    import re
+    match = re.match(r'^([a-zA-Z]{1,2})', symbol)
+    if match:
+        product_code = match.group(1).lower()
+        return exchange_map.get(product_code, 'SHFE')  # 默认返回上海期货交易所
+    
+    return 'SHFE'  # 默认返回上海期货交易所
+
+
+def format_tqsdk_symbol(symbol: str) -> str:
+    """格式化期货代码为TQSDK格式（添加交易所前缀）"""
+    if not symbol:
+        return symbol
+    
+    # 如果已经是TQSDK格式（包含.），直接返回
+    if '.' in symbol:
+        return symbol
+    
+    # 获取交易所前缀
+    exchange = get_exchange_prefix(symbol)
+    # 组合成TQSDK格式
+    return f"{exchange}.{symbol}"
+
+
+def get_main_contract_code(symbol: str) -> str:
+    """将期货品种代码转换为主连代码"""
+    if not symbol:
+        return symbol
+    
+    import re
+    # 匹配类似 rb2605 -> rb888
+    # 匹配字母部分（1-2个字母，后面跟数字
+    match = re.match(r'^([a-zA-Z]{1,2})\d+', symbol)
+    if match:
+        product_code = match.group(1).upper()
+        # 返回主连代码，例如：rb888
+        return f"{product_code}888"
+    
+    return symbol
+
+
 class BacktestEngine:
     """回测引擎"""
     
@@ -39,15 +149,21 @@ class BacktestEngine:
         self.data_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads")
         os.makedirs(self.data_dir, exist_ok=True)
     
-    def get_future_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
+    def get_future_data(self, symbol: str, start_date: str, end_date: str, account_id: str = "", password: str = "") -> pd.DataFrame:
         """获取期货数据，如果TQSDK不可用则生成模拟数据"""
+        # 转换为主连代码
+        main_contract_symbol = get_main_contract_code(symbol)
+        # 格式化为TQSDK格式（添加交易所前缀）
+        tqsdk_symbol = format_tqsdk_symbol(main_contract_symbol)
+        print(f"品种 {symbol} 映射为 {main_contract_symbol} -> {tqsdk_symbol}")
+        
         # 生成缓存键
-        cache_key = f"future_data:{symbol}:{start_date}:{end_date}"
+        cache_key = f"future_data:{tqsdk_symbol}:{start_date}:{end_date}"
         
         # 尝试从缓存获取
         cached_data = cache.get(cache_key)
         if cached_data:
-            print(f"从缓存获取期货数据: {symbol}")
+            print(f"从缓存获取期货数据: {tqsdk_symbol}")
             # 转换为DataFrame
             df = pd.DataFrame(cached_data)
             df['datetime'] = pd.to_datetime(df['datetime'])
@@ -55,15 +171,15 @@ class BacktestEngine:
         
         if TQSDK_AVAILABLE:
             try:
-                # 使用TQSDK获取数据
-                api = TqApi(auth=TqAuth("", ""))  # 无需认证即可获取历史数据
+                # 使用TQSDK获取数据，使用账号密码认证
+                api = TqApi(auth=TqAuth(account_id, password))
                 
                 # 转换日期格式
                 start = pd.to_datetime(start_date)
                 end = pd.to_datetime(end_date)
                 
                 # 获取K线数据
-                klines = api.get_kline_serial(symbol, duration_seconds=60*60*24, start_dt=start, end_dt=end)
+                klines = api.get_kline_serial(tqsdk_symbol, duration_seconds=60*15, start_dt=start, end_dt=end)
                 
                 # 转换为DataFrame
                 df = pd.DataFrame({
@@ -87,8 +203,8 @@ class BacktestEngine:
                 print(f"使用TQSDK获取数据失败: {e}")
         
         # TQSDK不可用或获取失败，生成模拟数据
-        print(f"生成模拟数据: {symbol}")
-        df = self._generate_mock_data(symbol, start_date, end_date)
+        print(f"生成模拟数据: {main_contract_symbol}")
+        df = self._generate_mock_data(main_contract_symbol, start_date, end_date)
         
         # 缓存模拟数据，有效期24小时
         cache_data = df.to_dict('records')
@@ -97,10 +213,10 @@ class BacktestEngine:
         return df
     
     def _generate_mock_data(self, symbol: str, start_date: str, end_date: str) -> pd.DataFrame:
-        """生成模拟数据"""
+        """生成模拟数据（15分钟周期）"""
         start = pd.to_datetime(start_date)
         end = pd.to_datetime(end_date)
-        dates = pd.date_range(start=start, end=end, freq='D')
+        dates = pd.date_range(start=start, end=end, freq='15T')
         
         # 生成模拟价格数据，基于随机游走
         import numpy as np
@@ -109,16 +225,16 @@ class BacktestEngine:
         base_price = 3000  # 基准价格
         prices = [base_price]
         for _ in range(len(dates) - 1):
-            change = np.random.normal(0, 0.02)  # 日变化率
+            change = np.random.normal(0, 0.001)  # 15分钟变化率（更小的波动率）
             new_price = prices[-1] * (1 + change)
             prices.append(new_price)
         
         # 生成OHLC数据
         opens = prices[:-1] + [prices[0]]
         closes = prices
-        highs = [max(o, c) * (1 + np.random.uniform(0, 0.01)) for o, c in zip(opens, closes)]
-        lows = [min(o, c) * (1 - np.random.uniform(0, 0.01)) for o, c in zip(opens, closes)]
-        volumes = np.random.randint(1000, 10000, len(dates))
+        highs = [max(o, c) * (1 + np.random.uniform(0, 0.001)) for o, c in zip(opens, closes)]
+        lows = [min(o, c) * (1 - np.random.uniform(0, 0.001)) for o, c in zip(opens, closes)]
+        volumes = np.random.randint(100, 1000, len(dates))
         
         df = pd.DataFrame({
             'datetime': dates,
@@ -275,20 +391,20 @@ class BacktestEngine:
             # 初始化交易系统
             if len(symbol) == 6 and symbol.isdigit():
                 # 股票
-                system = StockTradingSystem(total_capital=initial_capital)
+                system = StockTradingSystem(total_capital=initial_capital, is_backtest=True)
                 print(f"使用股票交易系统: {symbol}")
             else:
                 # 期货
-                system = TradingSystem(total_capital=initial_capital)
+                system = TradingSystem(total_capital=initial_capital, is_backtest=True)
                 print(f"使用期货交易系统: {symbol}")
             
             # 设置datetime为索引（如果还没有的话）
             if 'datetime' in df.columns and not isinstance(df.index, pd.DatetimeIndex):
                 df = df.set_index('datetime')
             
-            # 执行策略
+            # 执行策略 - 逐根K线回测
             print(f"\n执行回测策略: {symbol}")
-            system.execute_strategy(symbol, df)
+            system.execute_backtest(symbol, df, min_data_length=60)
             
             # 获取交易记录
             trades = system.executor.trade_log
@@ -344,7 +460,7 @@ class BacktestEngine:
             traceback.print_exc()
             return False
     
-    def run_backtest(self, symbols: List[str], start_date: str, end_date: str, initial_capital: float) -> Dict[str, Any]:
+    def run_backtest(self, symbols: List[str], start_date: str, end_date: str, initial_capital: float, account_id: str = "", password: str = "") -> Dict[str, Any]:
         """运行回测"""
         all_trades = []
         results = {}
@@ -361,7 +477,7 @@ class BacktestEngine:
             if len(symbol) == 6 and symbol.isdigit():
                 df = self.get_stock_data(symbol, start_date, end_date)
             else:
-                df = self.get_future_data(symbol, start_date, end_date)
+                df = self.get_future_data(symbol, start_date, end_date, account_id, password)
             
             if df.empty:
                 print(f"警告: {symbol} 数据为空，跳过")

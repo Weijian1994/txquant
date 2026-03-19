@@ -271,68 +271,78 @@ async function onDownloadCsv() {
 <style scoped>
 /* 头部样式 */
 .header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-  padding: 0 4px;
-  position: sticky;
+  position: fixed;
   top: 0;
-  background: var(--color-bg-light);
-  z-index: 10;
-  padding-top: 12px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--color-border);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  left: 0;
+  right: 0;
+  z-index: 100;
+  width: 100%;
+  max-width: 390px;
+  margin: 0 auto;
+  flex-shrink: 0;
+  transition: all var(--transition-normal);
+  background: var(--color-bg-overlay);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: var(--shadow-header);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  padding: var(--space-md);
+  padding-top: calc(var(--space-md) + var(--safe-area-inset-top));
 }
 
 .header-title {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 700;
-  color: #0f172a;
   letter-spacing: -0.5px;
+  background: linear-gradient(145deg, #1e3a8a, #2563eb);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  transition: all 0.2s ease;
 }
 
 .header-icon {
-  width: 44px;
-  height: 44px;
-  font-size: 20px;
+  font-size: 22px;
+  color: #4b5565;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 16px;
-  background: #f1f5f9;
+  border-radius: 14px;
+  background: #f0f4fa;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.02);
   -webkit-tap-highlight-color: transparent;
 }
 
 .header-icon:active {
   background: #e2e8f0;
-  transform: scale(0.96);
+  transform: scale(0.94);
+  box-shadow: 0 4px 8px rgba(0,0,0,0.04);
 }
 
 .header-icon.disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;
+  box-shadow: none;
 }
 
 /* 卡片样式 */
 .card {
   background: #ffffff;
-  border-radius: 24px;
+  border-radius: 28px;
   padding: 20px;
-  margin-bottom: 20px;
-  border: 1px solid #f1f5f9;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.02);
-  transition: all 0.3s;
+  margin-bottom: 16px;
+  border: 1px solid #f0f4fa;
+  box-shadow: 0 8px 22px -10px rgba(0, 20, 40, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.01);
+  transition: box-shadow 0.2s ease, transform 0.1s ease;
 }
 
-.card:hover {
-  box-shadow: 0 8px 20px rgba(0,0,0,0.04);
+.card:active {
+  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
   transform: translateY(-2px);
 }
 
@@ -351,99 +361,109 @@ async function onDownloadCsv() {
 
 .modal-input {
   width: 100%;
-  padding: 16px 18px;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  font-size: 16px;
-  background: #f8fafc;
-  transition: all 0.2s;
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-md);
+  background: var(--color-bg-lighter);
+  transition: all var(--transition-normal);
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-family);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02);
+  position: relative;
+  z-index: 1;
 }
 
 .modal-input:focus {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
-  background: white;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-glow), inset 0 2px 4px rgba(0, 0, 0, 0.02);
+  background: var(--color-bg-white);
+  transform: translateY(-1px);
 }
 
 .input-error {
-  border-color: #ef4444 !important;
-  box-shadow: 0 0 0 3px rgba(239,68,68,0.1) !important;
+  border-color: var(--color-danger) !important;
+  box-shadow: 0 0 0 3px rgba(229, 62, 62, 0.1) !important;
 }
 
 /* 选择框 */
 .modal-select {
   width: 100%;
-  padding: 16px 18px;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  font-size: 16px;
-  background: #f8fafc;
-  transition: all 0.2s;
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-md);
+  background: var(--color-bg-lighter);
+  transition: all var(--transition-normal);
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  height: 140px;
+  font-family: var(--font-family);
+  height: 120px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02);
+  position: relative;
+  z-index: 1;
+  cursor: pointer;
 }
 
 .modal-select:focus {
   outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
-  background: white;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--color-primary-glow), inset 0 2px 4px rgba(0, 0, 0, 0.02);
+  background: var(--color-bg-white);
+  transform: translateY(-1px);
 }
 
 /* 回测结果 */
 #backtestProgress {
   text-align: center;
-  padding: 24px;
+  padding: 20px;
   color: #2563eb;
   font-weight: 500;
   background: #f0f9ff;
-  border-radius: 16px;
-  margin-bottom: 20px;
+  border-radius: 28px;
+  margin-bottom: 16px;
   border: 1px solid #dbeafe;
+  box-shadow: 0 8px 22px -10px rgba(37, 99, 235, 0.1), 0 0 0 1px rgba(37, 99, 235, 0.05);
 }
 
 .backtest-result {
-  background: #f8fafc;
-  border-radius: 20px;
+  background: #ffffff;
+  border-radius: 28px;
   padding: 20px;
   margin-top: 20px;
-  border: 1px solid #f1f5f9;
-  transition: all 0.3s;
+  border: 1px solid #edf2f7;
+  box-shadow: 0 8px 18px -8px rgba(0,0,0,0.04);
+  transition: box-shadow 0.2s ease, transform 0.1s ease;
 }
 
-.backtest-result:hover {
-  box-shadow: 0 4px 12px rgba(0,0,0,0.04);
+.backtest-result:active {
+  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
   transform: translateY(-2px);
 }
 
 .backtest-result a {
-  color: #2563eb;
+  color: white;
   text-decoration: none;
   font-weight: 600;
-  transition: all 0.2s;
+  transition: all 0.15s;
   display: block;
   text-align: center;
   padding: 12px;
   background: #2563eb;
-  color: white;
-  border-radius: 32px;
+  border-radius: 44px;
   margin-top: 16px;
-  box-shadow: 0 4px 12px rgba(37,99,235,0.2);
+  box-shadow: 0 8px 20px -8px #2563eb80;
 }
 
 .backtest-result a:active {
-  background: #1d4ed8;
-  transform: scale(0.98);
+  transform: scale(0.97);
+  box-shadow: 0 4px 12px -6px #2563eb;
 }
 
 /* Safari specific styles */
@@ -484,19 +504,31 @@ async function onDownloadCsv() {
   }
 }
 
+/* 页面布局 */
+.page {
+  min-height: 100%;
+  padding: var(--space-lg);
+  background: var(--color-bg);
+  font-family: var(--font-family);
+}
+
 /* iPhone 13 specific adjustments */
-@media screen and (-max-width: 390px) {
+@media screen and (max-width: 390px) {
   .header {
-    margin-bottom: 20px;
+    margin-bottom: var(--space-lg);
   }
   
   .header-title {
-    font-size: 24px;
+    font-size: var(--font-size-2xl);
   }
   
   .header-icon {
     width: 40px;
     height: 40px;
+  }
+  
+  .page {
+    padding: var(--space-md);
   }
   
   .card {
