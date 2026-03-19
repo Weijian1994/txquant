@@ -105,7 +105,7 @@ describe('HomeView', () => {
     } as any)
     vi.mocked(userApi.getPositions).mockResolvedValue({
       data: { code: 0, data: [
-        { symbol: 'rb2505', direction: 'long', volume: 2, unrealized_pnl: 100, mode: 'sim' }
+        { symbol: 'rb2605', direction: 'long', volume: 2, unrealized_pnl: 100, mode: 'sim' }
       ] },
     } as any)
 
@@ -115,7 +115,7 @@ describe('HomeView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('当前持仓')
-    expect(wrapper.text()).toContain('rb2505')
+    expect(wrapper.text()).toContain('rb2605')
   })
 
   it('shows empty position message when no positions', async () => {

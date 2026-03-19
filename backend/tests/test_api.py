@@ -36,7 +36,7 @@ def test_get_strategies(client, token):
 def test_put_strategies(client, token):
     payload = {
         "config": {
-            "symbols": [{"code": "rb2505", "market": "future", "liquidity": 1.0, "trend": 1.0, "volatility": 1.0, "enabled": True}],
+            "symbols": [{"code": "rb2605", "market": "future", "liquidity": 1.0, "trend": 1.0, "volatility": 1.0, "enabled": True}],
             "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000},
         },
         "password": "123456",
@@ -63,7 +63,7 @@ def test_post_backtest(client, token):
     r = client.post(
         "/api/backtest",
         json={
-            "symbols": ["rb2505"],
+            "symbols": ["rb2605"],
             "start_date": "2025-01-01",
             "end_date": "2025-01-10",
             "initial_capital": 100000,
@@ -82,7 +82,7 @@ def test_get_backtest(client, token):
     r0 = client.post(
         "/api/backtest",
         json={
-            "symbols": ["rb2505"],
+            "symbols": ["rb2605"],
             "start_date": "2025-01-01",
             "end_date": "2025-01-10",
             "initial_capital": 100000,

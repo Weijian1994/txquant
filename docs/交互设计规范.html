@@ -583,7 +583,7 @@
                         <input type="checkbox" class="position-checkbox">
                         <div class="pos-content">
                             <div class="pos-left">
-                                <span class="symbol">rb2505</span>
+                                <span class="symbol">rb2605</span>
                                 <span class="direction-tag">多</span>
                                 <span class="pos-detail">1手</span>
                                 <span class="pos-mode-tag">模拟</span>
@@ -595,7 +595,7 @@
                         <input type="checkbox" class="position-checkbox">
                         <div class="pos-content">
                             <div class="pos-left">
-                                <span class="symbol">rb2505</span>
+                                <span class="symbol">rb2605</span>
                                 <span class="direction-tag">空</span>
                                 <span class="pos-detail">2手</span>
                                 <span class="pos-mode-tag">模拟</span>
@@ -614,7 +614,7 @@
                     <li><strong>策略总开关</strong>：点击弹出密码验证弹窗。验证成功后调用 <span class="api">POST /api/strategies/start-all</span> 或 <span class="api">pause-all</span>，请求体包含 <code>{"password":"xxx"}</code>。接口成功后开关状态持久化，引擎停止/恢复工作。</li>
                     <li><strong>持仓列表</strong>：通过WebSocket推送更新，格式 <code>{"type":"position","data":[...]}</code>。每条持仓包含symbol、direction、volume、unrealized_pnl、mode字段。</li>
                     <li><strong>复选框</strong>：点击可多选，顶部平仓按钮的数字随选中数量变化（如“平仓所选 (2)”）。</li>
-                    <li><strong>平仓所选</strong>：点击弹出密码验证，成功后调用 <span class="api">POST /api/positions/close</span>，请求体 <code>{"symbols":["rb2505",...],"password":"xxx"}</code>。成功后刷新列表。</li>
+                    <li><strong>平仓所选</strong>：点击弹出密码验证，成功后调用 <span class="api">POST /api/positions/close</span>，请求体 <code>{"symbols":["rb2605",...],"password":"xxx"}</code>。成功后刷新列表。</li>
                     <li><strong>右上角⚙️</strong>：点击跳转到品种配置页。</li>
                 </ul>
             </div>
@@ -634,7 +634,7 @@
                         <span class="market-badge">期货</span>
                         <span class="delete-icon">🗑️</span>
                     </div>
-                    <div class="code-row"><span class="code-label">代码</span><span class="code-value">rb2505</span></div>
+                    <div class="code-row"><span class="code-label">代码</span><span class="code-value">rb2605</span></div>
                     <div class="param-row">
                         <span class="param-label">流动</span>
                         <div class="param-control"><button>−</button><span>1.2</span><button>+</button></div>
@@ -686,7 +686,7 @@
                 <h4>⚙️ 品种配置页交互规范</h4>
                 <ul>
                     <li><strong>市场标签</strong>：仅“期货”可用，点击无反应。“股票”标签可保留但显示为灰色（已预留）。</li>
-                    <li><strong>代码输入</strong>：可编辑文本框，后端校验格式（期货合约需符合交易所规则，如rb2505）。保存时返回参数错误码1001。</li>
+                    <li><strong>代码输入</strong>：可编辑文本框，后端校验格式（期货合约需符合交易所规则，如rb2605）。保存时返回参数错误码1001。</li>
                     <li><strong>系数调节</strong>：点击“−”或“+”按钮，数值以0.1步长增减，范围0.1-2.0。长按连续增减（每200ms一次）。</li>
                     <li><strong>独立开关</strong>：点击切换启用状态，绿色为启用，灰色为停用。该状态影响策略引擎是否处理该品种。</li>
                     <li><strong>删除图标🗑️</strong>：点击弹出确认框“确定删除该品种？”，确认后卡片消失（需保存后才永久删除）。</li>
@@ -844,7 +844,7 @@
                         </div>
                         <select multiple style="width:100%; height:120px; border:1px solid #e2e8f0; border-radius:16px; padding:8px;">
                             <option selected>600519.SH 贵州茅台</option>
-                            <option selected>rb2505 螺纹钢</option>
+                            <option selected>rb2605 螺纹钢</option>
                             <option>hc2510 热卷</option>
                         </select>
                         <div style="font-size:12px; color:#64748b;">已从品种配置同步 3 个品种</div>

@@ -5,7 +5,7 @@ import { showToast, showConfirmDialog } from 'vant'
 import { useStrategyStore } from '../stores/strategy'
 import type { SymbolConfig } from '../api/strategy'
 import { putStrategies } from '../api/strategy'
-import { get_future_account } from '../api/account'
+import { getAccountFuture } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useKeyboard } from '../composables/useKeyboard'
 
@@ -70,7 +70,7 @@ onMounted(async () => {
   
   // 获取实盘账户信息，检查是否绑定了实盘账户
   try {
-    const response = await get_future_account()
+    const response = await getAccountFuture()
     if (response.data.code === 0 && response.data.data) {
       hasRealAccount.value = response.data.data.account_id !== ''
     }
@@ -229,9 +229,9 @@ function confirmAdd() {
       }
     }
   } else if (s.market === 'future') {
-    // 期货代码格式校验：字母+数字，如rb2505
+    // 期货代码格式校验：字母+数字，如rb2605
     if (!/^[a-zA-Z]+\d+$/.test(code)) {
-      showToast('期货代码格式不正确，请输入字母+数字，如rb2505')
+      showToast('期货代码格式不正确，请输入字母+数字，如rb2605')
       return
     }
   }
@@ -532,7 +532,7 @@ watch([showPassword, showAddModal], (values) => {
         </div>
         <div class="modal-field">
           <div class="modal-label">代码</div>
-          <input v-model="newSymbol.code" type="text" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2505'" />
+          <input v-model="newSymbol.code" type="text" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2605'" />
         </div>
         <div class="modal-field">
           <div class="modal-label">流动性系数</div>

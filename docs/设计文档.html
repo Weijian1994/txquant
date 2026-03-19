@@ -325,7 +325,7 @@
 <h4>6.2.5 回测</h4>
 <table>
     <tr><th>路径</th><th>方法</th><th>说明</th><th>请求/响应</th></tr>
-    <tr><td><code>/api/backtest</code></td><td>POST</td><td>提交回测任务</td><td><code>{"symbols":["rb2505"],"start_date":"2025-01-01","end_date":"2025-12-31","initial_capital":100000,"password":"123"}</code> 返回 <code>{"task_id":1}</code></td></tr>
+    <tr><td><code>/api/backtest</code></td><td>POST</td><td>提交回测任务</td><td><code>{"symbols":["rb2605"],"start_date":"2025-01-01","end_date":"2025-12-31","initial_capital":100000,"password":"123"}</code> 返回 <code>{"task_id":1}</code></td></tr>
     <tr><td><code>/api/backtest/{id}</code></td><td>GET</td><td>获取任务状态及结果</td><td>响应包含 status, result_file, stats</td></tr>
 </table>
 
@@ -334,7 +334,7 @@
     <tr><th>路径</th><th>方法</th><th>说明</th></tr>
     <tr><td><code>/api/account/summary</code></td><td>GET</td><td>获取资产总览（备用，WebSocket为主）</td></tr>
     <tr><td><code>/api/positions</code></td><td>GET</td><td>获取持仓列表</td></tr>
-    <tr><td><code>/api/positions/close</code></td><td>POST</td><td>批量平仓，请求体 <code>{"symbols":["rb2505"],"password":"123"}</code></td></tr>
+    <tr><td><code>/api/positions/close</code></td><td>POST</td><td>批量平仓，请求体 <code>{"symbols":["rb2605"],"password":"123"}</code></td></tr>
     <tr><td><code>/api/orders</code></td><td>GET</td><td>获取当日订单</td></tr>
 </table>
 
@@ -355,7 +355,7 @@
 }
 {
     "type": "position", // 持仓变动
-    "data": [ { "symbol": "rb2505", "direction": "long", "volume": 1, "unrealized_pnl": 200 } ]
+    "data": [ { "symbol": "rb2605", "direction": "long", "volume": 1, "unrealized_pnl": 200 } ]
 }
 {
     "type": "alert",    // 告警
@@ -591,7 +591,7 @@ class OperationLog(Base):
     <tr><th>编号</th><th>用例</th><th>预期结果</th></tr>
     <tr><td>TC001</td><td>使用正确密码登录</td><td>成功跳转首页</td></tr>
     <tr><td>TC002</td><td>修改登录密码</td><td>原密码失效，新密码可登录</td></tr>
-    <tr><td>TC003</td><td>添加一个期货品种（rb2505），设置系数</td><td>配置页出现新卡片</td></tr>
+    <tr><td>TC003</td><td>添加一个期货品种（rb2605），设置系数</td><td>配置页出现新卡片</td></tr>
     <tr><td>TC004</td><td>保存配置</td><td>接口返回成功，刷新后配置保留</td></tr>
     <tr><td>TC005</td><td>在账户绑定页填写快期账户，测试连接</td><td>显示“连接成功”</td></tr>
     <tr><td>TC006</td><td>提交期货合规报告</td><td>状态变为“已提交”</td></tr>

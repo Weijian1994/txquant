@@ -1034,7 +1034,7 @@
         </div>
         <div class="modal-field">
             <div class="modal-label">代码</div>
-            <input class="modal-input" id="modalCode" placeholder="例如 600519.SH 或 rb2505">
+            <input class="modal-input" id="modalCode" placeholder="例如 600519.SH 或 rb2605">
         </div>
         <div class="modal-field">
             <div class="modal-label">流动性系数</div>
@@ -1310,7 +1310,7 @@
     // ========== 首页数据模拟 ==========
     let positions = [
         { symbol: '600519.SH', direction: '多', volume: '100股', pnl: '+2,000', pnlClass: 'profit-positive', mode: 'sim', market: 'stock', selected: false },
-        { symbol: 'rb2505', direction: '空', volume: '2手', pnl: '-350', pnlClass: 'profit-negative', mode: 'live', market: 'future', selected: false },
+        { symbol: 'rb2605', direction: '空', volume: '2手', pnl: '-350', pnlClass: 'profit-negative', mode: 'live', market: 'future', selected: false },
         { symbol: '000858.SZ', direction: '多', volume: '200股', pnl: '+560', pnlClass: 'profit-positive', mode: 'sim', market: 'stock', selected: false }
     ];
 
@@ -1398,7 +1398,7 @@
     // ========== 品种配置 ==========
     let symbols = [
         { market: 'stock', code: '600519.SH', liquidity: 1.2, trend: 0.9, volatility: 1.1, enabled: true },
-        { market: 'future', code: 'rb2505', liquidity: 1.0, trend: 1.2, volatility: 0.8, enabled: true }
+        { market: 'future', code: 'rb2605', liquidity: 1.0, trend: 1.2, volatility: 0.8, enabled: true }
     ];
 
     function renderSymbols() {

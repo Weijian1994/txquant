@@ -10,6 +10,7 @@ from app.schemas.common import ApiResponse
 from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
+from app.core.cache import cache
 
 # 延迟导入，避免启动时失败
 EXECUTOR_AVAILABLE = False
@@ -29,6 +30,12 @@ def get_positions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    # 尝试从缓存获取
+    cache_key = f"positions:{user.id}"
+    cached_data = cache.get(cache_key)
+    if cached_data:
+        return ApiResponse(code=0, msg="success", data=cached_data)
+    
     # 直接从数据库获取持仓，不每次同步
     # 同步操作应该在后台进行，而不是在API请求中
     rows = db.query(Position).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
@@ -45,6 +52,9 @@ def get_positions(
         }
         for r in rows
     ]
+    
+    # 缓存5分钟
+    cache.set(cache_key, data, expire=300)
     return ApiResponse(code=0, msg="success", data=data)
 
 
@@ -151,6 +161,9 @@ def close_positions(
                 stock_executor.sync_to_db(db)
     except Exception as e:
         print(f"同步数据失败: {e}")
+    
+    # 清除缓存
+    cache.delete(f"positions:{user.id}")
     
     log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
     return ApiResponse(code=0, msg="success", data={"results": results})

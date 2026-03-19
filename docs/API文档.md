@@ -275,12 +275,13 @@
     "data": {
       "symbols": [
         {
-          "code": "rb2505",
+          "code": "rb2605",
           "market": "future",
           "liquidity": 1.0,
           "trend": 1.0,
           "volatility": 1.0,
-          "enabled": true
+          "enabled": true,
+          "mode": "sim"
         }
       ],
       "risk": {
@@ -291,6 +292,8 @@
     }
   }
   ```
+- **字段说明**：
+  - `symbols[].mode`：交易模式，可选值为 `sim`（模拟盘）或 `real`（实盘），默认为 `sim`
 
 ### 5.2 更新策略配置
 - **接口**：`PUT /api/strategies`
@@ -408,7 +411,7 @@
     "msg": "success",
     "data": [
       {
-        "symbol": "rb2505",
+        "symbol": "rb2605",
         "direction": "long",
         "volume": 2,
         "unrealized_pnl": 100,
@@ -417,6 +420,8 @@
     ]
   }
   ```
+- **字段说明**：
+  - `mode`：交易模式，值为 `sim`（模拟盘）或 `real`（实盘）
 
 ### 7.2 平仓
 - **接口**：`POST /api/positions/close`
@@ -448,7 +453,7 @@
     "data": [
       {
         "order_id": "1",
-        "symbol": "rb2505",
+        "symbol": "rb2605",
         "direction": "BUY",
         "price": 3500,
         "volume": 2,
@@ -648,7 +653,7 @@
         "timestamp": "2024-01-01T12:00:00"
       },
       "trading": {
-        "rb2505": {
+        "rb2605": {
           "total": 5,
           "success": 5,
           "error": 0,

@@ -14,7 +14,7 @@ from app.core.cache import cache
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
 
-# 期货合约：2 字母 + 4 数字，如 rb2505
+# 期货合约：2 字母 + 4 数字，如 rb2605
 FUTURE_CODE_RE = re.compile(r"^[a-zA-Z]{2}\d{4}$")
 # 股票：6 位数字 + .SH/.SZ
 STOCK_CODE_RE = re.compile(r"^\d{6}\.(?:SH|SZ)$")
@@ -107,7 +107,7 @@ async def put_strategies(
         return ApiResponse(code=1003, msg="密码错误", data=None)
     for s in body.config.symbols:
         if not _validate_symbol_code(s.code, s.market):
-            return ApiResponse(code=1001, msg=f"品种代码格式错误: {s.code}（期货如 rb2505，股票如 600519.SH）", data=None)
+            return ApiResponse(code=1001, msg=f"品种代码格式错误: {s.code}（期货如 rb2605，股票如 600519.SH）", data=None)
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
     config = body.config.model_dump()
     if not row:

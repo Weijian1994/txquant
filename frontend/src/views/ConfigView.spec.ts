@@ -66,7 +66,7 @@ describe('ConfigView', () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
-        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'rb2605', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
         { code: 'cu2505', market: 'future', liquidity: 1.5, trend: 1.2, volatility: 1.8, enabled: false },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
@@ -78,7 +78,7 @@ describe('ConfigView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('品种配置')
-    expect(wrapper.text()).toContain('rb2505')
+    expect(wrapper.text()).toContain('rb2605')
     expect(wrapper.text()).toContain('cu2505')
     expect(wrapper.find('.carousel-container').exists()).toBe(true)
   })
@@ -118,7 +118,7 @@ describe('ConfigView', () => {
 
     // 输入品种信息
     await wrapper.find('select.modal-input').setValue('future')
-    await wrapper.find('input[placeholder="例如 rb2505"]').setValue('rb2505')
+    await wrapper.find('input[placeholder="例如 rb2605"]').setValue('rb2605')
     await wrapper.find('input[step="0.1"]').setValue('1.0')
     await wrapper.findAll('input[step="0.1"]')[1].setValue('1.0')
     await wrapper.findAll('input[step="0.1"]')[2].setValue('1.0')
@@ -128,7 +128,7 @@ describe('ConfigView', () => {
     await flushPromises()
 
     expect(strategyStore.config.symbols).toHaveLength(1)
-    expect(strategyStore.config.symbols[0].code).toBe('rb2505')
+    expect(strategyStore.config.symbols[0].code).toBe('rb2605')
   })
 
   it('validates symbol code format', async () => {
@@ -152,18 +152,18 @@ describe('ConfigView', () => {
 
     // 输入无效的期货代码
     await wrapper.find('select.modal-input').setValue('future')
-    await wrapper.find('input[placeholder="例如 rb2505"]').setValue('invalid')
+    await wrapper.find('input[placeholder="例如 rb2605"]').setValue('invalid')
     await wrapper.find('.modal-btn.confirm').trigger('click')
     await flushPromises()
 
-    expect(showToast).toHaveBeenCalledWith('期货代码格式不正确，请输入字母+数字，如rb2505')
+    expect(showToast).toHaveBeenCalledWith('期货代码格式不正确，请输入字母+数字，如rb2605')
   })
 
   it('allows removing symbol with confirmation', async () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
-        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'rb2605', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
     }
@@ -186,7 +186,7 @@ describe('ConfigView', () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
-        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'rb2605', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
     }
@@ -207,7 +207,7 @@ describe('ConfigView', () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
-        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'rb2605', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
     }
@@ -228,7 +228,7 @@ describe('ConfigView', () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
-        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'rb2605', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
     }
@@ -254,7 +254,7 @@ describe('ConfigView', () => {
     const strategyStore = useStrategyStore()
     strategyStore.config = {
       symbols: [
-        { code: 'rb2505', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
+        { code: 'rb2605', market: 'future', liquidity: 1.0, trend: 1.0, volatility: 1.0, enabled: true },
         { code: 'cu2505', market: 'future', liquidity: 1.5, trend: 1.2, volatility: 1.8, enabled: false },
       ],
       risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },

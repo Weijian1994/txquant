@@ -29,11 +29,22 @@ class FutureExecutor:
         self.orders: Dict[str, Order] = {}
         self.positions: Dict[str, Position] = {}
         self._account_info = None
+        self.is_sim = True
+        self._last_connect_time = 0
+        self._connection_timeout = 30  # 连接超时时间（秒）
+        self._reconnect_interval = 5  # 重连间隔（秒）
+        self._max_reconnect_attempts = 3  # 最大重连次数
     
     def connect(self, account_id: str, password: str, is_sim: bool = True):
         """连接到交易接口"""
         if not TQSDK_AVAILABLE:
             logger.error("TQSDK 未安装，无法连接")
+            return False
+        
+        # 检查连接频率，避免频繁连接
+        current_time = time.time()
+        if current_time - self._last_connect_time < self._reconnect_interval:
+            logger.warning("连接过于频繁，请稍后再试")
             return False
         
         try:
@@ -54,26 +65,28 @@ class FutureExecutor:
                 # 直接使用TqApi连接，不需要TqKq()
                 # 捕获日志创建错误
                 try:
-                    self.api = TqApi(auth=TqAuth(account_id, password))
+                    # 禁用TQSDK日志，减少资源消耗
+                    import os
+                    os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
+                    self.api = TqApi(auth=TqAuth(account_id, password), web_gateways=["ws://api.tq189.com:7788"])
                 except FileNotFoundError as e:
                     # 忽略日志文件创建错误，继续执行
                     logger.warning(f"忽略日志文件创建错误: {e}")
-                    # 尝试禁用日志后重新连接
-                    import os
-                    os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
-                    self.api = TqApi(auth=TqAuth(account_id, password))
+                    self.api = TqApi(auth=TqAuth(account_id, password), web_gateways=["ws://api.tq189.com:7788"])
             except ImportError:
                 # 如果导入失败，使用传入的账号密码
                 logger.info(f"使用传入账号连接: {account_id}")
                 self.api = TqApi(auth=TqAuth(account_id, password))
             
             self.connected = True
+            self._last_connect_time = current_time
             logger.info(f"期货执行器连接成功, 账号: {account_id}, 模式: {'模拟盘' if is_sim else '实盘'}")
             return True
         except Exception as e:
             logger.error(f"连接失败: {e}")
             self.connected = False
             self.api = None
+            self._last_connect_time = current_time
             return False
     
     def disconnect(self):
@@ -130,7 +143,8 @@ class FutureExecutor:
                 if time.time() - start_time > timeout:
                     logger.warning(f"下单超时: {order.order_id}")
                     break
-                self.api.wait_update()
+                # 非阻塞等待，减少CPU占用
+                self.api.wait_update(0.1)  # 等待100ms
             
             self.orders[order.order_id] = order
             logger.info(f"下单成功: {order.order_id}, 状态: {order.status}")
@@ -166,7 +180,8 @@ class FutureExecutor:
                     if time.time() - start_time > timeout:
                         logger.warning(f"撤单超时: {order_id}")
                         break
-                    self.api.wait_update()
+                    # 非阻塞等待，减少CPU占用
+                    self.api.wait_update(0.1)  # 等待100ms
                 logger.info(f"撤单成功: {order_id}")
                 return True
             else:

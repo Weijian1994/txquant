@@ -19,8 +19,8 @@ class Position(Base):
     __tablename__ = "positions"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    symbol = Column(String(20), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    symbol = Column(String(20), nullable=False, index=True)
     direction = Column(Enum(PositionDirection), nullable=False)
     volume = Column(Float, nullable=False)
     entry_price = Column(Float)
