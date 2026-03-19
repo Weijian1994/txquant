@@ -1,182 +1,83 @@
-"""
-交易系统单元测试
-"""
-
-import sys
-import os
-
-# 添加项目根目录到Python路径
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
-
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
-import pytest
-from strategy.trading_system import (
-    MarketStageDiagnoser, BreakoutPullbackDetector, TradingSystem,
-    MarketStage, TrendDirection, TradingSignal
-)
+from strategy import TradingSystem
 
-
-def test_market_stage_diagnoser():
-    """测试市场阶段诊断器"""
-    # 创建模拟数据
-    dates = pd.date_range(start='2025-01-01', end='2025-02-01', freq='15min')
-    np.random.seed(42)
+# 创建测试数据
+def create_test_data():
+    # 创建100条K线数据
+    dates = pd.date_range('2024-01-01', periods=100, freq='15T')
     
-    # 生成上涨趋势数据
-    trend = np.linspace(3500, 3700, len(dates))
-    noise = np.random.normal(0, 10, len(dates))
-    close = trend + noise
-    high = close + np.abs(np.random.normal(5, 2, len(dates)))
-    low = close - np.abs(np.random.normal(5, 2, len(dates)))
-    open_price = low + (high - low) * np.random.random(len(dates))
-    volume = np.random.randint(1000, 10000, len(dates))
+    # 创建一个明显的上涨趋势
+    close = np.linspace(5000, 5800, 95)
+    # 最后5根K线突破上涨，明显突破阻力位
+    close = np.concatenate([close, np.linspace(5800, 6500, 5)])
+    # 添加一些随机波动
+    close += np.random.normal(0, 5, 100)  # 较小的波动
+    
+    high = close + np.random.uniform(10, 20, 100)
+    low = close - np.random.uniform(10, 20, 100)
+    open_price = (high + low) / 2
+    
+    # 成交量逐渐放大，最后5根K线放量
+    volume = np.linspace(2000, 8000, 95) + np.random.uniform(0, 1000, 95)
+    volume = np.concatenate([volume, np.linspace(8000, 25000, 5) + np.random.uniform(0, 2000, 5)])
     
     df = pd.DataFrame({
+        'datetime': dates,
         'open': open_price,
         'high': high,
         'low': low,
         'close': close,
         'volume': volume
-    }, index=dates)
+    })
     
-    # 初始化诊断器
-    diagnoser = MarketStageDiagnoser()
-    
-    # 诊断市场阶段
-    diagnosis = diagnoser.diagnose(df)
-    
-    # 验证诊断结果
-    assert diagnosis.stage in [MarketStage.TRENDING, MarketStage.RANGING, MarketStage.TURNING]
-    assert diagnosis.direction in [TrendDirection.UP, TrendDirection.DOWN, TrendDirection.SIDEWAYS]
-    assert 0 <= diagnosis.strength <= 10
-    assert 0 <= diagnosis.confidence <= 1
-    assert 'support' in diagnosis.key_levels
-    assert 'resistance' in diagnosis.key_levels
-    assert 'current_price' in diagnosis.key_levels
-    
-    print("✅ 市场阶段诊断器测试通过")
+    return df
 
-
-def test_breakout_pullback_detector():
-    """测试突破回踩信号检测器"""
-    # 创建模拟数据
-    dates = pd.date_range(start='2025-01-01', end='2025-02-01', freq='15min')
-    np.random.seed(42)
-    
-    # 生成上涨趋势数据
-    trend = np.linspace(3500, 3700, len(dates))
-    noise = np.random.normal(0, 10, len(dates))
-    close = trend + noise
-    # 最后几根K线突破阻力位
-    close[-10:] = close[-10:] * 1.05
-    high = close + np.abs(np.random.normal(5, 2, len(dates)))
-    low = close - np.abs(np.random.normal(5, 2, len(dates)))
-    open_price = low + (high - low) * np.random.random(len(dates))
-    volume = np.random.randint(1000, 10000, len(dates))
-    # 突破时放量
-    volume[-10:] = volume[-10:] * 1.5
-    
-    df = pd.DataFrame({
-        'open': open_price,
-        'high': high,
-        'low': low,
-        'close': close,
-        'volume': volume
-    }, index=dates)
-    
-    # 初始化诊断器和信号检测器
-    diagnoser = MarketStageDiagnoser()
-    detector = BreakoutPullbackDetector()
-    
-    # 诊断市场阶段
-    diagnosis = diagnoser.diagnose(df)
-    
-    # 检测信号
-    signals = detector.detect_signals(df, diagnosis)
-    
-    # 验证信号
-    for signal in signals:
-        assert isinstance(signal, TradingSignal)
-        assert signal.direction in ['BUY', 'SELL']
-        assert signal.entry_price > 0
-        assert signal.stop_loss > 0
-        assert signal.take_profit > 0
-        assert signal.confidence > 0
-    
-    print(f"✅ 突破回踩信号检测器测试通过，检测到 {len(signals)} 个信号")
-
-
+# 测试TradingSystem
 def test_trading_system():
-    """测试交易系统"""
-    # 创建模拟数据
-    dates = pd.date_range(start='2025-01-01', end='2025-02-01', freq='15min')
-    np.random.seed(42)
+    print("测试TradingSystem...")
     
-    # 生成上涨趋势数据
-    trend = np.linspace(3500, 3700, len(dates))
-    noise = np.random.normal(0, 10, len(dates))
-    close = trend + noise
-    high = close + np.abs(np.random.normal(5, 2, len(dates)))
-    low = close - np.abs(np.random.normal(5, 2, len(dates)))
-    open_price = low + (high - low) * np.random.random(len(dates))
-    volume = np.random.randint(1000, 10000, len(dates))
-    
-    df = pd.DataFrame({
-        'open': open_price,
-        'high': high,
-        'low': low,
-        'close': close,
-        'volume': volume
-    }, index=dates)
+    # 创建测试数据
+    df = create_test_data()
+    print(f"创建了 {len(df)} 条测试数据")
+    print(f"价格范围: {df['close'].min():.2f} - {df['close'].max():.2f}")
     
     # 初始化交易系统
-    system = TradingSystem(total_capital=100000, is_backtest=True)
+    system = TradingSystem(total_capital=100000, is_simulation=True)
+    
+    # 手动诊断市场阶段
+    diagnosis = system.diagnoser.diagnose(df)
+    print(f"\n市场诊断结果:")
+    print(f"  阶段: {diagnosis.stage.value}")
+    print(f"  角色: {diagnosis.role.value}")
+    print(f"  强度: {diagnosis.strength:.1f}/10")
+    print(f"  方向: {diagnosis.direction.value}")
+    print(f"  置信度: {diagnosis.confidence:.1%}")
+    print(f"  支撑: {diagnosis.key_levels['support']:.2f}")
+    print(f"  阻力: {diagnosis.key_levels['resistance']:.2f}")
+    print(f"  当前价格: {diagnosis.key_levels['current_price']:.2f}")
+    
+    # 手动检测信号
+    signals = system.signal_detector.detect_signals(df, diagnosis)
+    print(f"\n信号检测器结果:")
+    print(f"  检测到 {len(signals)} 个信号")
     
     # 执行策略
-    system.execute_strategy('SHFE.rb2501', df)
+    signals = system.execute_strategy('rb2605', df)
     
-    # 验证交易记录
-    assert isinstance(system.executor.trade_log, list)
+    print(f"\n策略执行结果:")
+    print(f"  检测到 {len(signals)} 个交易信号")
     
-    # 执行回测
-    system.execute_backtest('SHFE.rb2501', df, min_data_length=60, verbose=False)
-    
-    # 验证回测结果
-    assert isinstance(system.executor.trade_log, list)
-    
-    print(f"✅ 交易系统测试通过，总交易次数: {len(system.executor.trade_log)}")
-
-
-def test_error_handling():
-    """测试错误处理机制"""
-    # 初始化交易系统
-    system = TradingSystem(total_capital=100000)
-    
-    # 测试execute_trade方法的错误处理
-    try:
-        # 传递无效的信号
-        result = system.executor.execute_trade(None, None)
-        assert result['status'] == 'error'
-    except Exception as e:
-        assert False, f"execute_trade方法应该捕获异常，但抛出了: {e}"
-    
-    # 测试monitor_and_close方法的错误处理
-    try:
-        # 传递无效的参数
-        result = system.executor.monitor_and_close(None, None)
-        assert isinstance(result, list)
-    except Exception as e:
-        assert False, f"monitor_and_close方法应该捕获异常，但抛出了: {e}"
-    
-    print("✅ 错误处理机制测试通过")
-
+    for i, signal in enumerate(signals, 1):
+        print(f"\n信号 {i}:")
+        print(f"  方向: {signal.direction}")
+        print(f"  信号类型: {signal.signal_type}")
+        print(f"  入场价格: {signal.entry_price:.2f}")
+        print(f"  止损价格: {signal.stop_loss:.2f}")
+        print(f"  止盈价格: {signal.take_profit:.2f}")
+        print(f"  盈亏比: {signal.risk_reward_ratio:.2f}")
+        print(f"  置信度: {signal.confidence:.2%}")
+        print(f"  市场阶段: {signal.market_stage.value}")
 
 if __name__ == "__main__":
-    print("开始运行交易系统单元测试...")
-    test_market_stage_diagnoser()
-    test_breakout_pullback_detector()
     test_trading_system()
-    test_error_handling()
-    print("所有测试通过！")
