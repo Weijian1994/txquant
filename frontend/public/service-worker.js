@@ -43,6 +43,16 @@ self.addEventListener('activate', (event) => {
 
 // fetch事件 - 处理网络请求
 self.addEventListener('fetch', (event) => {
+  // 只处理 GET 请求，跳过 POST/PUT/DELETE 等请求
+  if (event.request.method !== 'GET') {
+    return fetch(event.request);
+  }
+  
+  // 跳过 API 请求，不缓存
+  if (event.request.url.includes('/api/') || event.request.url.includes('/ws')) {
+    return fetch(event.request);
+  }
+
   event.respondWith(
     caches.match(event.request)
       .then((response) => {
