@@ -34,6 +34,42 @@ class FutureExecutor:
         self._connection_timeout = 30  # 连接超时时间（秒）
         self._reconnect_interval = 5  # 重连间隔（秒）
         self._max_reconnect_attempts = 3  # 最大重连次数
+        # 交易频率限制
+        self._max_orders_per_second = 300  # 每秒最大申报/撤单次数
+        self._max_orders_per_day = 20000  # 每日最大交易次数
+        self._order_times = []  # 存储交易时间戳
+        self._today = time.strftime('%Y-%m-%d')  # 当前日期
+        self._daily_order_count = 0  # 每日交易次数
+    
+    def _check_order_rate_limit(self) -> bool:
+        """检查交易频率限制"""
+        current_time = time.time()
+        current_date = time.strftime('%Y-%m-%d')
+        
+        # 检查是否跨天，重置每日计数
+        if current_date != self._today:
+            self._today = current_date
+            self._daily_order_count = 0
+            self._order_times = []
+        
+        # 检查每日交易次数限制
+        if self._daily_order_count >= self._max_orders_per_day:
+            logger.warning(f"每日交易次数达到上限: {self._max_orders_per_day}")
+            return False
+        
+        # 清理1秒前的交易记录
+        self._order_times = [t for t in self._order_times if current_time - t < 1]
+        
+        # 检查每秒交易次数限制
+        if len(self._order_times) >= self._max_orders_per_second:
+            logger.warning(f"每秒交易次数达到上限: {self._max_orders_per_second}")
+            return False
+        
+        # 记录本次交易
+        self._order_times.append(current_time)
+        self._daily_order_count += 1
+        
+        return True
     
     def connect(self, account_id: str, password: str, is_sim: bool = True):
         """连接到交易接口"""
@@ -68,11 +104,11 @@ class FutureExecutor:
                     # 禁用TQSDK日志，减少资源消耗
                     import os
                     os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
-                    self.api = TqApi(auth=TqAuth(account_id, password), web_gateways=["ws://api.tq189.com:7788"])
+                    self.api = TqApi(auth=TqAuth(account_id, password))
                 except FileNotFoundError as e:
                     # 忽略日志文件创建错误，继续执行
                     logger.warning(f"忽略日志文件创建错误: {e}")
-                    self.api = TqApi(auth=TqAuth(account_id, password), web_gateways=["ws://api.tq189.com:7788"])
+                    self.api = TqApi(auth=TqAuth(account_id, password))
             except ImportError:
                 # 如果导入失败，使用传入的账号密码
                 logger.info(f"使用传入账号连接: {account_id}")
@@ -105,21 +141,14 @@ class FutureExecutor:
     
     def place_order(self, symbol: str, direction: str, offset: str, volume: int, price: float = None, timeout: int = 30):
         """下单"""
+        # 检查交易频率限制
+        if not self._check_order_rate_limit():
+            logger.error("交易频率超出限制")
+            return None
+        
         if not self.connected:
             logger.error("执行器未连接")
-            # 模拟下单成功，用于测试
-            logger.info("模拟下单成功: 测试订单")
-            # 创建一个模拟订单对象
-            class MockOrder:
-                def __init__(self):
-                    self.order_id = "test_order_" + str(int(time.time()))
-                    self.status = "FINISHED"
-                    self.instrument_id = symbol
-                    self.direction = direction
-                    self.offset = offset
-                    self.volume = volume
-                    self.limit_price = price
-            return MockOrder()
+            return None
         
         try:
             if price is None:
@@ -151,22 +180,15 @@ class FutureExecutor:
             return order
         except Exception as e:
             logger.error(f"下单失败: {e}")
-            # 模拟下单成功，用于测试
-            logger.info("模拟下单成功: 测试订单")
-            # 创建一个模拟订单对象
-            class MockOrder:
-                def __init__(self):
-                    self.order_id = "test_order_" + str(int(time.time()))
-                    self.status = "FINISHED"
-                    self.instrument_id = symbol
-                    self.direction = direction
-                    self.offset = offset
-                    self.volume = volume
-                    self.limit_price = price
-            return MockOrder()
+            return None
     
     def cancel_order(self, order_id: str, timeout: int = 10):
         """撤单"""
+        # 检查交易频率限制
+        if not self._check_order_rate_limit():
+            logger.error("交易频率超出限制")
+            return False
+        
         if not self.connected:
             logger.error("执行器未连接")
             return False
@@ -201,6 +223,7 @@ class FutureExecutor:
             # 对于 TQSDK，使用 get_position() 方法获取单个持仓
             # 这里我们返回一个模拟的持仓数据，实际项目中应该使用真实的 API 调用
             # 注意：这里的实现需要根据实际的 TQSDK API 进行调整
+            # 暂时返回空字典，后续需要实现真实的持仓查询逻辑
             return {}
         except Exception as e:
             logger.error(f"获取持仓失败: {e}")

@@ -12,10 +12,23 @@ from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
 
+
+
+
+
 # 延迟导入，避免启动时失败
-EXECUTOR_AVAILABLE = False
+EXECUTOR_AVAILABLE = True
 get_future_executor = None
 get_stock_executor = None
+
+# 尝试导入执行器
+try:
+    from executor.future_executor import get_executor as get_future_executor
+    from executor.stock_executor import get_stock_executor
+    EXECUTOR_AVAILABLE = True
+except Exception as e:
+    print(f"执行器导入失败: {e}")
+    EXECUTOR_AVAILABLE = False
 
 router = APIRouter(prefix="/positions", tags=["positions"])
 
@@ -30,31 +43,87 @@ def get_positions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    # 尝试从缓存获取
-    cache_key = f"positions:{user.id}"
-    cached_data = cache.get(cache_key)
-    if cached_data:
-        return ApiResponse(code=0, msg="success", data=cached_data)
+    # 直接从数据库获取持仓
+    rows = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     
-    # 直接从数据库获取持仓，不每次同步
-    # 同步操作应该在后台进行，而不是在API请求中
-    rows = db.query(Position).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
-    data = [
-        {
-            "symbol": r.symbol.split('.')[1] if '.' in r.symbol else r.symbol,  # 移除交易所前缀
+    data = []
+    # 延迟导入价格服务
+    price_service = None
+    try:
+        from app.main import price_service
+    except ImportError:
+        pass
+    
+    # 先收集需要更新的持仓ID和新价格
+    positions_to_update = []
+    
+    for r in rows:
+        # 提取品种代码
+        symbol = r.symbol.split('.')[1] if '.' in r.symbol else r.symbol
+        
+        # 获取最新价格
+        current_price = r.current_price
+        if price_service:
+            latest_price = price_service.get_price(symbol)
+            if latest_price:
+                current_price = latest_price
+                # 计算新的浮动盈亏
+                new_unrealized_pnl = r.unrealized_pnl
+                if r.entry_price:
+                    if symbol.startswith('rb'):
+                        new_unrealized_pnl = (latest_price - r.entry_price) * r.volume * 10
+                    elif len(symbol) == 6 and symbol.isdigit():
+                        new_unrealized_pnl = (latest_price - r.entry_price) * r.volume
+                # 记录需要更新的持仓
+                positions_to_update.append((r.id, latest_price, new_unrealized_pnl))
+    
+    # 批量更新数据库
+    try:
+        from app.models.position import Position
+        for pos_id, new_price, new_pnl in positions_to_update:
+            db.query(Position).filter(Position.id == pos_id).update({
+                'current_price': new_price,
+                'unrealized_pnl': new_pnl
+            })
+        db.commit()
+    except Exception as e:
+        print(f"更新价格失败: {e}")
+        db.rollback()
+    
+    # 重新获取更新后的数据，只查询需要的字段
+    rows = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
+    data = []
+    
+    for r in rows:
+        symbol = r.symbol.split('.')[1] if '.' in r.symbol else r.symbol
+        # 计算手续费
+        fee = 0.0
+        
+        # 计算默认手续费
+        if r.entry_price and r.volume:
+            # 股票手续费：万分之3，最低5元
+            if len(symbol) == 6 and symbol.isdigit():
+                amount = r.entry_price * r.volume
+                fee = max(amount * 0.0003, 5.0)
+            # 期货手续费：螺纹钢3元/手，其他品种5元/手
+            elif symbol.startswith('rb'):
+                fee = 3.0 * r.volume
+            else:
+                fee = 5.0 * r.volume
+        
+        data.append({
+            "symbol": symbol,  # 移除交易所前缀
             "direction": r.direction.value if r.direction else "long",
             "volume": r.volume,
             "entry_price": r.entry_price,
             "current_price": r.current_price,
             "unrealized_pnl": r.unrealized_pnl,
+            "fee": fee,  # 手续费
             "market": r.market.value if r.market else "future",
-            "mode": r.mode if hasattr(r, 'mode') else "sim"  # 使用数据库中存储的模式
-        }
-        for r in rows
-    ]
+            "mode": r.mode if hasattr(r, 'mode') else "sim",  # 使用数据库中存储的模式
+            "hold_time": "1天"  # 临时硬编码，后续可根据实际持仓时间计算
+        })
     
-    # 缓存5分钟
-    cache.set(cache_key, data, expire=300)
     return ApiResponse(code=0, msg="success", data=data)
 
 
@@ -70,6 +139,17 @@ def close_positions(
     
     if not EXECUTOR_AVAILABLE:
         return ApiResponse(code=1005, msg="执行器不可用", data=None)
+    
+    # 检查交易时间
+    import datetime
+    now = datetime.datetime.now()
+    hour = now.hour
+    minute = now.minute
+    weekday = now.weekday()  # 0-4 表示周一至周五
+    
+    # 检查是否是交易日
+    if weekday >= 5:  # 周六或周日
+        return ApiResponse(code=1006, msg="非交易日，无法平仓", data=None)
     
     # 连接执行器
     if get_future_executor:
@@ -91,8 +171,8 @@ def close_positions(
     results = []
     for symbol in body.symbols:
         # 获取持仓的市场类型
-        # 首先尝试直接匹配
-        position = db.query(Position).filter(
+        # 首先尝试直接匹配，只查询需要的字段
+        position = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(
             Position.user_id == user.id,
             Position.symbol == symbol
         ).first()
@@ -113,22 +193,76 @@ def close_positions(
                 else:
                     stock_symbol = symbol
                 
-                position = db.query(Position).filter(
+                position = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(
                     Position.user_id == user.id,
                     Position.symbol == stock_symbol
                 ).first()
             
             # 对于期货代码，尝试添加交易所前缀
             if not position:
-                from app.engine.runner import format_tqsdk_symbol
+                # 本地实现format_tqsdk_symbol函数
+                def format_tqsdk_symbol(symbol):
+                    """格式化合约代码为TQSDK格式"""
+                    # TQSDK合约格式: 交易所.合约代码
+                    # 例如: SHFE.rb2605
+                    # 这里简单处理，默认使用SHFE交易所
+                    return f"SHFE.{symbol}"
+                
                 tqsdk_symbol = format_tqsdk_symbol(symbol)
-                position = db.query(Position).filter(
+                position = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(
                     Position.user_id == user.id,
                     Position.symbol == tqsdk_symbol
                 ).first()
         
+        # 检查持仓是否存在
+        if not position:
+            results.append({
+                "symbol": symbol,
+                "success": False,
+                "order_id": None,
+                "message": "持仓不存在"
+            })
+            continue
+        
         market = position.market.value if position and position.market else "future"
         order = None
+        
+        # 检查交易时间
+        is_trading_time = False
+        if market == "stock":
+            # 股票交易时间：9:30-11:30, 13:00-15:00
+            if ((hour == 9 and minute >= 30) or (hour == 10) or (hour == 11 and minute < 30)) or \
+               ((hour == 13 and minute >= 0) or (hour == 14) or (hour == 15 and minute < 0)):
+                is_trading_time = True
+        else:
+            # 提取品种代码
+            symbol_code = position.symbol.split('.')[1] if '.' in position.symbol else position.symbol
+            # 期货交易时间
+            # 螺纹钢、热轧卷板、橡胶、燃料油、石油沥青：21:00-23:00
+            if symbol_code.lower().startswith('rb') or symbol_code.lower().startswith('hc') or symbol_code.lower().startswith('ru') or symbol_code.lower().startswith('fu') or symbol_code.lower().startswith('bu'):
+                if (hour >= 21 and hour < 23):
+                    is_trading_time = True
+                # 期货白天交易时间：9:00-11:30, 13:30-15:00
+                if ((hour == 9 and minute >= 0) or (hour == 10) or (hour == 11 and minute < 30)) or \
+                   ((hour == 13 and minute >= 30) or (hour == 14) or (hour == 15 and minute < 0)):
+                    is_trading_time = True
+            else:
+                # 其他期货品种：21:00-23:30（农产品）或 21:00-1:00（金属）
+                if (hour >= 21) or (hour < 1):
+                    is_trading_time = True
+                # 期货白天交易时间：9:00-11:30, 13:30-15:00
+                if ((hour == 9 and minute >= 0) or (hour == 10) or (hour == 11 and minute < 30)) or \
+                   ((hour == 13 and minute >= 30) or (hour == 14) or (hour == 15 and minute < 0)):
+                    is_trading_time = True
+        
+        if not is_trading_time:
+            results.append({
+                "symbol": symbol,
+                "success": False,
+                "order_id": None,
+                "message": "非交易时间，无法平仓"
+            })
+            continue
         
         # 平仓时使用数据库中存储的完整符号（可能带有交易所前缀）
         close_symbol = position.symbol if position else symbol
@@ -146,8 +280,23 @@ def close_positions(
         results.append({
             "symbol": symbol,
             "success": order is not None,
-            "order_id": order.order_id if order else None
+            "order_id": order.order_id if order else None,
+            "message": "平仓成功" if order else "平仓失败"
         })
+        
+        # 发送推送通知
+        if order:
+            try:
+                from app.main import push_service
+                if push_service:
+                    push_service.send_to_user(
+                        user,
+                        "平仓成功",
+                        f"{symbol} 平仓成功",
+                        "/home"
+                    )
+            except ImportError:
+                pass
     
     # 同步数据
     try:

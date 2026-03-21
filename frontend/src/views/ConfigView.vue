@@ -176,6 +176,11 @@ function openAdd() {
     volatility: 1.0,
     enabled: false,
     mode: 'sim', // 默认模拟盘
+    risk: {
+      max_position: 10,
+      stop_loss: 2,
+      take_profit: 5
+    }
   }
   showAddModal.value = true
 }
@@ -256,6 +261,49 @@ function confirmAdd() {
   showToast('添加成功')
   // 跳转到新添加的品种页面
   currentPage.value = totalPages.value
+}
+
+// 计算风险等级
+function calculateRiskLevel() {
+  let riskScore = 0
+  
+  // 股票最大持仓风险（最高30分）
+  if (riskConfig.value.max_position_stock) {
+    riskScore += Math.min(riskConfig.value.max_position_stock / 100 * 30, 30)
+  }
+  
+  // 期货最大持仓风险（最高40分）
+  if (riskConfig.value.max_position_future) {
+    riskScore += Math.min(riskConfig.value.max_position_future / 100 * 40, 40)
+  }
+  
+  // 每日亏损限额风险（最高30分，限额越小风险越低）
+  if (riskConfig.value.daily_loss_limit) {
+    riskScore += Math.max(30 - Math.min(riskConfig.value.daily_loss_limit / 10000 * 30, 30), 0)
+  }
+  
+  return riskScore
+}
+
+// 获取风险等级样式类
+function getRiskLevelClass() {
+  const riskScore = calculateRiskLevel()
+  if (riskScore < 30) return 'risk-low'
+  if (riskScore < 70) return 'risk-medium'
+  return 'risk-high'
+}
+
+// 获取风险等级宽度
+function getRiskLevelWidth() {
+  return Math.min(calculateRiskLevel(), 100)
+}
+
+// 获取风险等级文本
+function getRiskLevelText() {
+  const riskScore = calculateRiskLevel()
+  if (riskScore < 30) return '低风险'
+  if (riskScore < 70) return '中风险'
+  return '高风险'
 }
 
 async function onPasswordConfirm(pwd: string) {
@@ -501,15 +549,44 @@ watch([showPassword, showAddModal], (values) => {
 
     <div class="card risk-card">
       <div class="risk-header">⚡ 风控设置</div>
+      <!-- 风险等级指示 -->
+      <div class="risk-level-indicator">
+        <div class="risk-level-label">风险等级:</div>
+        <div class="risk-level-bars">
+          <div 
+            class="risk-level-bar" 
+            :class="getRiskLevelClass()"
+            :style="{ width: getRiskLevelWidth() + '%' }"
+          ></div>
+        </div>
+        <div class="risk-level-text">{{ getRiskLevelText() }}</div>
+      </div>
+      
       <div class="risk-row">
-        <span class="risk-label">单品种最大持仓</span>
+        <span class="risk-label">股票最大持仓(手)</span>
         <input
-          v-model.number="riskConfig.max_position_per_symbol"
+          v-model.number="riskConfig.max_position_stock"
           type="number"
           min="1"
           max="100"
           class="risk-input"
         />
+        <div class="risk-preview" v-if="riskConfig.max_position_stock">
+          约 {{ riskConfig.max_position_stock * 100 }} 股
+        </div>
+      </div>
+      <div class="risk-row">
+        <span class="risk-label">期货最大持仓(手)</span>
+        <input
+          v-model.number="riskConfig.max_position_future"
+          type="number"
+          min="1"
+          max="100"
+          class="risk-input"
+        />
+        <div class="risk-preview" v-if="riskConfig.max_position_future">
+          {{ riskConfig.max_position_future }} 张合约
+        </div>
       </div>
       <div class="risk-row">
         <span class="risk-label">每日亏损限额</span>
@@ -520,6 +597,9 @@ watch([showPassword, showAddModal], (values) => {
           step="100"
           class="risk-input"
         />
+        <div class="risk-preview" v-if="riskConfig.daily_loss_limit">
+          当日亏损超过 ¥{{ riskConfig.daily_loss_limit }} 将停止交易
+        </div>
       </div>
     </div>
 
@@ -533,28 +613,48 @@ watch([showPassword, showAddModal], (values) => {
     <van-popup v-model:show="showAddModal" position="bottom" round :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">添加品种</div>
-        <div class="modal-field">
-          <div class="modal-label">市场</div>
-          <select v-model="newSymbol.market" class="modal-input" :class="{ 'modal-input-focused': newSymbol.market }">
-            <option value="stock">股票</option>
-            <option value="future">期货</option>
-          </select>
+        <div class="modal-field-row">
+          <div class="modal-field half">
+            <div class="modal-label">市场</div>
+            <select v-model="newSymbol.market" class="modal-input" :class="{ 'modal-input-focused': newSymbol.market }">
+              <option value="stock">股票</option>
+              <option value="future">期货</option>
+            </select>
+          </div>
+          <div class="modal-field half">
+            <div class="modal-label">代码</div>
+            <input v-model="newSymbol.code" type="text" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2605'" />
+          </div>
         </div>
-        <div class="modal-field">
-          <div class="modal-label">代码</div>
-          <input v-model="newSymbol.code" type="text" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2605'" />
+        <div class="modal-field-row">
+          <div class="modal-field half">
+            <div class="modal-label">流动性系数</div>
+            <input v-model.number="newSymbol.liquidity" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+          </div>
+          <div class="modal-field half">
+            <div class="modal-label">趋势性系数</div>
+            <input v-model.number="newSymbol.trend" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+          </div>
         </div>
-        <div class="modal-field">
-          <div class="modal-label">流动性系数</div>
-          <input v-model.number="newSymbol.liquidity" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+        <div class="modal-field-row">
+          <div class="modal-field half">
+            <div class="modal-label">波动性系数</div>
+            <input v-model.number="newSymbol.volatility" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+          </div>
+          <div class="modal-field half">
+            <div class="modal-label">最大持仓(手)</div>
+            <input v-model.number="newSymbol.risk.max_position" type="number" class="modal-input" step="1" min="1" max="100" />
+          </div>
         </div>
-        <div class="modal-field">
-          <div class="modal-label">趋势性系数</div>
-          <input v-model.number="newSymbol.trend" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
-        </div>
-        <div class="modal-field">
-          <div class="modal-label">波动性系数</div>
-          <input v-model.number="newSymbol.volatility" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+        <div class="modal-field-row">
+          <div class="modal-field half">
+            <div class="modal-label">止损百分比</div>
+            <input v-model.number="newSymbol.risk.stop_loss" type="number" class="modal-input" step="0.1" min="0.1" max="50" />
+          </div>
+          <div class="modal-field half">
+            <div class="modal-label">止盈百分比</div>
+            <input v-model.number="newSymbol.risk.take_profit" type="number" class="modal-input" step="0.1" min="0.1" max="100" />
+          </div>
         </div>
         <div class="modal-buttons">
           <div class="modal-btn cancel" @click="showAddModal = false">取消</div>
@@ -994,11 +1094,66 @@ watch([showPassword, showAddModal], (values) => {
   gap: 6px;
 }
 
+/* 风险等级指示 */
+.risk-level-indicator {
+  margin-bottom: 20px;
+}
+
+.risk-level-label {
+  font-size: 14px;
+  color: #4b5563;
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+
+.risk-level-bars {
+  height: 8px;
+  background: #f3f4f6;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.risk-level-bar {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease, background-color 0.3s ease;
+}
+
+.risk-level-bar.risk-low {
+  background: #10b981;
+}
+
+.risk-level-bar.risk-medium {
+  background: #f59e0b;
+}
+
+.risk-level-bar.risk-high {
+  background: #ef4444;
+}
+
+.risk-level-text {
+  font-size: 12px;
+  font-weight: 500;
+  text-align: right;
+  color: #6b7280;
+}
+
+/* 风险预览 */
+.risk-preview {
+  font-size: 12px;
+  color: #6b7280;
+  margin-top: 4px;
+  text-align: right;
+  width: 100px;
+}
+
 .risk-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 14px;
+  flex-wrap: wrap;
 }
 
 .risk-row:last-child {
@@ -1036,6 +1191,21 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 /* 模态框样式已移至 design-tokens.css */
+
+/* 两列布局 */
+.modal-field-row {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.modal-field.half {
+  flex: 1;
+}
+
+.modal-field.half .modal-input {
+  width: 100%;
+}
 
 select.modal-input {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");

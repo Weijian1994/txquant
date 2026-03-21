@@ -90,7 +90,14 @@ export function useWebSocket(
     connected.value = false
 
     try {
-      ws = new WebSocket(url)
+      // 如果是相对路径，构建完整的WebSocket URL
+      let wsUrl = url
+      if (url.startsWith('/')) {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+        const host = window.location.host
+        wsUrl = `${protocol}//${host}${url}`
+      }
+      ws = new WebSocket(wsUrl)
       
       ws.onopen = () => {
         console.log('WebSocket 连接成功')
@@ -226,7 +233,7 @@ export function useWebSocket(
 }
 
 /**
- * 构建带 token 的 WS URL（与当前页面同源，依赖 vite proxy /ws 或生产环境同源）
+ * 构建带 token 的 WS URL（使用相对路径，依赖 vite proxy /ws 或生产环境同源）
  */
 export function buildWsUrl(token: string): string {
   if (!token) {
@@ -235,9 +242,8 @@ export function buildWsUrl(token: string): string {
   }
   
   try {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const host = window.location.host
-    return `${protocol}//${host}/ws?token=${encodeURIComponent(token)}`
+    // 使用相对路径，这样会通过 Vite 代理连接到后端
+    return `/ws?token=${encodeURIComponent(token)}`
   } catch (error) {
     console.error('构建 WebSocket URL 失败:', error)
     return ''

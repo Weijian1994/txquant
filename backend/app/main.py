@@ -16,7 +16,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.db import engine, Base, SessionLocal
-# 调试API导入
+
+
+from app.config import settings
+from app.core.security import get_password_hash
+from app.core.cache import cache
+from app.models.user import User
+from app.services.push_service import PushService
+from app.services.price_service import get_price_service
+
+
+# 全局服务实例
+push_service = None
+price_service = None
+
+# 导入API模块
 print("开始导入API模块...")
 try:
     from app.api import auth
@@ -78,14 +92,15 @@ try:
 except Exception as e:
     print(f"❌ 导入monitor模块失败: {e}")
 
-from app.config import settings
-from app.core.security import get_password_hash
-from app.core.cache import cache
-from app.models.user import User
-
+try:
+    from app.api import push
+    print("✅ 导入push模块成功")
+except Exception as e:
+    print(f"❌ 导入push模块失败: {e}")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global push_service
     # 初始化日志
     setup_logging()
     logger.info("系统启动中...")
@@ -104,6 +119,22 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
     
+    # 初始化推送服务
+    try:
+        # 从文件读取VAPID私钥
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vapid_keys.txt"), "r") as f:
+            content = f.read()
+            private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
+            private_key_end = content.find("-----END PRIVATE KEY-----")
+            if private_key_start != -1 and private_key_end != -1:
+                private_key = content[private_key_start:private_key_end + 26]
+                push_service = PushService(private_key)
+                logger.info("推送服务初始化成功")
+            else:
+                logger.warning("未找到VAPID私钥，推送服务将不可用")
+    except Exception as e:
+        logger.error(f"推送服务初始化失败: {e}")
+    
     # 方便确认 .env 是否生效（登录限流开/关）
     limit = "enabled" if getattr(settings, "login_rate_limit_enabled", False) else "disabled"
     logger.info(f"Login rate limit: {limit}")
@@ -120,6 +151,22 @@ async def lifespan(app: FastAPI):
     logger.info("初始化Redis缓存...")
     cache.init()
     
+    # 初始化价格服务
+    global price_service
+    try:
+        price_service = get_price_service()
+        price_service.start()
+        logger.info("价格服务初始化成功")
+        
+        # 启动时更新持仓价格
+        db = SessionLocal()
+        try:
+            price_service.update_position_prices(db)
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error(f"价格服务初始化失败: {e}")
+    
     yield
     
     # 停止系统监控
@@ -133,6 +180,14 @@ async def lifespan(app: FastAPI):
     # 关闭Redis连接
     logger.info("关闭Redis连接...")
     cache.close()
+    
+    # 停止价格服务
+    try:
+        if price_service:
+            price_service.stop()
+            logger.info("价格服务已停止")
+    except Exception as e:
+        logger.error(f"价格服务停止失败: {e}")
     
     # 系统关闭
     logger.info("系统正在关闭...")
@@ -148,6 +203,20 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+
+# 添加全局异常处理
+from utils.error_handler import handle_error
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    """全局异常处理"""
+    http_exception = handle_error(exc)
+    return JSONResponse(
+        status_code=http_exception.status_code,
+        content=http_exception.detail
+    )
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(strategies.router, prefix="/api")
@@ -167,6 +236,12 @@ try:
     app.include_router(monitor.router)
 except NameError:
     print("⚠️ 监控模块未加载，跳过注册")
+
+# 条件导入push模块
+try:
+    app.include_router(push.router, prefix="/api")
+except NameError:
+    print("⚠️ 推送模块未加载，跳过注册")
 
 _upload_dir = os.path.abspath(settings.upload_dir)
 os.makedirs(_upload_dir, exist_ok=True)

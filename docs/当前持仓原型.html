@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>天行量化 · 持仓优化版</title>
+    <style>
+        /* 整体样式保留原风格 */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: #f5f7fa;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: #1f2d3d;
+            padding-bottom: 70px;
+        }
+
+        /* 主容器 - 模拟移动端宽度 */
+        .app {
+            max-width: 480px;
+            margin: 0 auto;
+            background: #f5f7fa;
+            min-height: 100vh;
+            position: relative;
+        }
+
+        /* 头部卡片 (原样保留) */
+        .header-card {
+            background: white;
+            margin: 16px 16px 12px 16px;
+            border-radius: 24px;
+            padding: 20px 20px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+        }
+
+        .title-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 20px;
+        }
+
+        .logo {
+            font-size: 22px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #1e3c5c, #2b5a84);
+            background-clip: text;
+            -webkit-background-clip: text;
+            color: transparent;
+        }
+
+        .badges {
+            display: flex;
+            gap: 8px;
+        }
+
+        .badge {
+            background: #eef2f6;
+            padding: 4px 12px;
+            border-radius: 30px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #2c5a7a;
+        }
+
+        .asset-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+
+        .asset-item {
+            flex: 1;
+        }
+
+        .asset-label {
+            font-size: 13px;
+            color: #6c7a8e;
+            margin-bottom: 6px;
+        }
+
+        .asset-number {
+            font-size: 28px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            color: #1e2f3e;
+        }
+
+        .profit {
+            color: #e85d5d;  /* 红色盈利 */
+        }
+
+        .strategy-bar {
+            background: #f0f3f8;
+            border-radius: 40px;
+            padding: 10px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .strategy-text {
+            font-size: 14px;
+            font-weight: 500;
+            color: #2c3e50;
+        }
+
+        .toggle-switch {
+            width: 48px;
+            height: 26px;
+            background: #cbd5e1;
+            border-radius: 30px;
+            position: relative;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .toggle-switch.active {
+            background: #e85d5d;
+        }
+
+        .toggle-switch::after {
+            content: "";
+            width: 22px;
+            height: 22px;
+            background: white;
+            border-radius: 50%;
+            position: absolute;
+            top: 2px;
+            left: 3px;
+            transition: 0.2s;
+        }
+
+        .toggle-switch.active::after {
+            left: 23px;
+        }
+
+        /* ========= 持仓区域优化（重点修改部分） ========= */
+        .positions-section {
+            margin: 0 16px 20px 16px;
+        }
+
+        .positions-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 12px;
+            padding: 0 4px;
+        }
+
+        .positions-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #1f2d3d;
+        }
+
+        .positions-count {
+            background: #e4e9f0;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #3e5a76;
+        }
+
+        /* 持仓卡片列表 */
+        .positions-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* 单个持仓卡片 — 全新详细布局 */
+        .position-card {
+            background: white;
+            border-radius: 24px;
+            padding: 16px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+            transition: all 0.2s;
+            border: 1px solid #edf2f7;
+            display: flex;
+            gap: 12px;
+        }
+
+        /* 复选框区域 */
+        .card-check {
+            display: flex;
+            align-items: flex-start;
+            padding-top: 4px;
+        }
+
+        .card-check input {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+            accent-color: #e85d5d;
+        }
+
+        /* 信息主体 */
+        .card-info {
+            flex: 1;
+        }
+
+        /* 第一行：代码名称 + 方向 + 模拟标签 */
+        .row-symbol {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+
+        .symbol-name {
+            font-weight: 700;
+            font-size: 16px;
+            color: #1e2f3e;
+        }
+
+        .direction {
+            font-size: 12px;
+            font-weight: 600;
+            padding: 2px 10px;
+            border-radius: 20px;
+            background: #eef2ff;
+        }
+
+        .direction.long {
+            background: #e6f7ec;
+            color: #2e7d32;
+        }
+
+        .sim-tag {
+            background: #f0f2f5;
+            color: #5a6e8a;
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 14px;
+            font-weight: 500;
+        }
+
+        /* 数据网格：展示开仓均价、数量、最新价、手续费 */
+        .data-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px 16px;
+            background: #fafcff;
+            padding: 12px 12px;
+            border-radius: 18px;
+            margin-bottom: 12px;
+        }
+
+        .data-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .data-label {
+            font-size: 11px;
+            font-weight: 500;
+            text-transform: uppercase;
+            color: #7c8ba0;
+            letter-spacing: 0.3px;
+        }
+
+        .data-value {
+            font-size: 15px;
+            font-weight: 600;
+            color: #1e2f3e;
+            word-break: break-word;
+            white-space: normal;
+            line-height: 1.3;
+        }
+
+        /* 盈亏行 */
+        .profit-loss-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding-top: 6px;
+            border-top: 1px solid #ecf3fa;
+        }
+
+        .pl-amount {
+            font-weight: 700;
+            font-size: 17px;
+        }
+
+        .pl-positive {
+            color: #e85d5d;  /* 盈利红色 */
+        }
+
+        .pl-negative {
+            color: #2e9b6b;  /* 亏损绿色 */
+        }
+
+        .pl-percent {
+            background: #f0f4fa;
+            padding: 4px 12px;
+            border-radius: 30px;
+            font-size: 13px;
+            font-weight: 500;
+        }
+
+        .pl-percent.pl-positive {
+            background: #ffeaea;
+            color: #e85d5d;
+        }
+
+        .pl-percent.pl-negative {
+            background: #e6f7ef;
+            color: #2e9b6b;
+        }
+
+        /* 平仓栏 (原样保留) */
+        .close-panel {
+            background: white;
+            margin: 8px 16px 24px;
+            border-radius: 60px;
+            padding: 12px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.03);
+            border: 1px solid #eef2f8;
+        }
+
+        .close-btn {
+            background: #1f2d3d;
+            color: white;
+            border: none;
+            padding: 8px 22px;
+            border-radius: 40px;
+            font-weight: 600;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .selected-count {
+            font-size: 14px;
+            font-weight: 500;
+            color: #4a627a;
+        }
+
+        /* 底部导航 (原样) */
+        .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            max-width: 480px;
+            margin: 0 auto;
+            background: rgba(255,255,255,0.96);
+            backdrop-filter: blur(10px);
+            display: flex;
+            justify-content: space-around;
+            padding: 10px 20px 22px;
+            border-top: 1px solid #eef2f6;
+        }
+
+        .nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            color: #7c8ba0;
+            font-weight: 500;
+        }
+
+        .nav-item.active {
+            color: #e85d5d;
+        }
+
+        .nav-icon {
+            font-size: 22px;
+        }
+
+        /* 辅助 */
+        .text-muted {
+            color: #8a99ae;
+        }
+    </style>
+</head>
+<body>
+<div class="app">
+    <!-- 头部区域：完全保留原设计 -->
+    <div class="header-card">
+        <div class="title-row">
+            <div class="logo">天行量化</div>
+            <div class="badges">
+                <span class="badge">股票模拟</span>
+                <span class="badge">期货模拟</span>
+            </div>
+        </div>
+        <div class="asset-row">
+            <div class="asset-item">
+                <div class="asset-label">总资产</div>
+                <div class="asset-number">¥121,170.00</div>
+            </div>
+            <div class="asset-item">
+                <div class="asset-label">今日盈亏</div>
+                <div class="asset-number profit">+21,170.00</div>
+            </div>
+        </div>
+        <div class="strategy-bar">
+            <span class="strategy-text">⚙️ 策略总开关</span>
+            <div class="toggle-switch active" id="strategyToggle"></div>
+        </div>
+    </div>
+
+    <!-- 当前持仓区域 — 已优化，展示开仓均价、数量、最新价、手续费 -->
+    <div class="positions-section">
+        <div class="positions-header">
+            <div class="positions-title">📋 当前持仓</div>
+            <div class="positions-count" id="totalPosCount">3笔</div>
+        </div>
+        <div class="positions-list" id="positionsContainer">
+            <!-- 动态渲染优化后的持仓卡片 -->
+        </div>
+    </div>
+
+    <!-- 平仓栏 (与原设计一致) -->
+    <div class="close-panel">
+        <span class="selected-count" id="selectedCountText">平仓所选 (0)</span>
+        <button class="close-btn" id="batchCloseBtn">一键平仓</button>
+    </div>
+
+    <!-- 底部导航 -->
+    <div class="bottom-nav">
+        <div class="nav-item active">
+            <span class="nav-icon">🏠</span>
+            <span>首页</span>
+        </div>
+        <div class="nav-item">
+            <span class="nav-icon">⚙️</span>
+            <span>配置</span>
+        </div>
+        <div class="nav-item">
+            <span class="nav-icon">👤</span>
+            <span>我的</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 持仓数据：包含原有两个期货 + 一个股票示例（10万股），并增加手续费字段
+    const positionsData = [
+        {
+            id: "rb2605",
+            type: "期货",
+            code: "rb2605",
+            name: "螺纹钢",
+            direction: "多",
+            quantity: 1,
+            quantityUnit: "手",
+            openPrice: 3620.00,
+            currentPrice: 3532.00,
+            floatingPL: -8830.00,
+            plPercent: -2.43,
+            fee: 28.50,           // 手续费（模拟）
+            simTag: "模拟"
+        },
+        {
+            id: "IF2606",
+            type: "期货",
+            code: "IF2606",
+            name: "沪深300股指",
+            direction: "多",
+            quantity: 1,
+            quantityUnit: "手",
+            openPrice: 4000.00,
+            currentPrice: 4100.00,
+            floatingPL: 30000.00,
+            plPercent: 2.50,
+            fee: 156.80,          // 手续费（模拟）
+            simTag: "模拟"
+        },
+        {
+            id: "000858",
+            type: "股票",
+            code: "000858",
+            name: "五粮液",
+            direction: "多",
+            quantity: 100000,        // 十万股 — 测试长数字展示
+            quantityUnit: "股",
+            openPrice: 145.20,
+            currentPrice: 148.60,
+            floatingPL: 340000.00,
+            plPercent: 2.34,
+            fee: 1783.20,           // 手续费（模拟）
+            simTag: "模拟"
+        }
+    ];
+
+    // 辅助函数：格式化金额（万以上显示）
+    function formatMoney(value) {
+        let absVal = Math.abs(value);
+        if (absVal >= 10000) {
+            return (absVal / 10000).toFixed(2) + '万';
+        }
+        return absVal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+
+    // 渲染持仓卡片（优化版，展示开仓均价、数量、最新价、手续费）
+    function renderPositions() {
+        const container = document.getElementById('positionsContainer');
+        if (!container) return;
+
+        let html = '';
+        for (let pos of positionsData) {
+            // 盈亏样式
+            const isProfit = pos.floatingPL >= 0;
+            const plClass = isProfit ? 'pl-positive' : 'pl-negative';
+            const plSign = isProfit ? '+' : '';
+            const formattedPL = formatMoney(Math.abs(pos.floatingPL));
+            const percentVal = isProfit ? `+${pos.plPercent.toFixed(2)}%` : `${pos.plPercent.toFixed(2)}%`;
+            const percentClass = isProfit ? 'pl-positive' : 'pl-negative';
+
+            // 数量格式化（支持大数字，如100,000股）
+            let quantityDisplay = pos.quantity.toLocaleString() + ' ' + pos.quantityUnit;
+            // 开仓均价、最新价保留两位小数
+            let openPriceDisplay = pos.openPrice.toFixed(2);
+            let currentPriceDisplay = pos.currentPrice.toFixed(2);
+            // 手续费格式化（小于1万直接显示）
+            let feeDisplay = '¥' + (pos.fee >= 10000 ? (pos.fee / 10000).toFixed(2) + '万' : pos.fee.toFixed(2));
+
+            // 方向样式
+            const directionClass = pos.direction === '多' ? 'long' : 'short';
+
+            html += `
+                <div class="position-card" data-id="${pos.id}">
+                    <div class="card-check">
+                        <input type="checkbox" class="pos-checkbox" value="${pos.id}" id="chk_${pos.id}">
+                    </div>
+                    <div class="card-info">
+                        <div class="row-symbol">
+                            <span class="symbol-name">${pos.code} ${pos.name}</span>
+                            <span class="direction ${directionClass}">${pos.direction}</span>
+                            <span class="sim-tag">${pos.simTag}</span>
+                            ${pos.type === '股票' ? '<span class="sim-tag" style="background:#e9f0fe;">📈 股票</span>' : '<span class="sim-tag">📊 期货</span>'}
+                        </div>
+                        <!-- 数据网格：开仓均价 + 持仓数量 + 最新价 + 手续费 -->
+                        <div class="data-grid">
+                            <div class="data-item">
+                                <div class="data-label">💰 开仓均价</div>
+                                <div class="data-value">¥${openPriceDisplay}</div>
+                            </div>
+                            <div class="data-item">
+                                <div class="data-label">📦 持仓数量</div>
+                                <div class="data-value">${quantityDisplay}</div>
+                            </div>
+                            <div class="data-item">
+                                <div class="data-label">📊 最新价</div>
+                                <div class="data-value">¥${currentPriceDisplay}</div>
+                            </div>
+                            <div class="data-item">
+                                <div class="data-label">💸 手续费</div>
+                                <div class="data-value">${feeDisplay}</div>
+                            </div>
+                        </div>
+                        <!-- 盈亏区域 -->
+                        <div class="profit-loss-row">
+                            <div>
+                                <div class="data-label" style="margin-bottom: 4px;">浮动盈亏</div>
+                                <div class="pl-amount ${plClass}">${plSign}${formattedPL}</div>
+                            </div>
+                            <div class="pl-percent ${percentClass}">盈亏 ${percentVal}</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        container.innerHTML = html;
+        attachCheckboxEvents();
+        updateSelectedCount();
+        updateTotalCount();
+    }
+
+    function attachCheckboxEvents() {
+        const checkboxes = document.querySelectorAll('.pos-checkbox');
+        checkboxes.forEach(cb => {
+            cb.removeEventListener('change', updateSelectedCount);
+            cb.addEventListener('change', updateSelectedCount);
+        });
+    }
+
+    function updateSelectedCount() {
+        const checked = document.querySelectorAll('.pos-checkbox:checked').length;
+        const span = document.getElementById('selectedCountText');
+        if (span) span.innerText = `平仓所选 (${checked})`;
+    }
+
+    function updateTotalCount() {
+        const countSpan = document.getElementById('totalPosCount');
+        if (countSpan) countSpan.innerText = positionsData.length + "笔";
+    }
+
+    // 平仓逻辑（模拟删除选中持仓）
+    function batchClose() {
+        const selectedBoxes = document.querySelectorAll('.pos-checkbox:checked');
+        if (selectedBoxes.length === 0) {
+            alert('请先勾选需要平仓的持仓');
+            return;
+        }
+        const selectedIds = Array.from(selectedBoxes).map(cb => cb.value);
+        const newPositions = positionsData.filter(p => !selectedIds.includes(p.id));
+        if (newPositions.length === positionsData.length) return;
+
+        // 更新数据源
+        positionsData.length = 0;
+        positionsData.push(...newPositions);
+        renderPositions();
+        alert(`已平仓 ${selectedIds.length} 笔持仓。`);
+    }
+
+    // 策略开关模拟交互（保持原样式）
+    function initStrategyToggle() {
+        const toggle = document.getElementById('strategyToggle');
+        if (!toggle) return;
+        toggle.addEventListener('click', () => {
+            toggle.classList.toggle('active');
+            const isOn = toggle.classList.contains('active');
+            alert(isOn ? '策略总开关已开启 (模拟)' : '策略总开关已关闭');
+        });
+    }
+
+    // 初始化
+    function init() {
+        renderPositions();
+        initStrategyToggle();
+        const closeBtn = document.getElementById('batchCloseBtn');
+        if (closeBtn) closeBtn.addEventListener('click', batchClose);
+    }
+
+    init();
+</script>
+</body>
+</html>

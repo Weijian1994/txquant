@@ -26,6 +26,7 @@ class Position(Base):
     entry_price = Column(Float)
     current_price = Column(Float)
     unrealized_pnl = Column(Float)
+    fee = Column(Float, default=0.0)  # 手续费
     market = Column(Enum(PositionMarket), default=PositionMarket.future)
     mode = Column(String(10), default="sim")  # sim 或 real
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

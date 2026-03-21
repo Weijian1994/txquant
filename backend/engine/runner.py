@@ -155,21 +155,23 @@ def format_tqsdk_symbol(symbol: str) -> str:
     return f"{exchange}.{symbol}"
 
 
-def check_risk(account, position, symbol, volume, risk_config):
+# 导入风控管理器
+from .risk_manager import get_risk_manager
+
+# 延迟导入推送服务
+push_service = None
+
+try:
+    from app.main import push_service
+except ImportError:
+    pass
+
+
+def check_risk(account, position, symbol, volume, risk_config, symbol_risk_config=None):
     """基础风控检查"""
-    max_position_per_symbol = risk_config.get('max_position_per_symbol', 10)
-    daily_loss_limit = risk_config.get('daily_loss_limit', 5000)
-    
-    if position and position.volume + volume > max_position_per_symbol:
-        logger.warning(f"风控: {symbol} 超出单品种最大持仓限制")
-        return False
-    
-    today_pnl = getattr(account, 'today_pnl', 0)
-    if account and today_pnl < -daily_loss_limit:
-        logger.warning(f"风控: 超出每日亏损限制")
-        return False
-    
-    return True
+    # 使用独立的风控管理器进行风控检查
+    risk_manager = get_risk_manager()
+    return risk_manager.check_all(account, position, symbol, volume, risk_config, symbol_risk_config)
 
 
 def execute_strategy_with_trading_system(
@@ -260,9 +262,10 @@ def execute_strategy_with_trading_system(
                 # 检查风控
                 account = executor.get_account()
                 position = positions.get(tqsdk_symbol)
-                risk_config = symbol_config.get('risk', {})
+                risk_config = config.get('risk', {})
+                symbol_risk_config = symbol_config.get('risk', {})
                 
-                if check_risk(account, position, tqsdk_symbol, volume, risk_config):
+                if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
                     order = executor.place_order(
                         symbol=tqsdk_symbol,
                         direction=direction,
@@ -272,8 +275,55 @@ def execute_strategy_with_trading_system(
                     if order:
                         executor.sync_to_db(db)
                         logger.info(f"下单成功: {symbol}, {order.order_id}")
+                        # 发送推送通知
+                        if push_service:
+                            from app.models.user import User
+                            user = db.query(User).filter(User.id == user_id).first()
+                            if user:
+                                direction_str = "买入" if direction == "BUY" else "卖出"
+                                offset_str = "开仓" if offset == "OPEN" else "平仓"
+                                push_service.send_to_user(
+                                    user,
+                                    "交易执行成功",
+                                    f"{symbol} {direction_str} {offset_str} {volume}手",
+                                    "/home"
+                                )
                         # 不立即返回，继续处理其他信号
                         has_position = True  # 更新持仓状态
+        
+        # 监控止盈止损
+        if tqsdk_symbol in system.positions:
+            # 获取当前价格
+            try:
+                klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
+                if len(klines) > 0:
+                    current_price = klines['close'][-1]
+                    # 监控止盈止损
+                    closed_trades = system.monitor_and_close(current_price, tqsdk_symbol)
+                    if closed_trades:
+                        for trade in closed_trades:
+                            logger.info(f"平仓: {symbol}, 原因: {trade['exit_reason']}, 盈亏: {trade['pnl']:.2f}")
+                            # 发送推送通知
+                            if push_service:
+                                from app.models.user import User
+                                user = db.query(User).filter(User.id == user_id).first()
+                                if user:
+                                    if trade['exit_reason'] == 'stop_loss':
+                                        push_service.send_to_user(
+                                            user,
+                                            "止损触发",
+                                            f"{symbol} 止损触发，盈亏: {trade['pnl']:.2f}元",
+                                            "/home"
+                                        )
+                                    elif trade['exit_reason'] == 'take_profit':
+                                        push_service.send_to_user(
+                                            user,
+                                            "止盈触发",
+                                            f"{symbol} 止盈触发，盈亏: {trade['pnl']:.2f}元",
+                                            "/home"
+                                        )
+            except Exception as e:
+                logger.error(f"监控止盈止损失败: {e}")
         
         logger.info(f"策略执行完成: {symbol}")
         
@@ -342,9 +392,10 @@ def execute_strategy_ma_fallback(
         if direction and offset:
             account = executor.get_account()
             position = positions.get(tqsdk_symbol)
-            risk_config = symbol_config.get('risk', {})
+            risk_config = config.get('risk', {})
+            symbol_risk_config = symbol_config.get('risk', {})
             
-            if check_risk(account, position, tqsdk_symbol, volume, risk_config):
+            if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
                 order = executor.place_order(
                     symbol=tqsdk_symbol,
                     direction=direction,
@@ -354,6 +405,19 @@ def execute_strategy_ma_fallback(
                 if order:
                     executor.sync_to_db(db)
                     logger.info(f"下单成功: {symbol}, {order.order_id}")
+                    # 发送推送通知
+                    if push_service:
+                        from app.models.user import User
+                        user = db.query(User).filter(User.id == user_id).first()
+                        if user:
+                            direction_str = "买入" if direction == "BUY" else "卖出"
+                            offset_str = "开仓" if offset == "OPEN" else "平仓"
+                            push_service.send_to_user(
+                                user,
+                                "交易执行成功",
+                                f"{symbol} {direction_str} {offset_str} {volume}手",
+                                "/home"
+                            )
                 return order
         
         return None

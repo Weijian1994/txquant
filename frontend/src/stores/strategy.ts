@@ -5,7 +5,7 @@ import { getStrategies } from '../api/strategy'
 
 const defaultConfig: StrategyConfigData = {
   symbols: [],
-  risk: { max_position_per_symbol: 10, daily_loss_limit: 5000 },
+  risk: { max_position_stock: 10, max_position_future: 10, daily_loss_limit: 5000 },
 }
 
 export const useStrategyStore = defineStore('strategy', () => {
@@ -14,8 +14,13 @@ export const useStrategyStore = defineStore('strategy', () => {
   async function fetchConfig() {
     const { data } = await getStrategies()
     if (data.code === 0 && data.data) {
+      // 确保每个品种都有默认的mode属性设置为'sim'
+      const symbolsWithMode = (data.data.symbols || []).map(symbol => ({
+        ...symbol,
+        mode: symbol.mode || 'sim'
+      }))
       config.value = {
-        symbols: data.data.symbols || [],
+        symbols: symbolsWithMode,
         risk: data.data.risk || defaultConfig.risk,
         status: data.data.status,
       }

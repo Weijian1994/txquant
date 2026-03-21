@@ -759,9 +759,10 @@ class TradeExecutor:
             # 计算手续费
             entry_fee = self._calculate_fee(entry_price, position_sizing.position_size, instrument_type)
             
-            # 转换仓位大小为整数（股票以股为单位）
+            # 转换仓位大小为整数（股票以股为单位，1手=100股）
             if instrument_type == 'stock':
-                position_size = int(round(position_sizing.position_size))
+                # 计算股数，确保是100的整数倍（1手=100股）
+                position_size = int(round(position_sizing.position_size / 100)) * 100
             else:
                 position_size = position_sizing.position_size
             

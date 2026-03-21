@@ -72,13 +72,17 @@ async def get_strategies(
     
     row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
     if not row:
-        data = {"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}, "status": "paused"}
+        data = {"symbols": [], "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}, "status": "paused"}
         # 缓存1小时
         cache.set(cache_key, data, expire=3600)
         return ApiResponse(code=0, msg="success", data=data)
-    data = dict(row.config) if isinstance(row.config, dict) else {"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}}
+    data = dict(row.config) if isinstance(row.config, dict) else {"symbols": [], "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}}
     data.setdefault("symbols", [])
-    data.setdefault("risk", {"max_position_per_symbol": 10, "daily_loss_limit": 5000})
+    data.setdefault("risk", {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000})
+    # 为每个品种设置默认模式为模拟盘
+    for symbol in data["symbols"]:
+        if "mode" not in symbol:
+            symbol["mode"] = "sim"
     data["status"] = row.status.value
     # 缓存1小时
     cache.set(cache_key, data, expire=3600)
@@ -147,7 +151,7 @@ async def start_all(
         return ApiResponse(code=1003, msg="密码错误", data=None)
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
     if not row:
-        row = Strategy(user_id=user.id, config={"symbols": [], "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000}}, status=StrategyStatus.running)
+        row = Strategy(user_id=user.id, config={"symbols": [], "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}}, status=StrategyStatus.running)
         db.add(row)
     else:
         row.status = StrategyStatus.running

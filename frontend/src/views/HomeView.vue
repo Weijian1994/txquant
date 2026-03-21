@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
+import { showToast, Collapse, CollapseItem } from 'vant'
 import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions } from '../api/user'
 import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/strategy'
 import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWebSocket'
@@ -53,12 +53,40 @@ const modeTags = ref<Array<{ label: string; type: 'sim' | 'live' }>>([])
  * @returns 格式化后的金额字符串
  */
 function formatMoney(n: number) {
-  return '¥' + n.toLocaleString('zh-CN', { maximumFractionDigits: 0 })
+  return '¥' + n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
+
+/**
+ * 格式化手续费
+ * @param fee 手续费数值
+ * @returns 格式化后的手续费字符串
+ */
+function formatFee(fee: number): string {
+  const absFee = Math.abs(fee)
+  if (absFee >= 10000) {
+    return '¥' + (absFee / 10000).toFixed(2) + '万'
+  }
+  return '¥' + absFee.toFixed(2)
+}
+
+/**
+ * 格式化盈亏
+ * @param pl 盈亏数值
+ * @returns 格式化后的盈亏字符串
+ */
+function formatPL(pl: number): string {
+  const absPL = Math.abs(pl)
+  const sign = pl >= 0 ? '+' : ''
+  if (absPL >= 10000) {
+    return sign + (absPL / 10000).toFixed(2) + '万'
+  }
+  return sign + absPL.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
 const todayPnlText = computed(() => {
   const n = todayPnl.value
-  if (n >= 0) return '+' + n.toLocaleString('zh-CN')
-  return n.toLocaleString('zh-CN')
+  if (n >= 0) return '+' + n.toFixed(2)
+  return n.toFixed(2)
 })
 const todayPnlClass = computed(() => (todayPnl.value >= 0 ? 'profit-positive' : 'profit-negative'))
 
@@ -109,7 +137,7 @@ watch(() => userStore.token, (newToken) => {
 async function refreshStrategyStatus() {
   try {
     const r = await getStrategies()
-    if (r.data.code === 0 && r.data.data?.status) {
+    if (r.data?.code === 0 && r.data?.data?.status) {
       strategyStatus.value = r.data.data.status === 'running' ? 'running' : 'paused'
     }
   } catch (error) {
@@ -151,18 +179,18 @@ async function onStrategyPwdConfirm(password: string) {
   try {
     await withLoading(async () => {
       if (forWhat === 'start') {
-        const r = await startAllStrategies(password)
-        if (r.data.code === 0) {
-          strategyStatus.value = 'running'
-          showToast('操作成功')
-        } else showToast(r.data.msg || '操作失败')
-      } else if (forWhat === 'pause') {
-        const r = await pauseAllStrategies(password)
-        if (r.data.code === 0) {
-          strategyStatus.value = 'paused'
-          showToast('操作成功')
-        } else showToast(r.data.msg || '操作失败')
-      }
+          const r = await startAllStrategies(password)
+          if (r.data?.code === 0) {
+            strategyStatus.value = 'running'
+            showToast('操作成功')
+          } else showToast(r.data?.msg || '操作失败')
+        } else if (forWhat === 'pause') {
+          const r = await pauseAllStrategies(password)
+          if (r.data?.code === 0) {
+            strategyStatus.value = 'paused'
+            showToast('操作成功')
+          } else showToast(r.data?.msg || '操作失败')
+        }
     }, { message: '执行操作中...' })
   } catch (error) {
     console.error('策略操作失败:', error)
@@ -176,13 +204,26 @@ function togglePositionSelect(symbol: string) {
   else selectedSymbols.value = [...selectedSymbols.value, symbol]
 }
 
+// 展开/折叠状态
+const expandedPositions = ref<string[]>([])
+
+// 切换展开/折叠状态
+function togglePositionExpand(symbol: string) {
+  const index = expandedPositions.value.indexOf(symbol)
+  if (index > -1) {
+    expandedPositions.value.splice(index, 1)
+  } else {
+    expandedPositions.value.push(symbol)
+  }
+}
+
 // 使用计算属性缓存持仓盈亏信息
 const positionData = computed(() => {
   return positions.value.map(pos => {
     const pnl = pos.unrealized_pnl
     return {
       ...pos,
-      pnlText: typeof pnl === 'number' ? (pnl >= 0 ? `+${pnl}` : String(pnl)) : '',
+      pnlText: typeof pnl === 'number' ? (pnl >= 0 ? `+${pnl.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}` : String(pnl.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','))) : '',
       pnlClass: typeof pnl === 'number' ? (pnl >= 0 ? 'profit-positive' : 'profit-negative') : ''
     }
   })
@@ -228,11 +269,11 @@ async function onClosePwdConfirm(password: string) {
   try {
     await withLoading(async () => {
       const r = await closePositions(selectedSymbols.value, password)
-      if (r.data.code === 0) {
-        showToast('操作成功')
-        selectedSymbols.value = []
-        await refreshPositions()
-      } else showToast(r.data.msg || '平仓失败')
+        if (r.data?.code === 0) {
+          showToast('操作成功')
+          selectedSymbols.value = []
+          await refreshPositions()
+        } else showToast(r.data?.msg || '平仓失败')
     }, { message: '平仓中...' })
   } catch (error) {
     console.error('平仓操作失败:', error)
@@ -323,6 +364,21 @@ onUnmounted(() => {
     wsInstance.disconnect()
   }
 })
+
+// 刷新页面
+function reloadPage() {
+  window.location.reload()
+}
+
+// 计算盈亏百分比
+function calculatePlPercent(pos: any): string {
+  if (!pos.entry_price || pos.entry_price === 0) {
+    return '0.00%'
+  }
+  const pl = pos.unrealized_pnl || 0
+  const percent = (pl / (pos.entry_price * (pos.volume || 1))) * 100
+  return percent >= 0 ? `+${percent.toFixed(2)}%` : `${percent.toFixed(2)}%`
+}
 </script>
 
 <template>
@@ -338,7 +394,7 @@ onUnmounted(() => {
     <!-- 错误提示 -->
     <div v-if="error" class="error-message">
       {{ error }}
-      <button class="retry-button" @click="window.location.reload()">重试</button>
+      <button class="retry-button" @click="reloadPage">重试</button>
     </div>
     
     <div class="header">
@@ -381,36 +437,64 @@ onUnmounted(() => {
       <span>当前持仓</span>
       <span class="muted">{{ positions.length }} 笔</span>
     </div>
-    <div class="card position-list" ref="positionListRef">
-      <template v-if="positions.length">
-        <div
-          v-for="(pos, i) in visiblePositions"
-          :key="(pos.symbol as string) ?? i"
-          class="position-item"
-          @click="togglePositionSelect((pos.symbol as string) ?? '')"
-        >
-          <input
-            type="checkbox"
-            class="position-checkbox"
-            :checked="selectedSymbols.includes((pos.symbol as string) ?? '')"
-            @change="togglePositionSelect((pos.symbol as string) ?? '')"
-            @click.stop
-          />
-          <div class="pos-content">
-            <div class="pos-left">
-              <span class="symbol">{{ pos.symbol }}</span>
-              <span class="direction-tag">{{ pos.direction === 'long' ? '多' : '空' }}</span>
-              <span class="pos-detail">{{ pos.volume ?? 0 }}{{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '股' : '手' }}</span>
-              <span class="pos-mode-tag" :class="pos.mode === 'real' ? 'live' : 'sim'">
-                {{ pos.mode === 'real' ? '实盘' : '模拟' }}
-              </span>
+    <div class="positions-section">
+        <div class="positions-list" ref="positionListRef">
+          <template v-if="positions.length">
+            <div
+              v-for="(pos, i) in visiblePositions"
+              :key="(pos.symbol as string) ?? i"
+              class="position-card"
+            >
+              <div class="card-check">
+                <input
+                  type="checkbox"
+                  class="position-checkbox"
+                  :checked="selectedSymbols.includes((pos.symbol as string) ?? '')"
+                  @change="togglePositionSelect((pos.symbol as string) ?? '')"
+                  @click.stop
+                />
+              </div>
+              <div class="card-info">
+                <div class="row-symbol">
+                  <span class="symbol-name">{{ pos.symbol }} {{ pos.name || '' }}</span>
+                  <span class="direction" :class="pos.direction === 'long' ? 'long' : 'short'">
+                    {{ pos.direction === 'long' ? '多' : '空' }}
+                  </span>
+                  <span class="sim-tag">{{ pos.mode === 'real' ? '实盘' : '模拟' }}</span>
+                  <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
+                    {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
+                  </span>
+                </div>
+                <div class="data-grid">
+                  <div class="data-item">
+                    <div class="data-label">💰 开仓均价</div>
+                    <div class="data-value">¥{{ (pos.entry_price ?? 0).toFixed(2) }}</div>
+                  </div>
+                  <div class="data-item">
+                    <div class="data-label">📦 持仓数量</div>
+                    <div class="data-value">{{ (pos.volume ?? 0).toLocaleString() }}{{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '股' : '手' }}</div>
+                  </div>
+                  <div class="data-item">
+                    <div class="data-label">📊 最新价</div>
+                    <div class="data-value">¥{{ (pos.current_price ?? 0).toFixed(2) }}</div>
+                  </div>
+                  <div class="data-item">
+                    <div class="data-label">💸 手续费</div>
+                    <div class="data-value">{{ formatFee(pos.fee ?? 0) }}</div>
+                  </div>
+                </div>
+                <div class="profit-loss-row">
+                  <div>
+                    <div class="data-label" style="margin-bottom: 4px;">浮动盈亏</div>
+                    <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <span v-if="pos.pnlText" class="pos-pnl" :class="pos.pnlClass">{{ pos.pnlText }}</span>
-          </div>
+          </template>
+          <div v-else class="muted position-empty">暂无持仓</div>
         </div>
-      </template>
-      <div v-else class="muted position-empty">暂无持仓</div>
-    </div>
+      </div>
     <button class="btn-danger" @click="openClosePwd">平仓所选 ({{ selectedSymbols.length }})</button>
 
     <PasswordConfirmDialog
@@ -426,7 +510,7 @@ onUnmounted(() => {
 /* 页面样式 */
 .page {
   min-height: 100%;
-  padding: 20px;
+  padding: 16px;
   background: #ffffff;
   font-family: var(--font-family);
   box-sizing: border-box;
@@ -726,110 +810,335 @@ onUnmounted(() => {
 
 /* 持仓列表 */
 .position-list {
-  max-height: 300px;
+  max-height: 400px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  padding-right: 8px;
 }
 
+/* 持仓项目 */
 .position-item {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 0;
-  border-bottom: 1px solid #e2e8f0;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  -webkit-tap-highlight-color: transparent;
+  align-items: flex-start;
+  padding: 12px 0;
+  border-bottom: 1px solid #f1f5f9;
 }
 
 .position-item:last-child {
   border-bottom: none;
 }
 
-.position-item:active {
-  background: #f8fafc;
-  border-radius: 12px;
-  padding-left: 8px;
-  padding-right: 8px;
+.pos-content {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0 10px;
 }
 
 .position-checkbox {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
   accent-color: var(--color-primary);
   border-radius: var(--radius-sm);
   cursor: pointer;
-}
-
-.pos-content {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.pos-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin-right: 2px;
 }
 
 .symbol {
   font-weight: 600;
   color: var(--color-text-primary);
-  font-size: 16px;
+  font-size: 14px;
+  flex-shrink: 1;
+  min-width: 60px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .direction-tag {
-  background: var(--color-bg-lighter);
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  font-weight: 600;
+  padding: 3px 6px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  flex-shrink: 0;
+  transition: all 0.3s ease;
+}
+
+.direction-tag.long {
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  border: 1px solid rgba(220, 38, 38, 0.2);
+}
+
+.direction-tag.short {
+  background: rgba(5, 150, 105, 0.1);
+  color: #059669;
+  border: 1px solid rgba(5, 150, 105, 0.2);
 }
 
 .pos-detail {
-  font-size: 14px;
+  font-size: 12px;
   color: var(--color-text-muted);
+  flex-shrink: 0;
+  margin-left: 2px;
+  white-space: nowrap;
 }
 
 .pos-mode-tag {
   font-size: 11px;
-  padding: 2px 8px;
-  border-radius: var(--radius-full);
-  font-weight: 600;
+  padding: 3px 6px;
+  border-radius: 10px;
+  font-weight: 500;
+  flex-shrink: 0;
+  margin-left: 2px;
 }
 
 .pos-mode-tag.sim {
-  background: #dbeafe;
-  color: var(--color-primary);
+  background: rgba(59, 130, 246, 0.1);
+  color: #3b82f6;
+  border: 1px solid rgba(59, 130, 246, 0.2);
 }
 
 .pos-mode-tag.live {
-  background: #fee2e2;
-  color: var(--color-danger);
+  background: rgba(220, 38, 38, 0.1);
+  color: #dc2626;
+  border: 1px solid rgba(220, 38, 38, 0.2);
 }
 
 .pos-pnl {
   font-weight: 600;
+  font-size: 13px;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+}
+
+.positions-section {
+  margin: 0 0 20px 0;
+}
+
+.positions-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 12px;
+  padding: 0 4px;
+}
+
+.positions-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+
+.positions-count {
+  background: #e4e9f0;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #3e5a76;
+}
+
+.positions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.position-card {
+  background: white;
+  border-radius: 16px;
+  padding: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transition: all 0.2s;
+  border: 1px solid #edf2f7;
+  display: flex;
+  gap: 10px;
+}
+
+.card-check {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 2px;
+}
+
+.card-check input {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  accent-color: #e85d5d;
+}
+
+.card-info {
+  flex: 1;
+}
+
+.row-symbol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.symbol-name {
+  font-weight: 700;
+  font-size: 15px;
+  color: #1e2f3e;
+}
+
+.direction {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 16px;
+  background: #eef2ff;
+}
+
+.direction.long {
+  background: #ffeaea;
+  color: #e85d5d;
+}
+
+.direction.short {
+  background: #e6f7ec;
+  color: #2e7d32;
+}
+
+.sim-tag {
+  background: #f0f2f5;
+  color: #5a6e8a;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 12px;
+  font-weight: 500;
+}
+
+.data-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 12px;
+  background: #fafcff;
+  padding: 10px;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+
+.data-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.data-label {
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: #7c8ba0;
+  letter-spacing: 0.3px;
+}
+
+.data-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e2f3e;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.profit-loss-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #ecf3fa;
+}
+
+.pl-amount {
+  font-weight: 700;
   font-size: 16px;
 }
 
-.pos-pnl.profit-positive {
-  color: var(--color-danger);
+.pl-positive {
+  color: #e85d5d;
 }
 
-.pos-pnl.profit-negative {
-  color: var(--color-success);
+.pl-negative {
+  color: #2e9b6b;
+}
+
+.pl-percent {
+  background: #f0f4fa;
+  padding: 3px 10px;
+  border-radius: 24px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pl-percent.pl-positive {
+  background: #ffeaea;
+  color: #e85d5d;
+}
+
+.pl-percent.pl-negative {
+  background: #e6f7ef;
+  color: #2e7d32;
 }
 
 .position-empty {
   text-align: center;
   padding: 40px 20px;
-  color: #94a3b8;
+  color: #8a99ae;
   font-size: 14px;
+}
+
+/* 响应式设计 */
+@media (max-width: 480px) {
+  .data-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+  
+  .row-symbol {
+    gap: 6px;
+  }
+  
+  .symbol-name {
+    font-size: 14px;
+  }
+  
+  .direction {
+    font-size: 11px;
+    padding: 2px 8px;
+  }
+  
+  .sim-tag {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+  
+  .data-label {
+    font-size: 10px;
+  }
+  
+  .data-value {
+    font-size: 14px;
+  }
+  
+  .pl-amount {
+    font-size: 16px;
+  }
+  
+  .pl-percent {
+    font-size: 12px;
+    padding: 3px 10px;
+  }
 }
 
 /* 平仓按钮 */
@@ -1053,12 +1362,15 @@ onUnmounted(() => {
     font-size: 15px;
   }
   
-  .position-item {
-    padding: 14px 0;
-    gap: 12px;
+  .position-card {
+    margin-bottom: 10px;
   }
   
-  .pos-left {
+  .position-header {
+    padding: 14px 16px;
+  }
+  
+  .pos-header-left {
     gap: 8px;
   }
   
@@ -1066,8 +1378,30 @@ onUnmounted(() => {
     font-size: 15px;
   }
   
+  .direction-tag {
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+  
+  .pos-detail {
+    font-size: 13px;
+  }
+  
   .pos-pnl {
     font-size: 15px;
+  }
+  
+  .position-body.expanded {
+    padding: 14px 16px;
+  }
+  
+  .pos-price-value {
+    font-size: 14px;
+  }
+  
+  .btn-secondary {
+    padding: 6px 14px;
+    font-size: 13px;
   }
   
   .btn-danger {
