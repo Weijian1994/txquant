@@ -33,9 +33,71 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/service-worker.js')
       .then((registration) => {
         console.log('Service Worker 注册成功:', registration.scope);
+        // 检查是否已登录，如果已登录则请求推送通知权限
+        const token = localStorage.getItem('token');
+        if (token) {
+          requestNotificationPermission(registration);
+        }
       })
       .catch((error) => {
         console.log('Service Worker 注册失败:', error);
       });
   });
+}
+
+// 请求通知权限并订阅推送
+async function requestNotificationPermission(registration: ServiceWorkerRegistration) {
+  try {
+    // 请求通知权限
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+      console.log('通知权限已授予');
+      
+      // 生成VAPID公钥（从后端获取）
+      const publicKey = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+pg5DdhbTdlSU1nh+kDAW6Oc0zd2L6XKSX40ZKbPAURYYHbvM/xl9vLLh1TqLUBTMBsSWOVljPeJR0SuWfKfAg==';
+      
+      // 获取推送订阅
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey)
+      });
+      
+      // 发送订阅信息到后端
+      const token = localStorage.getItem('token');
+      if (token) {
+        const response = await fetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(subscription)
+        });
+        
+        if (response.ok) {
+          console.log('推送订阅成功');
+        } else {
+          console.log('推送订阅失败:', await response.json());
+        }
+      }
+    } else {
+      console.log('通知权限被拒绝');
+    }
+  } catch (error) {
+    console.error('推送通知设置失败:', error);
+  }
+}
+
+// 辅助函数：将base64字符串转换为Uint8Array
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding)
+    .replace(/-/g, '+')
+    .replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
 }

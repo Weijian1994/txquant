@@ -69,6 +69,99 @@ const reportForm = ref({
 })
 const agreementChecked = ref(false)
 
+// 推送通知设置
+const pushNotificationsEnabled = ref(false)
+const notificationSettings = ref({
+  tradeExecution: true,
+  profitLoss: true
+})
+
+// 加载通知设置
+async function loadNotificationSettings() {
+  try {
+    // 优先从后端加载设置
+    const token = localStorage.getItem('token')
+    if (token) {
+      const response = await fetch('/api/push/status', {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      })
+      if (response.ok) {
+        const data = await response.json()
+        if (data.notification_settings) {
+          pushNotificationsEnabled.value = data.notification_settings.enabled || false
+          notificationSettings.value = {
+            tradeExecution: data.notification_settings.tradeExecution ?? true,
+            profitLoss: data.notification_settings.profitLoss ?? true
+          }
+          // 同时更新本地存储
+          const settings = {
+            enabled: pushNotificationsEnabled.value,
+            tradeExecution: notificationSettings.value.tradeExecution,
+            profitLoss: notificationSettings.value.profitLoss
+          }
+          localStorage.setItem('notificationSettings', JSON.stringify(settings))
+          return
+        }
+      }
+    }
+    // 后端加载失败，从本地存储加载
+    const savedSettings = localStorage.getItem('notificationSettings')
+    if (savedSettings) {
+      const settings = JSON.parse(savedSettings)
+      pushNotificationsEnabled.value = settings.enabled || false
+      notificationSettings.value = {
+        tradeExecution: settings.tradeExecution ?? true,
+        profitLoss: settings.profitLoss ?? true
+      }
+    }
+  } catch (error) {
+    console.error('加载通知设置失败:', error)
+    // 加载失败时使用默认设置
+    pushNotificationsEnabled.value = false
+    notificationSettings.value = {
+      tradeExecution: true,
+      profitLoss: true
+    }
+  }
+}
+
+// 保存通知设置
+async function saveNotificationSettings() {
+  try {
+    const settings = {
+      enabled: pushNotificationsEnabled.value,
+      tradeExecution: notificationSettings.value.tradeExecution,
+      profitLoss: notificationSettings.value.profitLoss
+    }
+    // 保存到本地存储
+    localStorage.setItem('notificationSettings', JSON.stringify(settings))
+    // 同步到后端
+    const token = localStorage.getItem('token')
+    if (token) {
+      const response = await fetch('/api/push/notification-settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(settings)
+      })
+      if (!response.ok) {
+        console.error('同步通知设置到后端失败:', await response.json())
+      }
+    }
+  } catch (error) {
+    console.error('保存通知设置失败:', error)
+  }
+}
+
+// 监听通知设置变化
+watch([pushNotificationsEnabled, notificationSettings], () => {
+  saveNotificationSettings()
+}, { deep: true })
+
 // 缓存计算结果
 const bindingCount = computed(() => {
   const future = accountFuture.value?.account_id ? 1 : 0
@@ -119,6 +212,9 @@ const agreementCheckedStock = ref(false)
 
 onMounted(async () => {
   try {
+    // 加载通知设置
+    await loadNotificationSettings()
+    
     // 尝试从本地存储获取缓存数据
     const cachedData = localStorage.getItem('profileData')
     if (cachedData) {
@@ -663,10 +759,10 @@ async function submitStockReportViaApp() {
           </div>
         </div>
       </div>
-      <div class="menu-item" @click="openReportModal"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportData ? '已填写' : '去填写' }}</span></div>
-      <div class="menu-item" @click="openAgreementModal"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSigned ? '已签署' : '未签署' }}</span></div>
-      <div class="menu-item" @click="openTestRecordModal"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ hasTestRecord ? '已上传' : '0个文件' }}</span></div>
-      <div class="menu-item" @click="openConfirmationModal"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ hasConfirmation ? '已上传' : '未上传' }}</span></div>
+      <div class="menu-item menu-item-no-arrow" @click="openReportModal"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportData ? '已填写' : '去填写' }}</span></div>
+      <div class="menu-item menu-item-no-arrow" @click="openAgreementModal"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSigned ? '已签署' : '未签署' }}</span></div>
+      <div class="menu-item menu-item-no-arrow" @click="openTestRecordModal"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ hasTestRecord ? '已上传' : '0个文件' }}</span></div>
+      <div class="menu-item menu-item-no-arrow" @click="openConfirmationModal"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ hasConfirmation ? '已上传' : '未上传' }}</span></div>
     </div>
     <div v-show="complianceTab === 'stock'" class="compliance-menu">
       <div class="card" style="border-left: 4px solid #10b981;">
@@ -686,19 +782,52 @@ async function submitStockReportViaApp() {
           </div>
         </div>
       </div>
-      <div class="menu-item" @click="openReportModalStock"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportDataStock ? '已提交' : '去提交' }}</span></div>
-      <div class="menu-item" @click="openAgreementModalStock"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSignedStock ? '已签署' : '未签署' }}</span></div>
+      <div class="menu-item menu-item-no-arrow" @click="openReportModalStock"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportDataStock ? '已提交' : '去提交' }}</span></div>
+      <div class="menu-item menu-item-no-arrow" @click="openAgreementModalStock"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSignedStock ? '已签署' : '未签署' }}</span></div>
     </div>
     <div class="card" style="margin-top: 12px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
         <div class="menu-left" style="font-weight:600; color:#0f172a;">🔐 账号安全</div>
       </div>
-      <div class="menu-item" style="border-bottom: none;" @click="openPasswordFor('password')">
+      <div class="menu-item menu-item-no-arrow" style="border-bottom: none;" @click="openPasswordFor('password')">
         <span class="menu-left">修改登录密码</span>
-        <span class="menu-right"></span>
       </div>
     </div>
-    <div class="menu-item" @click="goBacktest"><span class="menu-left">📊 回测任务</span><span class="menu-right">新建</span></div>
+    <div class="card" style="margin-top: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <div class="push-notification-title">
+          <span>🔔</span>
+          <span>推送通知</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" v-model="pushNotificationsEnabled" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div v-show="pushNotificationsEnabled" class="notification-settings">
+        <div class="menu-item menu-item-no-arrow" style="border-bottom: 1px solid #f1f5f9;">
+          <div class="menu-left">
+            <span>止盈止损</span>
+            <span class="menu-desc">接收止盈和止损触发通知</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" v-model="notificationSettings.profitLoss" />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="menu-item menu-item-no-arrow" style="border-bottom: none;">
+          <div class="menu-left">
+            <span>交易执行</span>
+            <span class="menu-desc">接收开仓、平仓等交易执行通知</span>
+          </div>
+          <label class="switch">
+            <input type="checkbox" v-model="notificationSettings.tradeExecution" />
+            <span class="slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="menu-item menu-item-no-arrow" @click="goBacktest"><span class="menu-left">📊 回测任务</span><span class="menu-right">新建</span></div>
     <button class="btn-danger" @click="logout">退出登录</button>
 
     <PasswordConfirmDialog
@@ -1152,7 +1281,7 @@ async function submitStockReportViaApp() {
   overflow: hidden;
 }
 
-.menu-item::after {
+.menu-item:not(.menu-item-no-arrow)::after {
   content: '';
   position: absolute;
   right: 0;
@@ -1172,14 +1301,24 @@ async function submitStockReportViaApp() {
   border-bottom: none;
 }
 
-.menu-item:hover {
+.menu-item:not(.menu-item-no-arrow):hover {
   background: var(--color-bg-lighter);
   padding-left: calc(var(--space-lg) + 8px);
 }
 
-.menu-item:hover::after {
+.menu-item:not(.menu-item-no-arrow):hover::after {
   opacity: 1;
   right: var(--space-md);
+}
+
+.menu-item.menu-item-no-arrow:hover {
+  background: var(--color-bg-lighter);
+  padding-left: var(--space-lg);
+}
+
+.notification-settings .menu-item.menu-item-no-arrow:hover {
+  background: var(--color-bg-white);
+  padding-left: var(--space-md);
 }
 
 .menu-item:active {
@@ -1193,6 +1332,108 @@ async function submitStockReportViaApp() {
   gap: var(--space-md);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-md);
+}
+
+/* 通知设置菜单样式 */
+.notification-settings {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border-light);
+}
+
+.notification-settings .menu-item {
+  padding: var(--space-md);
+  cursor: default;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 -var(--space-md);
+}
+
+.notification-settings .menu-item::after {
+  display: none;
+}
+
+.notification-settings .menu-item:hover {
+  background: var(--color-bg-white);
+  padding-left: var(--space-md);
+}
+
+.notification-settings .menu-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  flex: 1;
+}
+
+.menu-desc {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+/* 开关样式优化 */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 56px;
+  height: 32px;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--color-border);
+  transition: var(--transition-normal);
+  border-radius: 32px;
+  border: 1px solid var(--color-border);
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 24px;
+  width: 24px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: var(--transition-normal);
+  border-radius: 50%;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+input:checked + .slider {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 8px rgba(37, 99, 235, 0.1);
+}
+
+input:checked + .slider:before {
+  transform: translateX(24px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+/* 推送通知标题样式 */
+.push-notification-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
   font-size: var(--font-size-md);
 }
 
@@ -1351,6 +1592,63 @@ input[type="checkbox"] {
 
 input[type="checkbox"]:hover {
   transform: scale(1.1);
+}
+
+/* 开关控件 */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #e2e8f0;
+  transition: .4s;
+  border-radius: 34px;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: .4s;
+  border-radius: 50%;
+}
+
+input:checked + .slider {
+  background-color: var(--color-primary);
+}
+
+input:checked + .slider:before {
+  transform: translateX(20px);
+}
+
+.slider:hover {
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.3);
+}
+
+/* 通知设置 */
+.notification-settings {
+  margin-top: 12px;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 8px;
 }
 
 /* 覆盖 van-popup 样式 */
