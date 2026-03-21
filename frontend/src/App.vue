@@ -3,6 +3,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, ref, provide, watch, nextTick } from 'vue'
 import BottomNav from './components/BottomNav.vue'
 import PwaInstallPrompt from './components/PwaInstallPrompt.vue'
+import AddToHomeScreen from './components/AddToHomeScreen.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,6 +50,8 @@ watch(() => route.path, async () => {
     </div>
     <!-- PWA安装提示 -->
     <PwaInstallPrompt />
+    <!-- 添加到主屏幕引导 -->
+    <AddToHomeScreen />
   </div>
 </template>
 
