@@ -104,6 +104,8 @@ export default defineConfig({
         compact: true,
       },
     },
+    // 输出到 backend/static 目录
+    outDir: '../backend/static',
     // 启用CSS提取
     cssCodeSplit: true,
     // 启用sourcemap
