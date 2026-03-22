@@ -53,6 +53,39 @@ pytest
 - **备份**：建议每日备份 SQLite 文件（`DATABASE_URL` 指向的路径，默认 `./txquant.db`）与上传目录（`UPLOAD_DIR`，默认 `./uploads`）。示例（Linux）：`tar -czvf backup-$(date +%Y%m%d).tar.gz txquant.db uploads/`；可用 cron 定时执行。
 - **迁移**：生产环境发布时在项目根目录执行 `alembic upgrade head` 应用待执行的迁移。**回滚**：先备份数据库后执行 `alembic downgrade -1`（回退一个版本）。建议每次迁移前先备份数据库。
 
+## 推送通知（Web Push）
+
+支持 iOS Safari PWA 推送通知，用于交易提醒（止盈止损、开仓平仓）。
+
+### 首次部署配置
+
+1. **生成 VAPID 密钥**（必需）：
+   ```bash
+   python scripts/generate_vapid_keys.py
+   ```
+   生成的 `vapid_keys.txt` 包含公钥和私钥，**不要提交到版本控制**。
+
+2. **前端构建**（输出到 backend/static）：
+   ```bash
+   cd ../frontend
+   npm install
+   npm run build
+   ```
+
+3. **HTTPS 配置**（必需）：
+   Web Push 要求 HTTPS，生产环境请配置 SSL 证书。
+
+### 环境变量
+
+- `VAPID_PRIVATE_KEY`：VAPID 私钥（可选，优先于文件）
+
+### 测试推送
+
+1. 在 iPhone Safari 打开应用
+2. 添加到主屏幕（PWA）
+3. 登录后自动请求通知权限
+4. 执行交易或触发止盈止损时收到推送
+
 ## 策略引擎
 
 独立进程占位见 `engine/runner.py`。完整实现需按设计文档接入 TQSDK、轮询策略表、调用策略核心并写回 DB。部署时可用 supervisor 或 systemd 守护，崩溃自动重启（示例见 `deploy/supervisor_engine.conf`）。
