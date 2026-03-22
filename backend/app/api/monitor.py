@@ -81,7 +81,6 @@ async def resolve_alert(
 async def health_check():
     """健康检查"""
     try:
-        # 检查系统状态
         system_metrics = monitor.get_metrics().get("system", {})
         return ApiResponse(
             code=0,
@@ -97,4 +96,72 @@ async def health_check():
             code=1005,
             msg=f"健康检查失败: {str(e)}",
             data={"status": "unhealthy"}
+        )
+
+
+@router.get("/price-service", response_model=ApiResponse)
+async def get_price_service_status(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    """获取价格服务状态"""
+    try:
+        from app.services.price_service_v2 import get_price_service_v2
+        from app.core.cache import cache
+        
+        ps = get_price_service_v2()
+        
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "is_running": ps.is_running,
+                "subscribed_symbols": list(ps.subscribed_symbols),
+                "subscribed_count": len(ps.subscribed_symbols),
+                "price_cache_size": len(ps.price_cache),
+                "redis_connected": cache.redis is not None
+            }
+        )
+    except Exception as e:
+        return ApiResponse(
+            code=1005,
+            msg=f"获取价格服务状态失败: {str(e)}",
+            data=None
+        )
+
+
+@router.get("/websocket", response_model=ApiResponse)
+async def get_websocket_status(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    """获取 WebSocket 连接状态"""
+    try:
+        from app.api.ws_v2 import connections, MAX_CONNECTIONS_PER_USER
+        
+        total_connections = sum(len(conns) for conns in connections.values())
+        user_count = len(connections)
+        
+        user_connections = [
+            {"user_id": uid, "connection_count": len(conns)}
+            for uid, conns in connections.items()
+        ]
+        
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "total_connections": total_connections,
+                "unique_users": user_count,
+                "max_connections_per_user": MAX_CONNECTIONS_PER_USER,
+                "user_connections": user_connections
+            }
+        )
+    except Exception as e:
+        return ApiResponse(
+            code=1005,
+            msg=f"获取 WebSocket 状态失败: {str(e)}",
+            data=None
         )

@@ -11,6 +11,9 @@ from app.core.security import verify_password
 from app.core.encrypt import encrypt_account_password, decrypt_account_password
 from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
+import logging
+
+logger = logging.getLogger(__name__)
 
 # 延迟导入，避免启动时失败
 EXECUTOR_AVAILABLE = False
@@ -124,7 +127,7 @@ async def put_future_account(
     except ValueError as e:
         return ApiResponse(code=1004, msg=str(e), data=None)
     except Exception as e:
-        print(f"保存期货账户失败: {e}")
+        logger.error(f"保存期货账户失败: {e}")
         return ApiResponse(code=1005, msg="保存失败，请稍后重试", data=None)
 
 
@@ -135,7 +138,7 @@ def test_future_account(body: FutureAccountTestRequest):
             return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
         
         # 记录CTP参数（供未来扩展使用）
-        print(f"测试连接CTP参数 - App ID: {body.ctp_app_id}, Auth Code: {body.ctp_auth_code}")
+        logger.debug(f"测试连接CTP参数 - App ID: {body.ctp_app_id}, Auth Code: {body.ctp_auth_code}")
         
         executor = get_executor()
         try:
@@ -155,12 +158,12 @@ def test_future_account(body: FutureAccountTestRequest):
             else:
                 return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
         except Exception as e:
-            print(f"测试连接异常: {e}")
+            logger.error(f"测试连接异常: {e}")
             return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
     except ValueError as e:
         return ApiResponse(code=1004, msg=str(e), data={"connected": False})
     except Exception as e:
-        print(f"测试期货账户失败: {e}")
+        logger.error(f"测试期货账户失败: {e}")
         return ApiResponse(code=1005, msg="测试失败，请稍后重试", data={"connected": False})
 
 
@@ -231,7 +234,7 @@ async def put_stock_account(
     except ValueError as e:
         return ApiResponse(code=1004, msg=str(e), data=None)
     except Exception as e:
-        print(f"保存股票账户失败: {e}")
+        logger.error(f"保存股票账户失败: {e}")
         return ApiResponse(code=1005, msg="保存失败，请稍后重试", data=None)
 
 
@@ -260,10 +263,10 @@ def test_stock_account(body: StockAccountTestRequest):
             else:
                 return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
         except Exception as e:
-            print(f"测试连接异常: {e}")
+            logger.error(f"测试连接异常: {e}")
             return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
     except ValueError as e:
         return ApiResponse(code=1004, msg=str(e), data={"connected": False})
     except Exception as e:
-        print(f"测试股票账户失败: {e}")
+        logger.error(f"测试股票账户失败: {e}")
         return ApiResponse(code=1005, msg="测试失败，请稍后重试", data={"connected": False})

@@ -65,18 +65,29 @@ class SystemMonitor:
             time.sleep(60)  # 每分钟收集一次
     
     def _collect_system_metrics(self):
-        """收集系统资源使用情况"""
+        """收集系统资源使用情况（非阻塞模式）"""
         try:
-            # CPU使用率
-            cpu_usage = psutil.cpu_percent(interval=1)
+            # CPU使用率 - 非阻塞模式（interval=None）
+            # 第一次调用会返回0，因为需要基准数据，后续调用会返回差值
+            cpu_usage = psutil.cpu_percent(interval=None)
+            
+            # 如果返回0，可能是第一次调用，尝试获取上次的值
+            if cpu_usage == 0 and "system" in self.metrics:
+                cpu_usage = self.metrics["system"].get("cpu_usage", 0)
+            
             # 内存使用率
             memory = psutil.virtual_memory()
             memory_usage = memory.percent
+            
             # 磁盘使用率
             disk = psutil.disk_usage('/')
             disk_usage = disk.percent
-            # 网络连接数
-            connections = len(psutil.net_connections())
+            
+            # 网络连接数（限制数量，避免过多时影响性能）
+            try:
+                connections = len(psutil.net_connections(kind='inet'))
+            except:
+                connections = 0
             
             self.metrics["system"] = {
                 "cpu_usage": cpu_usage,

@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     # 股票模拟账号
     stock_sim_account_id: str = "18978963066"
     stock_sim_password: str = "Aimbobox00!?"
+    # Redis 配置
+    redis_host: str = "localhost"
+    redis_port: int = 6379
+    redis_db: int = 0
+    redis_password: str = ""  # 默认无密码
+    redis_max_connections: int = 50  # 连接池最大连接数
+    # 告警通知配置
+    alert_type: str = "dingtalk"  # dingtalk / wecom
+    alert_webhook_url: str = ""  # 钉钉/企业微信机器人 Webhook
 
 
 settings = Settings()

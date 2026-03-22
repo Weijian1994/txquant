@@ -1,6 +1,7 @@
 import os
 import threading
 from datetime import datetime, timezone
+import logging
 from fastapi import APIRouter, Depends
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
@@ -14,6 +15,8 @@ from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.config import settings
 from engine.backtest_engine import get_backtest_engine
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/backtest", tags=["backtest"])
 
@@ -64,7 +67,7 @@ def run_backtest_async(task_id: int):
         db.commit()
         
     except Exception as e:
-        print(f"回测失败: {e}")
+        logger.error(f"回测失败: {e}")
         task.status = BacktestStatus.failed
         db.commit()
     finally:

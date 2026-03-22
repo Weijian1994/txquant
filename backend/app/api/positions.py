@@ -11,6 +11,9 @@ from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -27,7 +30,7 @@ try:
     from executor.stock_executor import get_stock_executor
     EXECUTOR_AVAILABLE = True
 except Exception as e:
-    print(f"执行器导入失败: {e}")
+    logger.warning(f"执行器导入失败: {e}")
     EXECUTOR_AVAILABLE = False
 
 router = APIRouter(prefix="/positions", tags=["positions"])
@@ -47,12 +50,6 @@ def get_positions(
     rows = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     
     data = []
-    # 延迟导入价格服务
-    price_service = None
-    try:
-        from app.main import price_service
-    except ImportError:
-        pass
     
     # 先收集需要更新的持仓ID和新价格
     positions_to_update = []
@@ -61,21 +58,25 @@ def get_positions(
         # 提取品种代码
         symbol = r.symbol.split('.')[1] if '.' in r.symbol else r.symbol
         
-        # 获取最新价格
+        # 从 Redis 获取最新价格
         current_price = r.current_price
-        if price_service:
-            latest_price = price_service.get_price(symbol)
-            if latest_price:
-                current_price = latest_price
-                # 计算新的浮动盈亏
-                new_unrealized_pnl = r.unrealized_pnl
-                if r.entry_price:
-                    if symbol.startswith('rb'):
-                        new_unrealized_pnl = (latest_price - r.entry_price) * r.volume * 10
-                    elif len(symbol) == 6 and symbol.isdigit():
-                        new_unrealized_pnl = (latest_price - r.entry_price) * r.volume
-                # 记录需要更新的持仓
-                positions_to_update.append((r.id, latest_price, new_unrealized_pnl))
+        try:
+            price_data = cache.get(f"price:{symbol}")
+            if price_data and isinstance(price_data, dict):
+                latest_price = price_data.get("price") or price_data.get("last_price")
+                if latest_price:
+                    current_price = latest_price
+                    # 计算新的浮动盈亏
+                    new_unrealized_pnl = r.unrealized_pnl
+                    if r.entry_price:
+                        if symbol.startswith('rb'):
+                            new_unrealized_pnl = (latest_price - r.entry_price) * r.volume * 10
+                        elif len(symbol) == 6 and symbol.isdigit():
+                            new_unrealized_pnl = (latest_price - r.entry_price) * r.volume
+                    # 记录需要更新的持仓
+                    positions_to_update.append((r.id, latest_price, new_unrealized_pnl))
+        except Exception as e:
+            pass
     
     # 批量更新数据库
     try:
@@ -86,7 +87,7 @@ def get_positions(
             })
         db.commit()
     except Exception as e:
-        print(f"更新价格失败: {e}")
+        logger.error(f"更新价格失败: {e}")
         db.rollback()
     
     # 重新获取更新后的数据，只查询需要的字段
@@ -313,10 +314,19 @@ def close_positions(
             if stock_executor.connected:
                 stock_executor.sync_to_db(db)
     except Exception as e:
-        print(f"同步数据失败: {e}")
+        logger.error(f"同步数据失败: {e}")
     
     # 清除缓存
     cache.delete(f"positions:{user.id}")
+    
+    # 通知价格服务 V2 持仓变化
+    try:
+        from app.services.price_service_v2 import get_price_service_v2
+        price_service_v2 = get_price_service_v2()
+        import asyncio
+        asyncio.create_task(price_service_v2.notify_position_change())
+    except Exception as e:
+        logger.debug(f"通知价格服务失败: {e}")
     
     log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
     return ApiResponse(code=0, msg="success", data={"results": results})

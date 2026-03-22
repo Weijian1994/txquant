@@ -24,7 +24,7 @@ from app.core.security import get_password_hash
 from app.core.cache import cache
 from app.models.user import User
 from app.services.push_service import PushService
-from app.services.price_service import get_price_service
+from app.services.price_service_v2 import get_price_service_v2
 
 
 # 全局服务实例
@@ -82,10 +82,10 @@ except Exception as e:
     print(f"❌ 导入orders模块失败: {e}")
 
 try:
-    from app.api import ws
-    print("✅ 导入ws模块成功")
+    from app.api import ws_v2 as ws
+    print("✅ 导入ws_v2模块成功")
 except Exception as e:
-    print(f"❌ 导入ws模块失败: {e}")
+    print(f"❌ 导入ws_v2模块失败: {e}")
 
 try:
     from app.api import monitor
@@ -152,19 +152,19 @@ async def lifespan(app: FastAPI):
     logger.info("初始化Redis缓存...")
     cache.init()
     
-    # 初始化价格服务
+    # 启动定时任务调度器（合规备份）
+    try:
+        from app.core.scheduler import start_scheduler
+        start_scheduler()
+    except Exception as e:
+        logger.error(f"定时任务调度器启动失败: {e}")
+    
+    # 初始化价格服务 V2（异步订阅模式）
     global price_service
     try:
-        price_service = get_price_service()
-        price_service.start()
-        logger.info("价格服务初始化成功")
-        
-        # 启动时更新持仓价格
-        db = SessionLocal()
-        try:
-            price_service.update_position_prices(db)
-        finally:
-            db.close()
+        price_service = get_price_service_v2()
+        await price_service.start()
+        logger.info("价格服务 V2 初始化成功")
     except Exception as e:
         logger.error(f"价格服务初始化失败: {e}")
     
@@ -178,6 +178,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"系统监控停止失败: {e}")
     
+    # 停止定时任务调度器
+    try:
+        from app.core.scheduler import stop_scheduler
+        stop_scheduler()
+    except Exception as e:
+        logger.error(f"定时任务调度器停止失败: {e}")
+    
     # 关闭Redis连接
     logger.info("关闭Redis连接...")
     cache.close()
@@ -185,7 +192,7 @@ async def lifespan(app: FastAPI):
     # 停止价格服务
     try:
         if price_service:
-            price_service.stop()
+            await price_service.stop()
             logger.info("价格服务已停止")
     except Exception as e:
         logger.error(f"价格服务停止失败: {e}")

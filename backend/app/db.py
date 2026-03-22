@@ -1,23 +1,31 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import StaticPool, QueuePool
 
 from app.config import settings
 
-# 为SQLite使用NullPool，避免连接池溢出问题
+# 数据库连接池配置
 if "sqlite" in settings.database_url:
+    # SQLite 使用 StaticPool 保持单一连接，避免频繁创建连接的开销
+    # check_same_thread=False 允许在多线程中使用同一连接
     engine = create_engine(
         settings.database_url,
         connect_args={"check_same_thread": False},
-        poolclass=NullPool
+        poolclass=StaticPool,
+        pool_pre_ping=True,  # 连接前检查连接是否有效
+        echo=False  # 生产环境关闭 SQL 日志
     )
 else:
-    # 对于其他数据库，使用更大的连接池
+    # 对于其他数据库（MySQL/PostgreSQL），使用 QueuePool
     engine = create_engine(
         settings.database_url,
+        poolclass=QueuePool,
         pool_size=10,
         max_overflow=20,
-        pool_timeout=60
+        pool_timeout=60,
+        pool_pre_ping=True,  # 连接前检查连接是否有效
+        pool_recycle=3600,  # 1小时后回收连接，避免连接超时
+        echo=False
     )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

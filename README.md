@@ -18,9 +18,10 @@
 
 ### 技术栈
 
-- **后端**：FastAPI、SQLAlchemy、JWT、WebSocket
+- **后端**：FastAPI、SQLAlchemy、JWT、WebSocket、TQSDK
 - **前端**：Vue 3、TypeScript、Vant、Pinia、Vue Router
 - **数据库**：SQLite（支持其他数据库）
+- **缓存**：Redis（支持内存缓存降级）
 - **部署**：Docker、Nginx
 
 ## 快速开始
@@ -53,8 +54,18 @@ DATABASE_URL=sqlite:///./txquant.db
 JWT_SECRET_KEY=change-me-in-production
 
 # 初始用户名和密码
-INITIAL_USERNAME=alex
-INITIAL_PASSWORD=123456
+INITIAL_USERNAME=admin
+INITIAL_PASSWORD=Aimbobox00!?
+
+# Redis配置（推荐）
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_DB=0
+REDIS_PASSWORD=
+
+# 告警通知配置（可选）
+ALERT_TYPE=dingtalk
+ALERT_WEBHOOK_URL=
 
 # 登录限流设置
 LOGIN_RATE_LIMIT_ENABLED=false

@@ -1,6 +1,8 @@
-# Logs
-logs
-*.log
+# Logs (保留合规日志目录结构)
+logs/*.log
+logs/*.log.*
+logs/*.sha256
+!logs/.gitkeep
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -38,6 +40,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
+# Python packages (should be installed via pip)
+backend/akshare/
+backend/akshare-*.dist-info/
+
 # Database
 *.db
 *.sqlite3
@@ -73,6 +79,12 @@ Dockerfile
 backend/txquant.db
 backend/test_txquant.db
 
+# Backups (保留备份目录结构)
+backend/backups/*.db
+backend/backups/*.sha256
+backend/backups/*.json
+!backend/backups/.gitkeep
+
 # Frontend
 frontend/node_modules/
 frontend/dist/
@@ -85,3 +97,11 @@ frontend/.env.local
 *.tmp
 *.temp
 *.swp
+
+# Redis
+redis/dump.rdb
+redis/appendonly.aof
+
+# Old version files (deprecated)
+backend/app/services/price_service.py
+backend/app/api/ws.py
