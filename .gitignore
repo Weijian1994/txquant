@@ -45,6 +45,9 @@ __pycache__/
 # Backend static files (build output)
 backend/static/
 
+# VAPID keys (security sensitive)
+backend/vapid_keys.txt
+
 # Environment variables
 .env
 .env.local
