@@ -233,7 +233,7 @@ app.include_router(orders.router, prefix="/api")
 app.include_router(ws.router)
 # 条件导入monitor模块
 try:
-    app.include_router(monitor.router)
+    app.include_router(monitor.router, prefix="/api")
 except NameError:
     print("⚠️ 监控模块未加载，跳过注册")
 
