@@ -278,16 +278,31 @@ def execute_strategy_with_trading_system(
                         # 发送推送通知
                         if push_service:
                             from app.models.user import User
+                            from app.services.notification_formatter import NotificationFormatter
                             user = db.query(User).filter(User.id == user_id).first()
                             if user:
                                 direction_str = "买入" if direction == "BUY" else "卖出"
                                 offset_str = "开仓" if offset == "OPEN" else "平仓"
-                                push_service.send_to_user(
-                                    user,
-                                    "交易执行成功",
-                                    f"{symbol} {direction_str} {offset_str} {volume}手",
-                                    "/home"
-                                )
+                                
+                                # 根据开仓/平仓选择不同的通知类型
+                                if offset == "OPEN":
+                                    # 开仓通知
+                                    notification_data = NotificationFormatter.format_open_position(
+                                        symbol=symbol,
+                                        direction=f"{direction_str}{offset_str}",
+                                        volume=volume,
+                                        price=order.price if hasattr(order, 'price') else 0,
+                                        url="/positions"
+                                    )
+                                else:
+                                    # 平仓通知（简化版，实际盈亏需要计算）
+                                    notification_data = NotificationFormatter.format_close_position(
+                                        symbol=symbol,
+                                        pnl=0,  # 系统平仓的盈亏需要额外计算
+                                        volume=volume,
+                                        url="/positions"
+                                    )
+                                push_service.send_formatted_notification(user, notification_data)
                         # 不立即返回，继续处理其他信号
                         has_position = True  # 更新持仓状态
         
@@ -306,22 +321,31 @@ def execute_strategy_with_trading_system(
                             # 发送推送通知
                             if push_service:
                                 from app.models.user import User
+                                from app.services.notification_formatter import NotificationFormatter
                                 user = db.query(User).filter(User.id == user_id).first()
                                 if user:
+                                    entry_price = trade.get('entry_price', 0)
+                                    exit_price = trade.get('exit_price', 0)
+                                    pnl_percent = ((exit_price - entry_price) / entry_price * 100) if entry_price else 0
+                                    
                                     if trade['exit_reason'] == 'stop_loss':
-                                        push_service.send_to_user(
-                                            user,
-                                            "止损触发",
-                                            f"{symbol} 止损触发，盈亏: {trade['pnl']:.2f}元",
-                                            "/home"
+                                        notification_data = NotificationFormatter.format_stop_loss(
+                                            symbol=symbol,
+                                            pnl=trade['pnl'],
+                                            pnl_percent=pnl_percent,
+                                            price=exit_price,
+                                            url="/positions"
                                         )
+                                        push_service.send_formatted_notification(user, notification_data)
                                     elif trade['exit_reason'] == 'take_profit':
-                                        push_service.send_to_user(
-                                            user,
-                                            "止盈触发",
-                                            f"{symbol} 止盈触发，盈亏: {trade['pnl']:.2f}元",
-                                            "/home"
+                                        notification_data = NotificationFormatter.format_take_profit(
+                                            symbol=symbol,
+                                            pnl=trade['pnl'],
+                                            pnl_percent=pnl_percent,
+                                            price=exit_price,
+                                            url="/positions"
                                         )
+                                        push_service.send_formatted_notification(user, notification_data)
             except Exception as e:
                 logger.error(f"监控止盈止损失败: {e}")
         
@@ -408,16 +432,29 @@ def execute_strategy_ma_fallback(
                     # 发送推送通知
                     if push_service:
                         from app.models.user import User
+                        from app.services.notification_formatter import NotificationFormatter
                         user = db.query(User).filter(User.id == user_id).first()
                         if user:
                             direction_str = "买入" if direction == "BUY" else "卖出"
                             offset_str = "开仓" if offset == "OPEN" else "平仓"
-                            push_service.send_to_user(
-                                user,
-                                "交易执行成功",
-                                f"{symbol} {direction_str} {offset_str} {volume}手",
-                                "/home"
-                            )
+                            
+                            # 根据开仓/平仓选择不同的通知类型
+                            if offset == "OPEN":
+                                notification_data = NotificationFormatter.format_open_position(
+                                    symbol=symbol,
+                                    direction=f"{direction_str}{offset_str}",
+                                    volume=volume,
+                                    price=order.price if hasattr(order, 'price') else 0,
+                                    url="/positions"
+                                )
+                            else:
+                                notification_data = NotificationFormatter.format_close_position(
+                                    symbol=symbol,
+                                    pnl=0,
+                                    volume=volume,
+                                    url="/positions"
+                                )
+                            push_service.send_formatted_notification(user, notification_data)
                 return order
         
         return None

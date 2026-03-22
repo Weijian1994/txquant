@@ -3,8 +3,8 @@ import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'path'
 
-// 开发时 API 代理目标：默认 8001（本机 uvicorn）；用 Docker 时在 frontend/.env 设 VITE_PROXY_TARGET=http://127.0.0.1:80
-const proxyTarget = process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8001'
+// 开发时 API 代理目标：默认 8000（本机 uvicorn）；用 Docker 时在 frontend/.env 设 VITE_PROXY_TARGET=http://127.0.0.1:80
+const proxyTarget = process.env.VITE_PROXY_TARGET || 'http://127.0.0.1:8000'
 
 export default defineConfig({
   plugins: [

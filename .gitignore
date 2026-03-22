@@ -42,6 +42,9 @@ __pycache__/
 *.db
 *.sqlite3
 
+# Backend static files (build output)
+backend/static/
+
 # Environment variables
 .env
 .env.local

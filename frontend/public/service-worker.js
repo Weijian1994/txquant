@@ -110,25 +110,70 @@ async function syncData() {
 
 // 推送通知事件
 self.addEventListener('push', (event) => {
-  const data = event.data.json();
-  const options = {
-    body: data.body,
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
-    data: {
-      url: data.url
-    }
-  };
+  try {
+    const data = event.data.json();
+    
+    // 支持两种数据格式
+    // 1. 直接格式: { title, body, url }
+    // 2. 嵌套格式: { notification: { title, body, data: { url } } }
+    const title = data.title || data.notification?.title || '天行量化';
+    const body = data.body || data.notification?.body || '您有新的消息';
+    const url = data.url || data.notification?.data?.url || '/';
+    
+    const options = {
+      body: body,
+      icon: '/favicon.ico',
+      badge: '/favicon.ico',
+      data: {
+        url: url
+      },
+      // iOS Safari 需要 requireInteraction 来保持通知显示
+      requireInteraction: false,
+      // 震动模式
+      vibrate: [200, 100, 200]
+    };
 
-  event.waitUntil(
-    self.registration.showNotification(data.title, options)
-  );
+    event.waitUntil(
+      self.registration.showNotification(title, options)
+    );
+  } catch (error) {
+    console.error('推送通知处理失败:', error);
+    // 如果解析失败，显示默认通知
+    event.waitUntil(
+      self.registration.showNotification('天行量化', {
+        body: '您有新的消息',
+        icon: '/favicon.ico',
+        badge: '/favicon.ico'
+      })
+    );
+  }
 });
 
 // 通知点击事件
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  
+  const url = event.notification.data?.url || '/';
+  
   event.waitUntil(
-    clients.openWindow(event.notification.data.url || '/')
+    clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientList) => {
+        // 如果应用已经打开，聚焦到该窗口并导航
+        for (const client of clientList) {
+          if (client.url && 'focus' in client) {
+            client.focus();
+            // 发送消息给客户端，让客户端进行路由跳转
+            client.postMessage({
+              type: 'notification-click',
+              url: url
+            });
+            return;
+          }
+        }
+        // 如果应用未打开，打开新窗口
+        if (clients.openWindow) {
+          return clients.openWindow(url);
+        }
+      })
   );
 });

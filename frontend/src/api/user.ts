@@ -100,6 +100,23 @@ export function getBacktestResult(taskId: number) {
   return request.get<ApiResponse<BacktestResultData>>(`/api/backtest/${taskId}`)
 }
 
+// 推送通知相关 API
+export function getVapidPublicKey() {
+  return request.get<ApiResponse<{ publicKey: string }>>('/api/push/vapid-public-key')
+}
+
+export function subscribePush(subscription: PushSubscription) {
+  return request.post<ApiResponse<unknown>>('/api/push/subscribe', { subscription })
+}
+
+export function unsubscribePush() {
+  return request.post<ApiResponse<unknown>>('/api/push/unsubscribe')
+}
+
+export function getPushStatus() {
+  return request.get<ApiResponse<{ isSubscribed: boolean }>>('/api/push/status')
+}
+
 /** 带鉴权下载回测 CSV（使用 download_url，axios 带 token 请求 blob 后触发下载） */
 export async function downloadBacktestCsv(taskId: number): Promise<void> {
   const r = await request.get<Blob>(`/api/backtest/${taskId}/download`, { responseType: 'blob' })

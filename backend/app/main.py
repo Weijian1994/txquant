@@ -2,6 +2,7 @@ import os
 import sys
 import logging
 from contextlib import asynccontextmanager
+import uvicorn
 
 # 初始化日志
 from app.core.logging import setup_logging
@@ -93,7 +94,7 @@ except Exception as e:
     print(f"❌ 导入monitor模块失败: {e}")
 
 try:
-    from app.api import push
+    from app.api import push_simple as push
     print("✅ 导入push模块成功")
 except Exception as e:
     print(f"❌ 导入push模块失败: {e}")
@@ -247,7 +248,31 @@ _upload_dir = os.path.abspath(settings.upload_dir)
 os.makedirs(_upload_dir, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=_upload_dir), name="uploads")
 
+# 挂载静态文件目录，用于访问测试页面
+static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
+
 
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+if __name__ == "__main__":
+    import os
+    # 检查是否存在SSL证书
+    key_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "key.pem")
+    cert_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cert.pem")
+    
+    if os.path.exists(key_path) and os.path.exists(cert_path):
+        print("使用SSL证书启动HTTPS服务")
+        uvicorn.run(
+            "app.main:app",
+            host="0.0.0.0",
+            port=8000,
+            ssl_keyfile=key_path,
+            ssl_certfile=cert_path
+        )
+    else:
+        print("未找到SSL证书，使用HTTP服务")
+        uvicorn.run("app.main:app", host="0.0.0.0", port=8000)

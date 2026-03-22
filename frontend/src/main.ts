@@ -7,6 +7,7 @@ import './styles/global.css'
 import './style.css'
 import './styles/design-tokens.css'
 import './styles/vant-overlay-blur.css'
+import { getVapidPublicKey, subscribePush } from './api/user'
 
 // 按需导入vant组件
 import { Toast, Dialog, Popup, Switch } from 'vant'
@@ -53,8 +54,13 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
     if (permission === 'granted') {
       console.log('通知权限已授予');
       
-      // 生成VAPID公钥（从后端获取）
-      const publicKey = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+pg5DdhbTdlSU1nh+kDAW6Oc0zd2L6XKSX40ZKbPAURYYHbvM/xl9vLLh1TqLUBTMBsSWOVljPeJR0SuWfKfAg==';
+      // 从后端获取VAPID公钥
+      const vapidResponse = await getVapidPublicKey();
+      if (!vapidResponse.data || !vapidResponse.data.publicKey) {
+        console.log('获取VAPID公钥失败');
+        return;
+      }
+      const publicKey = vapidResponse.data.publicKey;
       
       // 获取推送订阅
       const subscription = await registration.pushManager.subscribe({
@@ -63,22 +69,12 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
       });
       
       // 发送订阅信息到后端
-      const token = localStorage.getItem('token');
-      if (token) {
-        const response = await fetch('/api/push/subscribe', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify(subscription)
-        });
-        
-        if (response.ok) {
-          console.log('推送订阅成功');
-        } else {
-          console.log('推送订阅失败:', await response.json());
-        }
+      const response = await subscribePush(subscription);
+      
+      if (response.code === 0) {
+        console.log('推送订阅成功');
+      } else {
+        console.log('推送订阅失败:', response.msg);
       }
     } else {
       console.log('通知权限被拒绝');

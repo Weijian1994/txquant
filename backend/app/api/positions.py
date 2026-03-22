@@ -287,15 +287,20 @@ def close_positions(
         if order:
             try:
                 from app.main import push_service
+                from app.services.notification_formatter import NotificationFormatter
                 if push_service:
-                    push_service.send_to_user(
-                        user,
-                        "平仓成功",
-                        f"{symbol} 平仓成功",
-                        "/home"
+                    # 使用格式化器生成品牌化的通知
+                    notification_data = NotificationFormatter.format_close_position(
+                        symbol=symbol,
+                        pnl=order.pnl if hasattr(order, 'pnl') else 0,
+                        volume=position.volume if position else 0,
+                        url="/positions"
                     )
+                    push_service.send_formatted_notification(user, notification_data)
             except ImportError:
                 pass
+            except Exception as e:
+                logger.error(f"发送平仓通知失败: {e}")
     
     # 同步数据
     try:
