@@ -257,7 +257,8 @@ app.mount("/uploads", StaticFiles(directory=_upload_dir), name="uploads")
 
 # 挂载静态文件目录，用于访问测试页面
 static_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
-app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
+if os.path.exists(static_dir):
+    app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
 
 
 @app.get("/health")
