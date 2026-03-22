@@ -14,3 +14,6 @@ pandas>=2.0.0
 numpy>=1.24.0
 websockets>=12.0
 redis>=4.0.0
+requests
+py-vapid>=1.8.0
+psutil>=5.9.0

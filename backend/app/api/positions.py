@@ -79,7 +79,6 @@ def get_positions(
     
     # 批量更新数据库
     try:
-        from app.models.position import Position
         for pos_id, new_price, new_pnl in positions_to_update:
             db.query(Position).filter(Position.id == pos_id).update({
                 'current_price': new_price,

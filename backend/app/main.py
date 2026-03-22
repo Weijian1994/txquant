@@ -122,7 +122,7 @@ async def lifespan(app: FastAPI):
     # 初始化推送服务
     try:
         # 从文件读取VAPID私钥
-        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vapid_keys.txt"), "r") as f:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vapid_keys.txt"), "r") as f:
             content = f.read()
             private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
             private_key_end = content.find("-----END PRIVATE KEY-----")
