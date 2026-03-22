@@ -148,7 +148,7 @@ class NotificationFormatter:
             pnl_percent = details.get("pnl_percent", 0)
             price = details.get("price", 0)
             # 中国市场：红涨绿跌，盈利用🔴，亏损用🟢
-            pnl_emoji = "�" if pnl >= 0 else "�"
+            pnl_emoji = "🔴" if pnl >= 0 else "🟢"
             pnl_sign = "+" if pnl >= 0 else ""
             # 股票显示收益率，期货显示盈亏额
             if is_stock:
@@ -193,7 +193,7 @@ class NotificationFormatter:
             pnl = details.get("pnl", 0)
             volume = details.get("volume", 0)
             # 中国市场：红涨绿跌，盈利用🔴，亏损用🟢
-            pnl_emoji = "�" if pnl >= 0 else "�"
+            pnl_emoji = "🔴" if pnl >= 0 else "🟢"
             pnl_sign = "+" if pnl >= 0 else ""
             if is_stock:
                 return (
@@ -217,7 +217,7 @@ class NotificationFormatter:
             # 根据方向选择图标 - 中国市场红涨绿跌
             # 买入/做多用🔴（红色），卖出/做空用🟢（绿色）
             if is_stock:
-                direction_icon = "�" if "买" in direction else "�"
+                direction_icon = "🔴" if "买" in direction else "🟢"
                 action = "买入" if "买" in direction else "卖出"
                 return (
                     f"{display_symbol}\n"
@@ -226,7 +226,7 @@ class NotificationFormatter:
                     f"💰 成交价格: {price:,.3f}元"
                 )
             else:
-                direction_icon = "�" if "多" in direction or "买" in direction else "�"
+                direction_icon = "🔴" if "多" in direction or "买" in direction else "🟢"
                 return (
                     f"{display_symbol}\n"
                     f"{direction_icon} {direction}开仓\n"
