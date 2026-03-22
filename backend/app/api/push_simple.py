@@ -8,7 +8,7 @@ import os
 import base64
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(prefix="/push")
 
 
 class PushSubscription(BaseModel):
