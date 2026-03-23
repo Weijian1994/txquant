@@ -13,15 +13,26 @@ const STATIC_ASSETS = [
   '/assets/index.css'
 ];
 
+// 检测是否为 iOS Safari
+const isIOS = () => {
+  return navigator.userAgent.match(/(iPad|iPhone|iPod)/g);
+};
+
 // 安装事件 - 缓存静态资源
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then((cache) => {
         console.log('Opened cache');
+        // iOS Safari 可能对缓存大小有限制，只缓存必要资源
         return cache.addAll(STATIC_ASSETS);
       })
       .then(() => self.skipWaiting())
+      .catch((error) => {
+        console.error('Cache installation failed:', error);
+        // 即使缓存失败，也继续安装
+        self.skipWaiting();
+      })
   );
 });
 
@@ -37,7 +48,13 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    }).then(() => self.clients.claim())
+    })
+    .then(() => self.clients.claim())
+    .catch((error) => {
+      console.error('Cache cleanup failed:', error);
+      // 即使清理失败，也继续激活
+      self.clients.claim();
+    })
   );
 });
 
@@ -78,6 +95,9 @@ self.addEventListener('fetch', (event) => {
               caches.open(CACHE_NAME)
                 .then((cache) => {
                   cache.put(event.request, responseToCache);
+                })
+                .catch((error) => {
+                  console.error('Cache put failed:', error);
                 });
             }
 
@@ -114,7 +134,14 @@ async function syncData() {
 // 推送通知事件
 self.addEventListener('push', (event) => {
   try {
-    const data = event.data.json();
+    // 处理推送数据
+    let data;
+    try {
+      data = event.data.json();
+    } catch (e) {
+      // 如果不是 JSON 格式，使用默认数据
+      data = { title: '天行量化', body: '您有新的消息' };
+    }
     
     // 支持两种数据格式
     // 1. 直接格式: { title, body, url }
@@ -123,6 +150,7 @@ self.addEventListener('push', (event) => {
     const body = data.body || data.notification?.body || '您有新的消息';
     const url = data.url || data.notification?.data?.url || '/';
     
+    // iOS Safari 特定配置
     const options = {
       body: body,
       icon: '/favicon.ico',
@@ -132,12 +160,17 @@ self.addEventListener('push', (event) => {
       },
       // iOS Safari 需要 requireInteraction 来保持通知显示
       requireInteraction: false,
-      // 震动模式
-      vibrate: [200, 100, 200]
+      // iOS Safari 不支持 vibrate，会忽略此选项
+      vibrate: [200, 100, 200],
+      // iOS Safari 支持的额外选项
+      sound: 'default'
     };
 
     event.waitUntil(
       self.registration.showNotification(title, options)
+        .catch((error) => {
+          console.error('Notification display failed:', error);
+        })
     );
   } catch (error) {
     console.error('推送通知处理失败:', error);
@@ -147,6 +180,9 @@ self.addEventListener('push', (event) => {
         body: '您有新的消息',
         icon: '/favicon.ico',
         badge: '/favicon.ico'
+      })
+      .catch((error) => {
+        console.error('Default notification display failed:', error);
       })
     );
   }
@@ -175,8 +211,29 @@ self.addEventListener('notificationclick', (event) => {
         }
         // 如果应用未打开，打开新窗口
         if (clients.openWindow) {
-          return clients.openWindow(url);
+          return clients.openWindow(url)
+            .catch((error) => {
+              console.error('Window opening failed:', error);
+            });
         }
       })
+      .catch((error) => {
+        console.error('Notification click handling failed:', error);
+      })
   );
+});
+
+// 后台消息事件 - 用于接收后台消息
+self.addEventListener('message', (event) => {
+  console.log('Received message:', event.data);
+  // 处理来自客户端的消息
+});
+
+// 错误处理
+self.addEventListener('error', (event) => {
+  console.error('Service Worker error:', event.error);
+});
+
+self.addEventListener('unhandledrejection', (event) => {
+  console.error('Unhandled promise rejection:', event.reason);
 });

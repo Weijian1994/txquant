@@ -75,10 +75,27 @@ const notificationSettings = ref({
   tradeExecution: true,
   profitLoss: true
 })
+const showNotificationPermissionGuide = ref(false)
+const notificationPermissionStatus = ref('default')
+
+// 检查通知权限状态
+function checkNotificationPermission() {
+  if ('Notification' in window) {
+    notificationPermissionStatus.value = Notification.permission
+    if (Notification.permission === 'denied') {
+      showNotificationPermissionGuide.value = true
+    }
+  } else {
+    notificationPermissionStatus.value = 'unsupported'
+  }
+}
 
 // 加载通知设置
 async function loadNotificationSettings() {
   try {
+    // 检查通知权限状态
+    checkNotificationPermission()
+    
     // 优先从后端加载设置
     const token = localStorage.getItem('token')
     if (token) {
@@ -118,6 +135,8 @@ async function loadNotificationSettings() {
     }
   } catch (error) {
     console.error('加载通知设置失败:', error)
+    // 显示错误提示
+    Toast.fail('加载通知设置失败，请稍后重试')
     // 加载失败时使用默认设置
     pushNotificationsEnabled.value = false
     notificationSettings.value = {
@@ -127,33 +146,97 @@ async function loadNotificationSettings() {
   }
 }
 
+// 请求通知权限
+async function requestNotificationPermission() {
+  if (!('Notification' in window)) {
+    Toast.info('您的浏览器不支持通知功能')
+    return false
+  }
+  
+  try {
+    const permission = await Notification.requestPermission()
+    notificationPermissionStatus.value = permission
+    
+    if (permission === 'granted') {
+      Toast.success('通知权限已授予')
+      showNotificationPermissionGuide.value = false
+      return true
+    } else if (permission === 'denied') {
+      Toast.info('通知权限被拒绝，请在设置中开启')
+      showNotificationPermissionGuide.value = true
+      return false
+    } else {
+      Toast.info('通知权限未决定')
+      return false
+    }
+  } catch (error) {
+    console.error('请求通知权限失败:', error)
+    Toast.fail('请求通知权限失败')
+    return false
+  }
+}
+
 // 保存通知设置
 async function saveNotificationSettings() {
   try {
+    // 如果启用通知，先检查权限
+    if (pushNotificationsEnabled.value) {
+      const hasPermission = await requestNotificationPermission()
+      if (!hasPermission) {
+        // 如果没有权限，不保存设置
+        pushNotificationsEnabled.value = false
+        return
+      }
+    }
+    
     const settings = {
       enabled: pushNotificationsEnabled.value,
       tradeExecution: notificationSettings.value.tradeExecution,
       profitLoss: notificationSettings.value.profitLoss
     }
-    // 保存到本地存储
-    localStorage.setItem('notificationSettings', JSON.stringify(settings))
-    // 同步到后端
+    
+    try {
+      // 保存到本地存储
+      localStorage.setItem('notificationSettings', JSON.stringify(settings))
+    } catch (localStorageError) {
+      console.error('保存到本地存储失败:', localStorageError)
+      // 本地存储失败不影响后续操作
+    }
+    
+    // 同步到后端（可选，失败不影响本地设置）
     const token = localStorage.getItem('token')
     if (token) {
-      const response = await fetch('/api/push/notification-settings', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(settings)
-      })
-      if (!response.ok) {
-        console.error('同步通知设置到后端失败:', await response.json())
+      try {
+        const response = await fetch('/api/push/notification-settings', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+          },
+          body: JSON.stringify(settings)
+        })
+        if (response.ok) {
+          // 显示成功提示
+          Toast.success('通知设置已保存')
+        } else {
+          const errorData = await response.json().catch(() => ({}))
+          console.error('同步通知设置到后端失败:', errorData)
+          // 后端同步失败但本地保存成功，仍然显示成功提示
+          Toast.success('通知设置已保存')
+        }
+      } catch (fetchError) {
+        console.error('同步通知设置到后端失败:', fetchError)
+        // 网络错误但本地保存成功，仍然显示成功提示
+        Toast.success('通知设置已保存')
       }
+    } else {
+      // 未登录时只保存到本地
+      Toast.success('通知设置已保存')
     }
   } catch (error) {
     console.error('保存通知设置失败:', error)
+    // 显示错误提示
+    Toast.fail('保存通知设置失败，请稍后重试')
   }
 }
 
@@ -794,6 +877,31 @@ async function submitStockReportViaApp() {
       </div>
     </div>
     <div class="card" style="margin-top: 12px;">
+      <!-- 通知权限引导 -->
+      <div v-if="showNotificationPermissionGuide" class="permission-guide">
+        <div class="guide-content">
+          <div class="guide-icon">🔔</div>
+          <div class="guide-text">
+            <h4>需要通知权限</h4>
+            <p>请在浏览器设置中允许通知权限，以便及时接收交易提醒。</p>
+            <div class="guide-steps">
+              <p>1. 打开 iPhone 设置</p>
+              <p>2. 找到 Safari 浏览器</p>
+              <p>3. 选择通知</p>
+              <p>4. 开启允许通知</p>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 通知权限状态 -->
+      <div v-if="notificationPermissionStatus === 'denied'" class="permission-status denied">
+        通知权限已被拒绝，请在设置中开启
+      </div>
+      <div v-else-if="notificationPermissionStatus === 'unsupported'" class="permission-status unsupported">
+        您的浏览器不支持通知功能
+      </div>
+      
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
         <div class="push-notification-title">
           <span>🔔</span>

@@ -24,6 +24,18 @@
       "sizes": "512x512",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "167x167",
+      "type": "image/png",
+      "purpose": "any"
     }
   ],
   "orientation": "portrait",
@@ -54,5 +66,14 @@
       "url": "/backtest",
       "icons": [{ "src": "/favicon.ico", "sizes": "96x96" }]
     }
-  ]
+  ],
+  "screenshots": [],
+  "dir": "auto",
+  "lang": "zh-CN",
+  "prefer_related_applications": false,
+  "related_applications": [],
+  "iarc_rating_id": "",
+  "categories": ["finance", "trading"],
+  "keywords": ["量化交易", "投资", "理财", "交易系统"],
+  "screenshots": []
 }
