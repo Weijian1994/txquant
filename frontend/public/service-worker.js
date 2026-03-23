@@ -72,11 +72,14 @@ self.addEventListener('fetch', (event) => {
             // 克隆响应，因为响应流只能使用一次
             const responseToCache = response.clone();
 
-            // 将响应添加到缓存
-            caches.open(CACHE_NAME)
-              .then((cache) => {
-                cache.put(event.request, responseToCache);
-              });
+            // 只缓存 HTTP/HTTPS 请求，避免 chrome-extension 等协议的错误
+            const url = new URL(event.request.url);
+            if (url.protocol === 'http:' || url.protocol === 'https:') {
+              caches.open(CACHE_NAME)
+                .then((cache) => {
+                  cache.put(event.request, responseToCache);
+                });
+            }
 
             return response;
           })
