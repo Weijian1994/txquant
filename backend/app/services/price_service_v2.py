@@ -211,10 +211,15 @@ class PriceServiceV2:
                     # TQSDK 2.0+ 的 TqApi 不支持 deadline 参数，移除它
                     self._tqapi = TqApi(auth=self._tqauth)
                     
+                    # 更新 TQSDK 状态到 Redis
+                    cache.set("service:status:tqsdk", "connected", expire=30)
+                    
                     duration = time.time() - start_time
                     logger.info(f"TQSDK 价格服务初始化成功！耗时: {duration:.2f}s")
                 except Exception as e:
                     logger.error(f"TQSDK 认证初始化失败: {e}")
+                    # 更新 TQSDK 状态为失败
+                    cache.set("service:status:tqsdk", "error", expire=30)
                     # 尝试关闭可能部分初始化的 api
                     if hasattr(self, '_tqapi') and self._tqapi:
                         try:

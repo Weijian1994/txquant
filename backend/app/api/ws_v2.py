@@ -22,7 +22,7 @@ router = APIRouter(tags=["websocket"])
 # 连接管理
 connections: Dict[int, Set[WebSocket]] = {}
 MAX_CONNECTIONS_PER_USER = 5
-DATA_UPDATE_INTERVAL = 1  # 1秒更新一次（满足实时性要求）
+DATA_UPDATE_INTERVAL = 0.5  # 优化频率：0.5秒更新一次（提升实时感）
 
 # 全局更新任务
 _update_task: Optional[asyncio.Task] = None
@@ -146,10 +146,14 @@ async def periodic_data_update():
             
             # 并发获取所有用户的数据
             async def update_user(user_id: int):
+                # 获取 TQSDK 状态
+                tqsdk_status = cache.get("service:status:tqsdk") or "disconnected"
+                
                 account_data, position_data = await get_user_data_from_cache(user_id)
                 messages = [
                     {"type": "account", "data": account_data},
-                    {"type": "position", "data": position_data}
+                    {"type": "position", "data": position_data},
+                    {"type": "status", "data": {"tqsdk": tqsdk_status}}
                 ]
                 await broadcast_to_user(user_id, messages)
             

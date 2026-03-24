@@ -344,10 +344,22 @@ def close_positions(
                             # 4. 更新今日总盈亏
                             account.today_pnl = (account.today_pnl or 0.0) + actual_pnl
                             # 5. 更新可用资金 (释放保证金 + 盈亏)
-                            # 简单起见，假设可用资金 = 动态权益 (全额保证金模式或仿真简化)
                             account.available = account.total_asset
+                            
+                            # 6. 记录资金流水
+                            from app.models.account import BalanceLog
+                            db_log = BalanceLog(
+                                user_id=user.id,
+                                log_type="trade_pnl",
+                                amount=actual_pnl,
+                                balance_after=account.static_balance,
+                                symbol=close_symbol,
+                                order_id=db_order.order_id,
+                                remark=f"手动平仓: {close_symbol}, 盈亏: {actual_pnl:.2f} (含费)"
+                            )
+                            db.add(db_log)
                         
-                        # 6. 使用 ORM 删除持仓记录
+                        # 7. 使用 ORM 删除持仓记录
                         db_pos_to_delete = db.query(PositionModel).filter(PositionModel.id == position.id).first()
                         if db_pos_to_delete:
                             db.delete(db_pos_to_delete)
@@ -428,3 +440,54 @@ def close_positions(
     
     log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
     return ApiResponse(code=0, msg="success", data={"results": results})
+
+
+@router.get("/close/preview", response_model=ApiResponse)
+async def get_close_preview(symbol: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """获取平仓预览数据：预计盈亏、手续费及滑点影响"""
+    from app.models.position import Position
+    from app.services.trading_rules import TradingRules
+    
+    position = db.query(Position).filter(Position.user_id == user.id, Position.symbol == symbol).first()
+    if not position:
+        return ApiResponse(code=1004, msg="未找到该持仓", data=None)
+    
+    # 1. 获取当前价格与滑点
+    current_price = position.current_price or 0.0
+    slippage = 0.0
+    if position.market == "stock":
+        slippage = current_price * 0.0001
+    else:
+        slippage = 1.0 if symbol.startswith('rb') else 0.2
+        
+    # 平多头用卖价（减滑点），平空头用买价（加滑点）
+    estimated_exit_price = current_price - slippage if position.direction == "long" else current_price + slippage
+    
+    # 2. 计算预计手续费
+    estimated_fee = TradingRules.calculate_fee(symbol, position.volume, estimated_exit_price)
+    
+    # 3. 计算预计盈亏
+    multiplier = TradingRules.get_multiplier(symbol)
+    if position.direction == "long":
+        pnl = (estimated_exit_price - position.entry_price) * position.volume * multiplier
+    else:
+        pnl = (position.entry_price - estimated_exit_price) * position.volume * multiplier
+    
+    actual_pnl = pnl - estimated_fee
+    
+    return ApiResponse(
+        code=0,
+        msg="success",
+        data={
+            "symbol": symbol,
+            "volume": position.volume,
+            "entry_price": position.entry_price,
+            "current_price": current_price,
+            "estimated_exit_price": estimated_exit_price,
+            "slippage": slippage,
+            "estimated_fee": estimated_fee,
+            "estimated_pnl": pnl,
+            "net_pnl": actual_pnl,
+            "margin_released": TradingRules.calculate_margin(symbol, position.volume, position.entry_price)
+        }
+    )

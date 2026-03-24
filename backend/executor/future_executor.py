@@ -157,6 +157,13 @@ class FutureExecutor:
                 logger.info(f"开始建立 TQSDK 连接握手 (账号: {final_account_id})...")
                 self.api = TqApi(auth=TqAuth(final_account_id, final_password))
                 
+                # 更新 TQSDK 状态到 Redis
+                try:
+                    from app.core.cache import cache
+                    cache.set("service:status:tqsdk", "connected", expire=30)
+                except Exception:
+                    pass
+
                 # 量化验证：测量握手耗时
                 handshake_duration = time.time() - start_connect_time
                 logger.info(f"TQSDK 握手成功！耗时: {handshake_duration:.2f}s (目标 < 30s)")
@@ -175,6 +182,12 @@ class FutureExecutor:
             return True
         except Exception as e:
             logger.error(f"连接失败: {e}")
+            # 更新 TQSDK 状态到 Redis
+            try:
+                from app.core.cache import cache
+                cache.set("service:status:tqsdk", "error", expire=30)
+            except Exception:
+                pass
             self.connected = False
             self.api = None
             self._last_connect_time = current_time

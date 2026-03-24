@@ -46,3 +46,18 @@ class Account(Base):
     realized_pnl = Column(Float, default=0.0)     # 当日已实现盈亏 (已平仓)
     today_pnl = Column(Float, default=0.0)        # 当日总盈亏 (已实现 + 浮动)
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())
+
+
+class BalanceLog(Base):
+    """资金流水记录表"""
+    __tablename__ = "balance_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    log_type = Column(String(20))  # trade_pnl, fee, deposit, withdraw
+    amount = Column(Float)         # 变动金额
+    balance_after = Column(Float)  # 变动后余额 (Static Balance)
+    symbol = Column(String(20), nullable=True)
+    order_id = Column(String(50), nullable=True)
+    remark = Column(String(200), nullable=True)
+    created_at = Column(DateTime, default=func.now())
