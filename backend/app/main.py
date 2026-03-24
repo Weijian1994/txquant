@@ -125,8 +125,14 @@ async def lifespan(app: FastAPI):
         # 从文件读取VAPID私钥
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vapid_keys.txt"), "r") as f:
             content = f.read()
-            private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
-            private_key_end = content.find("-----END PRIVATE KEY-----")
+            private_key_start = content.find("-----BEGIN EC PRIVATE KEY-----")
+            private_key_end = content.find("-----END EC PRIVATE KEY-----")
+            
+            # 如果没找到EC私钥，尝试查找普通私钥格式
+            if private_key_start == -1 or private_key_end == -1:
+                private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
+                private_key_end = content.find("-----END PRIVATE KEY-----")
+                
             if private_key_start != -1 and private_key_end != -1:
                 private_key = content[private_key_start:private_key_end + 26]
                 push_service = PushService(private_key)

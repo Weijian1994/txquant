@@ -226,8 +226,13 @@ def get_vapid_public_key():
         
         with open(vapid_file, "r") as f:
             content = f.read()
-            private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
-            private_key_end = content.find("-----END PRIVATE KEY-----")
+            private_key_start = content.find("-----BEGIN EC PRIVATE KEY-----")
+            private_key_end = content.find("-----END EC PRIVATE KEY-----")
+            
+            # 如果没找到EC私钥，尝试查找普通私钥格式
+            if private_key_start == -1 or private_key_end == -1:
+                private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
+                private_key_end = content.find("-----END PRIVATE KEY-----")
             
             if private_key_start == -1 or private_key_end == -1:
                 raise HTTPException(status_code=500, detail="未找到VAPID私钥")
@@ -286,8 +291,13 @@ async def send_push_notification(notification: PushNotification, request: Reques
         
         with open(vapid_file, "r") as f:
             content = f.read()
-            private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
-            private_key_end = content.find("-----END PRIVATE KEY-----")
+            private_key_start = content.find("-----BEGIN EC PRIVATE KEY-----")
+            private_key_end = content.find("-----END EC PRIVATE KEY-----")
+            
+            # 如果没找到EC私钥，尝试查找普通私钥格式
+            if private_key_start == -1 or private_key_end == -1:
+                private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
+                private_key_end = content.find("-----END PRIVATE KEY-----")
             
             if private_key_start == -1 or private_key_end == -1:
                 raise HTTPException(status_code=500, detail="未找到VAPID私钥")
