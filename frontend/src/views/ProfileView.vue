@@ -217,26 +217,26 @@ async function saveNotificationSettings() {
         })
         if (response.ok) {
           // 显示成功提示
-          Toast.success('通知设置已保存')
+          showToast('通知设置已保存')
         } else {
           const errorData = await response.json().catch(() => ({}))
           console.error('同步通知设置到后端失败:', errorData)
           // 后端同步失败但本地保存成功，仍然显示成功提示
-          Toast.success('通知设置已保存')
+          showToast('通知设置已保存')
         }
       } catch (fetchError) {
         console.error('同步通知设置到后端失败:', fetchError)
         // 网络错误但本地保存成功，仍然显示成功提示
-        Toast.success('通知设置已保存')
+        showToast('通知设置已保存')
       }
     } else {
       // 未登录时只保存到本地
-      Toast.success('通知设置已保存')
+      showToast('通知设置已保存')
     }
   } catch (error) {
     console.error('保存通知设置失败:', error)
     // 显示错误提示
-    Toast.fail('保存通知设置失败，请稍后重试')
+    showToast('保存通知设置失败，请稍后重试')
   }
 }
 
