@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { showToast } from 'vant'
+import request from '../api/request'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -84,23 +85,19 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
         applicationServerKey: urlBase64ToUint8Array(publicKey)
       })
       
-      // 发送订阅信息到后端
-      const token = localStorage.getItem('token')
-      if (token) {
-        const response = await fetch('/api/push/subscribe', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify(subscription)
+      // 发送订阅信息到后端 (使用 axios 实例以保证一致性)
+      try {
+        const response = await request.post('/api/push/subscribe', {
+          subscription: subscription
         })
         
-        if (response.ok) {
+        if (response.data?.code === 0) {
           console.log('推送订阅成功')
         } else {
-          console.log('推送订阅失败:', await response.json())
+          console.log('推送订阅失败:', response.data)
         }
+      } catch (err) {
+        console.error('推送订阅请求失败:', err)
       }
     } else {
       console.log('通知权限被拒绝')
