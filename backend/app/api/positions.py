@@ -46,60 +46,46 @@ def get_positions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    # 直接从数据库获取持仓
-    rows = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
+    # 直接从数据库获取持仓，只查询需要的字段
+    rows = db.query(
+        Position.id, 
+        Position.user_id, 
+        Position.symbol, 
+        Position.direction, 
+        Position.volume, 
+        Position.entry_price, 
+        Position.current_price, 
+        Position.unrealized_pnl, 
+        Position.market, 
+        Position.mode
+    ).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     
     data = []
-    
-    # 先收集需要更新的持仓ID和新价格
-    positions_to_update = []
-    
     for r in rows:
-        # 提取品种代码
+        # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
         symbol = r.symbol.split('.')[1] if '.' in r.symbol else r.symbol
         
-        # 从 Redis 获取最新价格
+        # 尝试从缓存获取最新价格，但不更新数据库以避免锁定
         current_price = r.current_price
+        unrealized_pnl = r.unrealized_pnl
+        
         try:
             price_data = cache.get(f"price:{symbol}")
             if price_data and isinstance(price_data, dict):
                 latest_price = price_data.get("price") or price_data.get("last_price")
                 if latest_price:
                     current_price = latest_price
-                    # 计算新的浮动盈亏
-                    new_unrealized_pnl = r.unrealized_pnl
+                    # 动态计算浮动盈亏 (不存库)
                     if r.entry_price:
                         if symbol.startswith('rb'):
-                            new_unrealized_pnl = (latest_price - r.entry_price) * r.volume * 10
+                            unrealized_pnl = (latest_price - r.entry_price) * r.volume * 10
                         elif len(symbol) == 6 and symbol.isdigit():
-                            new_unrealized_pnl = (latest_price - r.entry_price) * r.volume
-                    # 记录需要更新的持仓
-                    positions_to_update.append((r.id, latest_price, new_unrealized_pnl))
-        except Exception as e:
+                            unrealized_pnl = (latest_price - r.entry_price) * r.volume
+        except Exception:
             pass
-    
-    # 批量更新数据库
-    try:
-        for pos_id, new_price, new_pnl in positions_to_update:
-            db.query(Position).filter(Position.id == pos_id).update({
-                'current_price': new_price,
-                'unrealized_pnl': new_pnl
-            })
-        db.commit()
-    except Exception as e:
-        logger.error(f"更新价格失败: {e}")
-        db.rollback()
-    
-    # 重新获取更新后的数据，只查询需要的字段
-    rows = db.query(Position.id, Position.user_id, Position.symbol, Position.direction, Position.volume, Position.entry_price, Position.current_price, Position.unrealized_pnl, Position.market, Position.mode).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
-    data = []
-    
-    for r in rows:
-        symbol = r.symbol.split('.')[1] if '.' in r.symbol else r.symbol
-        # 计算手续费
-        fee = 0.0
-        
+
         # 计算默认手续费
+        fee = 0.0
         if r.entry_price and r.volume:
             # 股票手续费：万分之3，最低5元
             if len(symbol) == 6 and symbol.isdigit():
@@ -112,16 +98,16 @@ def get_positions(
                 fee = 5.0 * r.volume
         
         data.append({
-            "symbol": symbol,  # 移除交易所前缀
-            "direction": r.direction.value if r.direction else "long",
+            "symbol": symbol,
+            "direction": r.direction.value if hasattr(r.direction, 'value') else str(r.direction),
             "volume": r.volume,
             "entry_price": r.entry_price,
-            "current_price": r.current_price,
-            "unrealized_pnl": r.unrealized_pnl,
-            "fee": fee,  # 手续费
-            "market": r.market.value if r.market else "future",
-            "mode": r.mode if hasattr(r, 'mode') else "sim",  # 使用数据库中存储的模式
-            "hold_time": "1天"  # 临时硬编码，后续可根据实际持仓时间计算
+            "current_price": current_price,
+            "unrealized_pnl": unrealized_pnl,
+            "fee": fee,
+            "market": r.market.value if hasattr(r.market, 'value') else str(r.market),
+            "mode": r.mode if hasattr(r, 'mode') else "sim",
+            "hold_time": "1天"
         })
     
     return ApiResponse(code=0, msg="success", data=data)

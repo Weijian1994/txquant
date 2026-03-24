@@ -57,7 +57,7 @@ request.interceptors.response.use(
     const status = err.response?.status
     
     // 处理401错误
-    if (status === 401 || code === 1002) {
+    if (status === 401) {
       localStorage.removeItem('token')
       window.location.href = '/login'
     }

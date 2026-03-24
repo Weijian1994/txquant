@@ -55,38 +55,52 @@ async def get_strategies(
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    """获取策略配置
-    
-    Args:
-        db: 数据库会话
-        user_id: 当前用户ID
-    
-    Returns:
-        ApiResponse: 包含策略配置的响应
-    """
+    """获取策略配置"""
     # 尝试从缓存获取
     cache_key = f"strategy:config:{user_id}"
-    cached_data = cache.get(cache_key)
-    if cached_data:
-        return ApiResponse(code=0, msg="success", data=cached_data)
+    try:
+        cached_data = cache.get(cache_key)
+        if cached_data and isinstance(cached_data, dict):
+            return ApiResponse(code=0, msg="success", data=cached_data)
+    except Exception:
+        pass
     
-    row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
-    if not row:
-        data = {"symbols": [], "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}, "status": "paused"}
-        # 缓存1小时
+    try:
+        row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
+        if not row:
+            data = {
+                "symbols": [], 
+                "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}, 
+                "status": "paused"
+            }
+            cache.set(cache_key, data, expire=3600)
+            return ApiResponse(code=0, msg="success", data=data)
+        
+        # 安全地获取配置数据
+        config = row.config
+        if not isinstance(config, dict):
+            config = {}
+            
+        data = {
+            "symbols": config.get("symbols") if isinstance(config.get("symbols"), list) else [],
+            "risk": config.get("risk") if isinstance(config.get("risk"), dict) else {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000},
+            "status": row.status.value if row.status else "paused"
+        }
+        
+        # 补全缺失字段
+        if not data["risk"]:
+            data["risk"] = {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}
+        
+        for s in data["symbols"]:
+            if isinstance(s, dict) and "mode" not in s:
+                s["mode"] = "sim"
+        
+        # 写入缓存
         cache.set(cache_key, data, expire=3600)
         return ApiResponse(code=0, msg="success", data=data)
-    data = dict(row.config) if isinstance(row.config, dict) else {"symbols": [], "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}}
-    data.setdefault("symbols", [])
-    data.setdefault("risk", {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000})
-    # 为每个品种设置默认模式为模拟盘
-    for symbol in data["symbols"]:
-        if "mode" not in symbol:
-            symbol["mode"] = "sim"
-    data["status"] = row.status.value
-    # 缓存1小时
-    cache.set(cache_key, data, expire=3600)
-    return ApiResponse(code=0, msg="success", data=data)
+    except Exception as e:
+        logger.error(f"获取策略配置失败: {e}")
+        return ApiResponse(code=500, msg="获取策略配置失败", data=None)
 
 
 @router.put("", response_model=ApiResponse)

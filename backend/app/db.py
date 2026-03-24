@@ -6,12 +6,15 @@ from app.config import settings
 
 # 数据库连接池配置
 if "sqlite" in settings.database_url:
-    # SQLite 使用 StaticPool 保持单一连接，避免频繁创建连接的开销
+    # SQLite 默认支持 QueuePool
     # check_same_thread=False 允许在多线程中使用同一连接
     engine = create_engine(
         settings.database_url,
         connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        poolclass=QueuePool,
+        pool_size=5,
+        max_overflow=10,
+        pool_timeout=30,
         pool_pre_ping=True,  # 连接前检查连接是否有效
         echo=False  # 生产环境关闭 SQL 日志
     )
