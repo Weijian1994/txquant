@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, inject, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
+import request from '../api/request'
 import { useUserStore } from '../stores/user'
 import {
   getAccountFuture,
@@ -75,16 +76,12 @@ const notificationSettings = ref({
   tradeExecution: true,
   profitLoss: true
 })
-const showNotificationPermissionGuide = ref(false)
 const notificationPermissionStatus = ref('default')
 
 // 检查通知权限状态
 function checkNotificationPermission() {
   if ('Notification' in window) {
     notificationPermissionStatus.value = Notification.permission
-    if (Notification.permission === 'denied') {
-      showNotificationPermissionGuide.value = true
-    }
   } else {
     notificationPermissionStatus.value = 'unsupported'
   }
@@ -93,37 +90,21 @@ function checkNotificationPermission() {
 // 加载通知设置
 async function loadNotificationSettings() {
   try {
-    // 检查通知权限状态
     checkNotificationPermission()
     
-    // 优先从后端加载设置
-    const token = localStorage.getItem('token')
-    if (token) {
-      const response = await fetch('/api/push/status', {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      })
-      if (response.ok) {
-        const data = await response.json()
-        if (data.notification_settings) {
-          pushNotificationsEnabled.value = data.notification_settings.enabled || false
-          notificationSettings.value = {
-            tradeExecution: data.notification_settings.tradeExecution ?? true,
-            profitLoss: data.notification_settings.profitLoss ?? true
-          }
-          // 同时更新本地存储
-          const settings = {
-            enabled: pushNotificationsEnabled.value,
-            tradeExecution: notificationSettings.value.tradeExecution,
-            profitLoss: notificationSettings.value.profitLoss
-          }
-          localStorage.setItem('notificationSettings', JSON.stringify(settings))
-          return
-        }
+    const response = await request.get('/api/push/status')
+    // 兼容标准 ApiResponse 和 直接返回数据的情况
+    const data = response.data?.code === 0 ? response.data.data : response.data
+    
+    if (data?.notification_settings) {
+      pushNotificationsEnabled.value = data.notification_settings.enabled || false
+      notificationSettings.value = {
+        tradeExecution: data.notification_settings.tradeExecution ?? true,
+        profitLoss: data.notification_settings.profitLoss ?? true
       }
+      return
     }
-    // 后端加载失败，从本地存储加载
+    
     const savedSettings = localStorage.getItem('notificationSettings')
     if (savedSettings) {
       const settings = JSON.parse(savedSettings)
@@ -135,57 +116,54 @@ async function loadNotificationSettings() {
     }
   } catch (error) {
     console.error('加载通知设置失败:', error)
-    // 显示错误提示
-    Toast.fail('加载通知设置失败，请稍后重试')
-    // 加载失败时使用默认设置
-    pushNotificationsEnabled.value = false
-    notificationSettings.value = {
-      tradeExecution: true,
-      profitLoss: true
-    }
-  }
-}
-
-// 请求通知权限
-async function requestNotificationPermission() {
-  if (!('Notification' in window)) {
-    Toast.info('您的浏览器不支持通知功能')
-    return false
-  }
-  
-  try {
-    const permission = await Notification.requestPermission()
-    notificationPermissionStatus.value = permission
-    
-    if (permission === 'granted') {
-      Toast.success('通知权限已授予')
-      showNotificationPermissionGuide.value = false
-      return true
-    } else if (permission === 'denied') {
-      Toast.info('通知权限被拒绝，请在设置中开启')
-      showNotificationPermissionGuide.value = true
-      return false
-    } else {
-      Toast.info('通知权限未决定')
-      return false
-    }
-  } catch (error) {
-    console.error('请求通知权限失败:', error)
-    Toast.fail('请求通知权限失败')
-    return false
   }
 }
 
 // 保存通知设置
-async function saveNotificationSettings() {
+async function saveNotificationSettings(showToastOnSuccess = false) {
   try {
-    // 如果启用通知，先检查权限
-    if (pushNotificationsEnabled.value) {
-      const hasPermission = await requestNotificationPermission()
-      if (!hasPermission) {
-        // 如果没有权限，不保存设置
+    // 只有在 PWA 模式下才能开启推送
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone
+    if (pushNotificationsEnabled.value && !isStandalone) {
+      showToast('请先将应用“添加到主屏幕”以开启推送')
+      pushNotificationsEnabled.value = false
+      return
+    }
+
+    if (pushNotificationsEnabled.value && Notification.permission !== 'granted') {
+      const permission = await Notification.requestPermission()
+      notificationPermissionStatus.value = permission
+      if (permission !== 'granted') {
         pushNotificationsEnabled.value = false
+        if (permission === 'denied') {
+          showToast('权限被拒绝，请在 iPhone 系统设置中手动开启')
+        }
         return
+      }
+    }
+    
+    // 如果开启了推送且已有权限，执行订阅逻辑
+    if (pushNotificationsEnabled.value && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+      try {
+        const registration = await navigator.serviceWorker.ready
+        
+        // 从后端动态获取 VAPID 公钥
+        const keyRes = await request.get('/api/push/vapid-public-key')
+        const publicKey = keyRes.data?.publicKey || keyRes.data?.data?.publicKey
+        
+        if (publicKey) {
+          const subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey)
+          })
+          
+          // 发送订阅信息
+          await request.post('/api/push/subscribe', {
+            subscription: subscription
+          })
+        }
+      } catch (subErr) {
+        console.error('推送订阅失败:', subErr)
       }
     }
     
@@ -195,55 +173,38 @@ async function saveNotificationSettings() {
       profitLoss: notificationSettings.value.profitLoss
     }
     
-    try {
-      // 保存到本地存储
-      localStorage.setItem('notificationSettings', JSON.stringify(settings))
-    } catch (localStorageError) {
-      console.error('保存到本地存储失败:', localStorageError)
-      // 本地存储失败不影响后续操作
-    }
+    localStorage.setItem('notificationSettings', JSON.stringify(settings))
+    await request.post('/api/push/notification-settings', settings)
     
-    // 同步到后端（可选，失败不影响本地设置）
-    const token = localStorage.getItem('token')
-    if (token) {
-      try {
-        const response = await fetch('/api/push/notification-settings', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          },
-          body: JSON.stringify(settings)
-        })
-        if (response.ok) {
-          // 显示成功提示
-          showToast('通知设置已保存')
-        } else {
-          const errorData = await response.json().catch(() => ({}))
-          console.error('同步通知设置到后端失败:', errorData)
-          // 后端同步失败但本地保存成功，仍然显示成功提示
-          showToast('通知设置已保存')
-        }
-      } catch (fetchError) {
-        console.error('同步通知设置到后端失败:', fetchError)
-        // 网络错误但本地保存成功，仍然显示成功提示
-        showToast('通知设置已保存')
-      }
-    } else {
-      // 未登录时只保存到本地
-      showToast('通知设置已保存')
-    }
+    if (showToastOnSuccess) showToast('设置已保存')
   } catch (error) {
     console.error('保存通知设置失败:', error)
-    // 显示错误提示
-    showToast('保存通知设置失败，请稍后重试')
+    if (showToastOnSuccess) showToast('保存失败')
   }
 }
 
-// 监听通知设置变化
-watch([pushNotificationsEnabled, notificationSettings], () => {
-  saveNotificationSettings()
-}, { deep: true })
+// 辅助函数：将base64字符串转换为Uint8Array
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding)
+    .replace(/-/g, '+')
+    .replace(/_/g, '/')
+  const rawData = window.atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
+}
+
+// 只有在手动点击时才触发保存并显示 Toast
+function handlePushToggle() {
+  saveNotificationSettings(true)
+}
+
+function handleSettingChange() {
+  saveNotificationSettings(true)
+}
 
 // 缓存计算结果
 const bindingCount = computed(() => {
@@ -877,29 +838,12 @@ async function submitStockReportViaApp() {
       </div>
     </div>
     <div class="card" style="margin-top: 12px;">
-      <!-- 通知权限引导 -->
-      <div v-if="showNotificationPermissionGuide" class="permission-guide">
-        <div class="guide-content">
-          <div class="guide-icon">🔔</div>
-          <div class="guide-text">
-            <h4>需要通知权限</h4>
-            <p>请在浏览器设置中允许通知权限，以便及时接收交易提醒。</p>
-            <div class="guide-steps">
-              <p>1. 打开 iPhone 设置</p>
-              <p>2. 找到 Safari 浏览器</p>
-              <p>3. 选择通知</p>
-              <p>4. 开启允许通知</p>
-            </div>
-          </div>
-        </div>
-      </div>
-      
-      <!-- 通知权限状态 -->
+      <!-- 通知权限状态（仅在被拒绝或不支持时显示简短提示） -->
       <div v-if="notificationPermissionStatus === 'denied'" class="permission-status denied">
-        通知权限已被拒绝，请在设置中开启
+        ⚠️ 通知权限已被禁用，请在浏览器设置中开启
       </div>
       <div v-else-if="notificationPermissionStatus === 'unsupported'" class="permission-status unsupported">
-        您的浏览器不支持通知功能
+        ℹ️ 当前环境暂不支持网页通知
       </div>
       
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -908,7 +852,7 @@ async function submitStockReportViaApp() {
           <span>推送通知</span>
         </div>
         <label class="switch">
-          <input type="checkbox" v-model="pushNotificationsEnabled" />
+          <input type="checkbox" v-model="pushNotificationsEnabled" @change="handlePushToggle" />
           <span class="slider"></span>
         </label>
       </div>
@@ -916,20 +860,18 @@ async function submitStockReportViaApp() {
         <div class="menu-item menu-item-no-arrow" style="border-bottom: 1px solid #f1f5f9;">
           <div class="menu-left">
             <span>止盈止损</span>
-            <span class="menu-desc">接收止盈和止损触发通知</span>
           </div>
           <label class="switch">
-            <input type="checkbox" v-model="notificationSettings.profitLoss" />
+            <input type="checkbox" v-model="notificationSettings.profitLoss" @change="handleSettingChange" />
             <span class="slider"></span>
           </label>
         </div>
         <div class="menu-item menu-item-no-arrow" style="border-bottom: none;">
           <div class="menu-left">
             <span>交易执行</span>
-            <span class="menu-desc">接收开仓、平仓等交易执行通知</span>
           </div>
           <label class="switch">
-            <input type="checkbox" v-model="notificationSettings.tradeExecution" />
+            <input type="checkbox" v-model="notificationSettings.tradeExecution" @change="handleSettingChange" />
             <span class="slider"></span>
           </label>
         </div>
@@ -1838,6 +1780,28 @@ input:checked + .slider:before {
 }
 
 /* iPhone 13 specific adjustments */
+/* 通知权限状态 */
+.permission-status {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  margin-bottom: 12px;
+  text-align: left;
+  line-height: 1.4;
+}
+
+.permission-status.denied {
+  background: #fff1f2;
+  color: #e11d48;
+  border: 1px solid #ffe4e6;
+}
+
+.permission-status.unsupported {
+  background: #f8fafc;
+  color: #64748b;
+  border: 1px solid #f1f5f9;
+}
+
 @media screen and (max-width: 390px) {
   .header {
     margin-bottom: var(--space-lg);

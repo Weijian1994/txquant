@@ -76,28 +76,31 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
     if (permission === 'granted') {
       console.log('通知权限已授予')
       
-      // 生成VAPID公钥（从后端获取）
-      const publicKey = 'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE+pg5DdhbTdlSU1nh+kDAW6Oc0zd2L6XKSX40ZKbPAURYYHbvM/xl9vLLh1TqLUBTMBsSWOVljPeJR0SuWfKfAg=='
-      
-      // 获取推送订阅
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey)
-      })
-      
-      // 发送订阅信息到后端 (使用 axios 实例以保证一致性)
+      // 从后端动态获取 VAPID 公钥
       try {
-        const response = await request.post('/api/push/subscribe', {
-          subscription: subscription
-        })
+        const keyRes = await request.get('/api/push/vapid-public-key')
+        const publicKey = keyRes.data?.publicKey || keyRes.data?.data?.publicKey
         
-        if (response.data?.code === 0) {
-          console.log('推送订阅成功')
-        } else {
-          console.log('推送订阅失败:', response.data)
+        if (publicKey) {
+          // 获取推送订阅
+          const subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey)
+          })
+          
+          // 发送订阅信息到后端
+          const response = await request.post('/api/push/subscribe', {
+            subscription: subscription
+          })
+          
+          if (response.data?.code === 0 || response.data?.status === 'success') {
+            console.log('推送订阅成功')
+          } else {
+            console.log('推送订阅失败:', response.data)
+          }
         }
       } catch (err) {
-        console.error('推送订阅请求失败:', err)
+        console.error('获取公钥或订阅请求失败:', err)
       }
     } else {
       console.log('通知权限被拒绝')
