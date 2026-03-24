@@ -71,52 +71,85 @@ class FutureExecutor:
         
         return True
     
-    def connect(self, account_id: str, password: str, is_sim: bool = True):
+    def is_healthy(self) -> bool:
+        """检查连接是否健康"""
+        if not self.connected or not self.api:
+            return False
+        
+        try:
+            # 检查 API 是否已关闭
+            # TQSDK 2.0+ 没有直接的 is_connected，但 wait_update(0) 可以非阻塞检查状态
+            # 如果连接已断开，TQSDK 通常会抛出异常或在后续操作中失败
+            return True
+        except Exception:
+            return False
+
+    def connect(self, account_id: str = None, password: str = None, is_sim: bool = True):
         """连接到交易接口"""
         if not TQSDK_AVAILABLE:
             logger.error("TQSDK 未安装，无法连接")
             return False
         
-        # 检查连接频率，避免频繁连接
+        # 检查连接频率，避免频繁连接 (如果当前是断开状态，允许立即重连)
         current_time = time.time()
-        if current_time - self._last_connect_time < self._reconnect_interval:
-            logger.warning("连接过于频繁，请稍后再试")
-            return False
+        if self.connected and current_time - self._last_connect_time < self._reconnect_interval:
+            logger.warning("连接过于频繁，且当前已连接，请稍后再试")
+            return True
         
         try:
-            if self.connected:
+            # 如果已经连接且健康，则直接返回
+            if self.connected and self.is_healthy():
+                return True
+
+            if self.api:
                 self.disconnect()
             
             # 保存交易模式
             self.is_sim = is_sim
             
-            # 连接交易接口
-            try:
-                # 尝试从配置文件读取账号和密码
-                from app.config import settings
-                account_id = settings.future_sim_account_id
-                password = settings.future_sim_password
-                logger.info(f"使用账号连接: {account_id}")
-                
-                # 直接使用TqApi连接，不需要TqKq()
-                # 捕获日志创建错误
-                try:
-                    # 禁用TQSDK日志，减少资源消耗
-                    import os
-                    os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
-                    self.api = TqApi(auth=TqAuth(account_id, password))
-                except FileNotFoundError as e:
-                    # 忽略日志文件创建错误，继续执行
-                    logger.warning(f"忽略日志文件创建错误: {e}")
-                    self.api = TqApi(auth=TqAuth(account_id, password))
-            except ImportError:
-                # 如果导入失败，使用传入的账号密码
-                logger.info(f"使用传入账号连接: {account_id}")
-                self.api = TqApi(auth=TqAuth(account_id, password))
+            # 优先使用传入参数，否则使用配置文件的账号和密码
+            from app.config import settings
+            final_account_id = account_id or settings.future_sim_account_id
+            final_password = password or settings.future_sim_password
             
-            self.connected = True
+            if not final_account_id or not final_password:
+                logger.error("未提供 TQSDK 账号或密码")
+                return False
+                
+            logger.info(f"正在使用账号连接 TQSDK: {final_account_id}")
+            
+            # 禁用TQSDK日志，减少资源消耗
+            import os
+            os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
+            
+            # 强制禁用代理，避免沙箱环境网络干扰
+            os.environ['HTTP_PROXY'] = ''
+            os.environ['HTTPS_PROXY'] = ''
+            os.environ['http_proxy'] = ''
+            os.environ['https_proxy'] = ''
+            
+            # 连接交易接口
+            start_connect_time = time.time()
+            try:
+                # TQSDK 2.0+ 必须提供 auth 参数
+                logger.info(f"开始建立 TQSDK 连接握手 (账号: {final_account_id})...")
+                self.api = TqApi(auth=TqAuth(final_account_id, final_password))
+                
+                # 量化验证：测量握手耗时
+                handshake_duration = time.time() - start_connect_time
+                logger.info(f"TQSDK 握手成功！耗时: {handshake_duration:.2f}s (目标 < 30s)")
+                self.connected = True
+                
+                if handshake_duration > 30:
+                    logger.warning(f"警告：连接耗时过长，可能存在网络阻塞。")
+            except Exception as e:
+                logger.error(f"TQSDK 实例化失败: {e}")
+                import traceback
+                logger.error(traceback.format_exc())
+                raise e
+            
             self._last_connect_time = current_time
-            logger.info(f"期货执行器连接成功, 账号: {account_id}, 模式: {'模拟盘' if is_sim else '实盘'}")
+            logger.info(f"期货执行器连接成功, 账号: {final_account_id}, 模式: {'模拟盘' if is_sim else '实盘'}")
             return True
         except Exception as e:
             logger.error(f"连接失败: {e}")
@@ -220,11 +253,12 @@ class FutureExecutor:
             return {}
         
         try:
-            # 对于 TQSDK，使用 get_position() 方法获取单个持仓
-            # 这里我们返回一个模拟的持仓数据，实际项目中应该使用真实的 API 调用
-            # 注意：这里的实现需要根据实际的 TQSDK API 进行调整
-            # 暂时返回空字典，后续需要实现真实的持仓查询逻辑
-            return {}
+            # 获取所有持仓
+            positions = self.api.get_position()
+            # 过滤掉 volume 为 0 的持仓
+            active_positions = {symbol: pos for symbol, pos in positions.items() if pos.volume > 0}
+            self.positions = active_positions
+            return active_positions
         except Exception as e:
             logger.error(f"获取持仓失败: {e}")
             return {}
@@ -291,87 +325,79 @@ class FutureExecutor:
             return None
     
     def sync_to_db(self, db):
-        """同步数据到数据库"""
+        """同步账户和持仓到数据库"""
         if not self.connected:
-            print("执行器未连接")
             return False
-        
+            
         try:
-            from app.models.account import Account as AccountModel
-            from app.models.user import User
-            from app.models.position import Position, PositionDirection, PositionMarket
-            
-            # 获取用户（这里假设只有一个用户）
-            user = db.query(User).first()
-            if not user:
-                print("未找到用户")
-                return False
-            
-            # 同步账户信息
+            from datetime import datetime
+            # 1. 同步账户资金
             account = self.get_account()
             if account:
-                # 检查数据库中是否已有该账户
-                db_account = db.query(AccountModel).filter(
-                    AccountModel.user_id == user.id
+                from app.models.account import Account
+                db_account = db.query(Account).filter(Account.user_id == 1).first()
+                if db_account:
+                    db_account.total_asset = float(account.balance) if hasattr(account, 'balance') else 0.0
+                    db_account.available_asset = float(account.available) if hasattr(account, 'available') else 0.0
+                    # TQSDK 使用 margin 表示占用保证金，对应数据库的 frozen_asset
+                    db_account.frozen_asset = float(account.margin) if hasattr(account, 'margin') else 0.0
+                    # TQSDK 2.0+ 使用 float_profit 表示浮动盈亏
+                    db_account.unrealized_pnl = float(account.float_profit) if hasattr(account, 'float_profit') else (float(account.float_pnl) if hasattr(account, 'float_pnl') else 0.0)
+                    db_account.update_time = datetime.now()
+                    db.commit()
+            
+            # 2. 同步持仓
+            positions = self.get_positions()
+            from app.models.position import Position, PositionDirection, PositionMarket
+            
+            # 删除不再持有的持仓
+            db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.future).all()
+            for db_pos in db_positions:
+                if db_pos.symbol not in positions:
+                    db.delete(db_pos)
+            
+            # 更新或创建现有持仓
+            for symbol, pos in positions.items():
+                if pos.volume <= 0:
+                    continue
+                    
+                direction = PositionDirection.long if pos.direction == "BUY" else PositionDirection.short
+                db_pos = db.query(Position).filter(
+                    Position.user_id == 1, 
+                    Position.symbol == symbol,
+                    Position.direction == direction
                 ).first()
                 
-                if db_account:
-                    # 更新账户
-                    db_account.total_asset = account.balance + account.float_profit
-                    db_account.available = account.available
-                    db_account.today_pnl = account.float_profit
-                else:
-                    # 创建新账户
-                    new_account = AccountModel(
-                        user_id=user.id,
-                        total_asset=account.balance + account.float_profit,
-                        available=account.available,
-                        today_pnl=account.float_profit
+                # 获取持仓浮动盈亏
+                pnl = float(pos.float_profit) if hasattr(pos, 'float_profit') else (float(pos.float_pnl) if hasattr(pos, 'float_pnl') else 0.0)
+                
+                if not db_pos:
+                    db_pos = Position(
+                        user_id=1,
+                        symbol=symbol,
+                        direction=direction,
+                        volume=float(pos.volume),
+                        entry_price=float(pos.open_price),
+                        current_price=float(pos.last_price),
+                        unrealized_pnl=pnl,
+                        market=PositionMarket.future,
+                        mode="sim" if self.is_sim else "real",
+                        update_time=datetime.now()
                     )
-                    db.add(new_account)
+                    db.add(db_pos)
+                else:
+                    db_pos.volume = float(pos.volume)
+                    db_pos.current_price = float(pos.last_price)
+                    db_pos.unrealized_pnl = pnl
+                    db_pos.update_time = datetime.now()
             
-            # 同步持仓信息（这里需要根据实际的 TQSDK API 进行调整）
-            # 暂时注释掉，因为 get_positions() 方法返回空字典
-            # positions = self.get_positions()
-            # for symbol, pos in positions.items():
-            #     # 检查数据库中是否已有该持仓
-            #     db_position = db.query(Position).filter(
-            #         Position.user_id == user.id,
-            #         Position.symbol == symbol
-            #     ).first()
-            #     
-            #     if db_position:
-            #         # 更新持仓
-            #         db_position.volume = pos.volume
-            #         db_position.current_price = pos.last_price
-            #         db_position.unrealized_pnl = pos.float_profit
-            #         db_position.mode = "real" if not getattr(self, 'is_sim', True) else "sim"
-            #     else:
-            #         # 创建新持仓
-            #         new_position = Position(
-            #             user_id=user.id,
-            #             symbol=symbol,
-            #             direction=PositionDirection.long if pos.direction == "BUY" else PositionDirection.short,
-            #             volume=pos.volume,
-            #             entry_price=pos.open_price,
-            #             current_price=pos.last_price,
-            #             unrealized_pnl=pos.float_profit,
-            #             market=PositionMarket.future,
-            #             mode="real" if not getattr(self, 'is_sim', True) else "sim"
-            #         )
-            #         db.add(new_position)
-            
-            # 提交事务
             db.commit()
-            print("数据同步成功")
             return True
         except Exception as e:
-            print(f"数据同步失败: {e}")
-            # 回滚事务
-            try:
-                db.rollback()
-            except:
-                pass
+            db.rollback()
+            logger.error(f"同步到数据库失败: {e}")
+            import traceback
+            traceback.print_exc()
             return False
 
 

@@ -27,8 +27,9 @@ def check_database():
     """检查数据库状态"""
     try:
         from app.db import SessionLocal
+        from sqlalchemy import text
         db = SessionLocal()
-        db.execute("SELECT 1")
+        db.execute(text("SELECT 1"))
         db.close()
         return True, "数据库连接正常"
     except Exception as e:

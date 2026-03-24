@@ -100,21 +100,26 @@ class AlertNotifier:
         
         self._send_alert(title, content)
     
-    def _send_alert(self, title: str, content: str):
+    def send_alert(self, title: str, message: str) -> bool:
+        """对外提供的发送告警接口"""
+        return self._send_alert(title, message)
+    
+    def _send_alert(self, title: str, content: str) -> bool:
         """发送告警"""
         webhook_url = getattr(settings, 'alert_webhook_url', None)
         alert_type = getattr(settings, 'alert_type', 'dingtalk')
         
         if not webhook_url:
             logger.warning(f"未配置告警 Webhook，跳过告警: {title}")
-            return
+            return False
         
         if alert_type == 'dingtalk':
-            self.send_dingtalk(webhook_url, title, content)
+            return self.send_dingtalk(webhook_url, title, content)
         elif alert_type == 'wecom':
-            self.send_wecom(webhook_url, title, content)
+            return self.send_wecom(webhook_url, title, content)
         else:
             logger.warning(f"未知的告警类型: {alert_type}")
+            return False
     
     def _get_current_time(self) -> str:
         """获取当前时间字符串"""

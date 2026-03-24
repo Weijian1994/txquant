@@ -190,26 +190,36 @@ class PriceServiceV2:
             
         try:
             from app.config import settings
+            import time
             
             account_id = settings.future_sim_account_id
             password = settings.future_sim_password
             
             if account_id and password:
+                start_time = time.time()
+                logger.info(f"正在初始化 TQSDK 价格服务 (账号: {account_id})...")
                 try:
+                    # 尝试设置环境变量以解决部分网络环境下的 SSL 握手问题
+                    import os
+                    # os.environ['HTTP_PROXY'] = "" # 如果有代理问题可以尝试清理
+                    # os.environ['HTTPS_PROXY'] = ""
+                    
                     self._tqauth = TqAuth(account_id, password)
                     self._tqapi = TqApi(auth=self._tqauth)
-                    logger.info("TQSDK 初始化成功（使用模拟盘）")
+                    
+                    duration = time.time() - start_time
+                    logger.info(f"TQSDK 价格服务初始化成功！耗时: {duration:.2f}s")
                 except Exception as e:
-                    logger.warning(f"模拟盘初始化失败: {e}，尝试不使用认证")
-                    self._tqapi = TqApi()
-                    logger.info("TQSDK 初始化成功（不使用认证）")
+                    logger.error(f"TQSDK 认证初始化失败: {e}")
+                    # 如果认证失败，不应该尝试无认证模式，因为 TQSDK 2.0+ 强制要求认证
+                    return False
             else:
-                self._tqapi = TqApi()
-                logger.info("TQSDK 初始化成功（不使用认证）")
+                logger.error("未配置 TQSDK 账号信息，请检查 .env 文件")
+                return False
             
             return True
         except Exception as e:
-            logger.error(f"TQSDK 初始化失败: {e}")
+            logger.error(f"TQSDK 核心初始化异常: {e}")
             return False
             
     async def _update_subscriptions(self):

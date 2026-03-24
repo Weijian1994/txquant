@@ -266,19 +266,31 @@ def execute_strategy_with_trading_system(
                 symbol_risk_config = symbol_config.get('risk', {})
                 
                 if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
+                    # 量化监控：信号触发至订单提交耗时
+                    signal_to_order_start = time.time()
+                    
                     order = executor.place_order(
                         symbol=tqsdk_symbol,
                         direction=direction,
                         offset=offset,
                         volume=volume
                     )
+                    
                     if order:
+                        order_submit_duration = (time.time() - signal_to_order_start) * 1000
+                        logger.info(f"下单成功: {symbol}, {order.order_id}, 耗时: {order_submit_duration:.2f}ms (目标 < 500ms)")
+                        
+                        # 同步到数据库
+                        sync_start = time.time()
                         executor.sync_to_db(db)
-                        logger.info(f"下单成功: {symbol}, {order.order_id}")
+                        sync_duration = (time.time() - sync_start) * 1000
+                        logger.info(f"数据库同步完成, 耗时: {sync_duration:.2f}ms (目标 < 2000ms)")
+                        
                         # 发送推送通知
                         if push_service:
                             from app.models.user import User
                             from app.services.notification_formatter import NotificationFormatter
+                            from app.core.alert import notifier as alert_notifier
                             user = db.query(User).filter(User.id == user_id).first()
                             if user:
                                 direction_str = "买入" if direction == "BUY" else "卖出"
@@ -303,6 +315,15 @@ def execute_strategy_with_trading_system(
                                         url="/positions"
                                     )
                                 push_service.send_formatted_notification(user, notification_data)
+                                
+                                # 同时发送到钉钉/企业微信 Webhook
+                                try:
+                                    alert_notifier.send_alert(
+                                        title=notification_data.get("title", "交易提醒"),
+                                        message=notification_data.get("body", "")
+                                    )
+                                except Exception as e:
+                                    logger.error(f"发送 Webhook 告警失败: {e}")
                         # 不立即返回，继续处理其他信号
                         has_position = True  # 更新持仓状态
         
@@ -310,9 +331,16 @@ def execute_strategy_with_trading_system(
         if tqsdk_symbol in system.positions:
             # 获取当前价格
             try:
+                # 增加日志以验证监控是否运行
+                # logger.debug(f"监控持仓止损止盈: {symbol}")
+                
                 klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
                 if len(klines) > 0:
                     current_price = klines['close'][-1]
+                    # 模拟环境中手动注入 current_price
+                    if mode == 'sim' and current_price == 0:
+                        current_price = system.positions[tqsdk_symbol].entry_price # 兜底
+                    
                     # 监控止盈止损
                     closed_trades = system.monitor_and_close(current_price, tqsdk_symbol)
                     if closed_trades:
@@ -322,12 +350,14 @@ def execute_strategy_with_trading_system(
                             if push_service:
                                 from app.models.user import User
                                 from app.services.notification_formatter import NotificationFormatter
+                                from app.core.alert import notifier as alert_notifier
                                 user = db.query(User).filter(User.id == user_id).first()
                                 if user:
                                     entry_price = trade.get('entry_price', 0)
                                     exit_price = trade.get('exit_price', 0)
                                     pnl_percent = ((exit_price - entry_price) / entry_price * 100) if entry_price else 0
                                     
+                                    notification_data = None
                                     if trade['exit_reason'] == 'stop_loss':
                                         notification_data = NotificationFormatter.format_stop_loss(
                                             symbol=symbol,
@@ -336,7 +366,6 @@ def execute_strategy_with_trading_system(
                                             price=exit_price,
                                             url="/positions"
                                         )
-                                        push_service.send_formatted_notification(user, notification_data)
                                     elif trade['exit_reason'] == 'take_profit':
                                         notification_data = NotificationFormatter.format_take_profit(
                                             symbol=symbol,
@@ -345,9 +374,22 @@ def execute_strategy_with_trading_system(
                                             price=exit_price,
                                             url="/positions"
                                         )
+                                    
+                                    if notification_data:
                                         push_service.send_formatted_notification(user, notification_data)
+                                        
+                                        # 同时发送到钉钉/企业微信 Webhook
+                                        try:
+                                            alert_notifier.send_alert(
+                                                title=notification_data.get("title", "策略离场"),
+                                                message=notification_data.get("body", "")
+                                            )
+                                        except Exception as e:
+                                            logger.error(f"发送 Webhook 告警失败: {e}")
             except Exception as e:
-                logger.error(f"监控止盈止损失败: {e}")
+                logger.error(f"监控止损止盈异常: {e}")
+                import traceback
+                traceback.print_exc()
         
         logger.info(f"策略执行完成: {symbol}")
         
@@ -378,40 +420,62 @@ def execute_strategy_ma_fallback(
             logger.warning("TQSDK 不可用或未连接")
             return None
         
+        # 获取参数
+        fast_period = symbol_config.get('fast_period', 5)
+        slow_period = symbol_config.get('slow_period', 20)
+        logger.info(f"策略参数 - 快线: {fast_period}, 慢线: {slow_period}")
+
         # 获取K线数据 - 使用TQSDK格式的合约代码
         klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*15, data_length=100)
         
-        if len(klines) < 20:
+        if len(klines) < slow_period + 5:
             logger.warning(f"K线数据不足: {symbol}")
             return None
         
-        klines['ma5'] = klines['close'].rolling(window=5).mean()
-        klines['ma20'] = klines['close'].rolling(window=20).mean()
+        klines['fast_ma'] = klines['close'].rolling(window=fast_period).mean()
+        klines['slow_ma'] = klines['close'].rolling(window=slow_period).mean()
+        
+        # 量化监控：缓存 MA Diff 到 Redis 供前端实时显示
+        try:
+            from app.core.cache import cache
+            current_fast = klines['fast_ma'].iloc[-1]
+            current_slow = klines['slow_ma'].iloc[-1]
+            ma_diff = float(current_fast - current_slow)
+            # 缓存 5 分钟，确保数据实时性
+            cache.set(f"strategy:ma_diff:{symbol}", {
+                "fast_ma": float(current_fast),
+                "slow_ma": float(current_slow),
+                "diff": ma_diff,
+                "timestamp": int(time.time())
+            }, expire=300)
+            logger.debug(f"缓存 MA Diff: {symbol}, Diff: {ma_diff:.2f}")
+        except Exception as e:
+            logger.error(f"缓存 MA Diff 失败: {e}")
         
         positions = executor.get_positions()
         has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
         
-        current_ma5 = klines['ma5'].iloc[-1]
-        current_ma20 = klines['ma20'].iloc[-1]
-        prev_ma5 = klines['ma5'].iloc[-2]
-        prev_ma20 = klines['ma20'].iloc[-2]
+        current_fast = klines['fast_ma'].iloc[-1]
+        current_slow = klines['slow_ma'].iloc[-1]
+        prev_fast = klines['fast_ma'].iloc[-2]
+        prev_slow = klines['slow_ma'].iloc[-2]
         
         direction = None
         offset = None
         volume = symbol_config.get('volume', 1)
         
-        if current_ma5 > current_ma20 and prev_ma5 <= prev_ma20:
+        if current_fast > current_slow and prev_fast <= prev_slow:
             if not has_position:
                 direction = "BUY"
                 offset = "OPEN"
-                logger.info(f"金叉信号: {symbol}, 开多")
-        elif current_ma5 < current_ma20 and prev_ma5 >= prev_ma20:
+                logger.info(f"金叉信号: {symbol}, 开多 ({fast_period}/{slow_period})")
+        elif current_fast < current_slow and prev_fast >= prev_slow:
             if has_position:
                 pos = positions[tqsdk_symbol]
                 direction = "SELL" if pos.direction == "BUY" else "BUY"
                 offset = "CLOSE"
                 volume = pos.volume
-                logger.info(f"死叉信号: {symbol}, 平仓")
+                logger.info(f"死叉信号: {symbol}, 平仓 ({fast_period}/{slow_period})")
         
         if direction and offset:
             account = executor.get_account()
@@ -517,7 +581,15 @@ def test_open_position(future_executor):
         traceback.print_exc()
 
 def main():
+    # 初始化日志
+    from app.core.logging import setup_logging
+    setup_logging()
+    
     logger.info("策略引擎启动中...")
+    
+    # 初始化缓存
+    from app.core.cache import cache
+    cache.init()
     
     if not TQSDK_AVAILABLE:
         logger.warning("TQSDK 未安装")
@@ -531,9 +603,15 @@ def main():
     future_sim_connected = False
     future_real_connected = False
     
+    # 记录上次策略执行时间
+    last_strategy_run_time = 0
+    
     while True:
         try:
             db = next(get_db())
+            
+            # 检查连接健康状况并尝试重连（每轮循环都执行，频率由 sleep 决定）
+            current_time = time.time()
             
             strategies = db.query(Strategy).all()
             
@@ -543,26 +621,43 @@ def main():
                 
                 user_id = strategy.user_id
                 
+                # 策略执行逻辑：仅在分钟切换时执行（或间隔 > 55s）
+                should_run_strategy = (current_time - last_strategy_run_time >= 55)
+                
                 # 连接模拟盘期货账户
-                if not future_sim_connected:
-                    # 使用默认的模拟账号
+                try:
                     from app.config import settings
-                    future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
-                    future_sim_connected = future_executor_sim.connected
+                    if not future_executor_sim.connected or not future_executor_sim.is_healthy():
+                        logger.info("检测到模拟盘连接断开，尝试自动重连...")
+                        future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
+                        future_sim_connected = future_executor_sim.connected
+                except Exception as e:
+                    logger.error(f"重连模拟盘失败: {e}")
                 
                 # 连接实盘期货账户
-                if not future_real_connected:
-                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
-                    if future_account:
-                        password = decrypt_account_password(future_account.password_encrypted)
-                        future_executor_real.connect(future_account.account_id, password, is_sim=False)
-                        future_real_connected = future_executor_real.connected
+                try:
+                    if not future_executor_real.connected or not future_executor_real.is_healthy():
+                        future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
+                        if future_account:
+                            logger.info("检测到实盘连接断开，尝试自动重连...")
+                            password = decrypt_account_password(future_account.password_encrypted)
+                            future_executor_real.connect(future_account.account_id, password, is_sim=False)
+                            future_real_connected = future_executor_real.connected
+                except Exception as e:
+                    logger.error(f"重连实盘失败: {e}")
                 
-                # 连接股票账户（这里需要根据实际情况实现）
+                # 连接股票账户
                 if not stock_executor.connected:
-                    # 模拟连接股票账户
                     stock_executor.connect("stock_account", "password", is_sim=True)
                 
+                # 如果没有到策略执行时间，且连接正常，则跳过耗时的策略计算
+                if not should_run_strategy and (future_executor_sim.connected or future_executor_real.connected):
+                    continue
+                
+                if should_run_strategy:
+                    last_strategy_run_time = current_time
+                    logger.info(f"开始执行周期性策略检查: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+
                 config = strategy.config or {}
                 symbols = config.get('symbols', [])
                 risk_config = config.get('risk', {})
@@ -573,19 +668,15 @@ def main():
                     
                     symbol = symbol_config.get('code')
                     market = symbol_config.get('market', 'future')
-                    mode = symbol_config.get('mode', 'sim')  # 获取品种的交易模式，默认为模拟盘
+                    mode = symbol_config.get('mode', 'sim')
                     if not symbol:
                         continue
                     
                     # 根据市场类型选择执行器
                     if market == 'stock':
                         executor = stock_executor
-                        # 股票策略执行（简化版）
                         logger.info(f"执行股票策略: {symbol}")
-                        # 这里可以实现股票特定的策略逻辑
-                        # 目前使用模拟执行
                         if stock_executor.connected:
-                            # 模拟股票交易
                             stock_executor.sync_to_db(db)
                     else:
                         # 根据品种的交易模式选择执行器
@@ -601,8 +692,10 @@ def main():
                             logger.warning(f"执行器未连接，跳过 {symbol}")
                             continue
                         
-                        # 优先使用 TradingSystem，失败则回退到 MA 策略
-                        if TradingSystem is not None:
+                        # 根据配置选择策略
+                        strategy_type = symbol_config.get('strategy_type', 'ma')
+                        
+                        if strategy_type == 'trading_system' and TradingSystem is not None:
                             execute_strategy_with_trading_system(
                                 symbol,
                                 symbol_config,
@@ -644,7 +737,8 @@ def main():
             except:
                 pass
         
-        time.sleep(60)
+        # 将轮询频率改为 5 秒，以实现快速重连监控
+        time.sleep(5)
 
 
 if __name__ == "__main__":

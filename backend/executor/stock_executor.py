@@ -493,52 +493,73 @@ class StockExecutor:
             return None
     
     def sync_to_db(self, db):
-        """同步数据到数据库"""
+        """同步账户和持仓到数据库"""
         if not self.connected:
-            logger.error("执行器未连接")
             return False
-        
+            
         try:
-            from app.models.account import Account
-            from app.models.position import Position
-            from app.models.order import Order
-            from app.models.user import User
+            from datetime import datetime
+            # 1. 同步账户资金
+            account = self.get_account()
+            if account:
+                from app.models.account import Account
+                db_account = db.query(Account).filter(Account.user_id == 1).first()
+                if db_account:
+                    db_account.total_asset = account.get('balance', 0.0)
+                    db_account.available_asset = account.get('available', 0.0)
+                    db_account.unrealized_pnl = account.get('float_profit', 0.0)
+                    db_account.update_time = datetime.now()
+                    db.commit()
             
-            # 获取用户（这里假设只有一个用户）
-            user = db.query(User).first()
-            if not user:
-                logger.error("未找到用户")
-                return False
+            # 2. 同步持仓
+            positions = self.get_positions()
+            from app.models.position import Position, PositionDirection, PositionMarket
             
-            # 同步账户信息
-            account_info = self.get_account()
-            if account_info:
-                # 检查数据库中是否已有该账户
-                db_account = db.query(Account).filter(
-                    Account.user_id == user.id
+            # 删除不再持有的持仓
+            db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.stock).all()
+            for db_pos in db_positions:
+                if db_pos.symbol not in positions:
+                    db.delete(db_pos)
+            
+            # 更新或创建现有持仓
+            for symbol, pos in positions.items():
+                if pos.get('volume', 0) <= 0:
+                    continue
+                    
+                direction = PositionDirection.long # 股票默认只有多头
+                db_pos = db.query(Position).filter(
+                    Position.user_id == 1, 
+                    Position.symbol == symbol,
+                    Position.direction == direction
                 ).first()
                 
-                if db_account:
-                    # 更新账户
-                    db_account.total_asset = account_info['balance'] + account_info.get('float_profit', 0)
-                    db_account.available = account_info['available']
-                    db_account.today_pnl = account_info.get('float_profit', 0)
-                else:
-                    # 创建新账户
-                    new_account = Account(
-                        user_id=user.id,
-                        total_asset=account_info['balance'] + account_info.get('float_profit', 0),
-                        available=account_info['available'],
-                        today_pnl=account_info.get('float_profit', 0)
+                if not db_pos:
+                    db_pos = Position(
+                        user_id=1,
+                        symbol=symbol,
+                        direction=direction,
+                        volume=float(pos.get('volume', 0)),
+                        entry_price=float(pos.get('entry_price', 0)),
+                        current_price=float(pos.get('current_price', 0)),
+                        unrealized_pnl=float(pos.get('unrealized_pnl', 0)),
+                        market=PositionMarket.stock,
+                        mode="sim" if not QMT_AVAILABLE else "real",
+                        update_time=datetime.now()
                     )
-                    db.add(new_account)
+                    db.add(db_pos)
+                else:
+                    db_pos.volume = float(pos.get('volume', 0))
+                    db_pos.current_price = float(pos.get('current_price', 0))
+                    db_pos.unrealized_pnl = float(pos.get('unrealized_pnl', 0))
+                    db_pos.update_time = datetime.now()
             
-            # 提交事务
             db.commit()
-            logger.info("数据同步到数据库成功")
             return True
         except Exception as e:
-            logger.error(f"数据同步到数据库失败: {e}")
+            db.rollback()
+            logger.error(f"同步到数据库失败: {e}")
+            import traceback
+            traceback.print_exc()
             return False
 
 
