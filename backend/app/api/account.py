@@ -27,7 +27,7 @@ router = APIRouter(prefix="/account", tags=["account"])
 @router.get("/summary", response_model=ApiResponse)
 async def get_account_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     # 尝试从缓存获取
-    cache_key = f"account:summary:{user.id}"
+    cache_key = f"account:{user.id}"
     cached_data = cache.get(cache_key)
     
     # 总是获取最新的风险度
@@ -54,8 +54,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             "risk_degree_sim": risk_degree_sim,
             "risk_degree_real": risk_degree_real
         }
-        # 缓存5分钟
-        cache.set(cache_key, data, expire=300)
+        # 实时性：缓存时间缩短至 1 秒
+        cache.set(cache_key, data, expire=1)
         return ApiResponse(
             code=0,
             msg="success",
@@ -69,8 +69,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         "risk_degree_sim": risk_degree_sim,
         "risk_degree_real": risk_degree_real
     }
-    # 缓存5分钟
-    cache.set(cache_key, data, expire=300)
+    # 实时性：缓存时间缩短至 1 秒
+    cache.set(cache_key, data, expire=1)
     return ApiResponse(
         code=0,
         msg="success",

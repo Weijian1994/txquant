@@ -308,14 +308,15 @@ def close_positions(
                         # 2. 计算手续费
                         exit_fee = TradingRules.calculate_fee(close_symbol, position.volume, exit_price)
                         
-                        # 3. 计算实际盈亏 (PnL = (Exit - Entry) * Vol * Multiplier - Fees)
+                        # 3. 计算实际盈亏 (PnL = (Exit - Entry) * Vol * Multiplier - Opening Fee - Exit Fee)
                         multiplier = TradingRules.get_multiplier(close_symbol)
                         if position.direction == "long":
                             pnl = (exit_price - position.entry_price) * position.volume * multiplier
                         else:
                             pnl = (position.entry_price - exit_price) * position.volume * multiplier
                         
-                        actual_pnl = pnl - exit_fee
+                        # 总盈亏 = 差价盈亏 - 开仓手续费 - 平仓手续费
+                        actual_pnl = pnl - (position.fee or 0.0) - exit_fee
                         
                         # 4. 记录成交订单
                         db_order = OrderModel(
@@ -328,7 +329,7 @@ def close_positions(
                             order_id=f"MANUAL_CLOSE_{int(time.time())}",
                             market=MarketEnum.stock if market == "stock" else MarketEnum.future,
                             pnl=actual_pnl,
-                            fee=exit_fee
+                            fee=exit_fee + (position.fee or 0.0) # 记录总手续费
                         )
                         db.add(db_order)
                         
@@ -463,8 +464,8 @@ async def get_close_preview(symbol: str, db: Session = Depends(get_db), user: Us
     # 平多头用卖价（减滑点），平空头用买价（加滑点）
     estimated_exit_price = current_price - slippage if position.direction == "long" else current_price + slippage
     
-    # 2. 计算预计手续费
-    estimated_fee = TradingRules.calculate_fee(symbol, position.volume, estimated_exit_price)
+    # 2. 计算预计手续费 (平仓费)
+    estimated_exit_fee = TradingRules.calculate_fee(symbol, position.volume, estimated_exit_price)
     
     # 3. 计算预计盈亏
     multiplier = TradingRules.get_multiplier(symbol)
@@ -473,7 +474,8 @@ async def get_close_preview(symbol: str, db: Session = Depends(get_db), user: Us
     else:
         pnl = (position.entry_price - estimated_exit_price) * position.volume * multiplier
     
-    actual_pnl = pnl - estimated_fee
+    # 实际净盈亏 = 差价盈亏 - 开仓手续费 - 预计平仓手续费
+    actual_pnl = pnl - (position.fee or 0.0) - estimated_exit_fee
     
     return ApiResponse(
         code=0,
@@ -485,7 +487,8 @@ async def get_close_preview(symbol: str, db: Session = Depends(get_db), user: Us
             "current_price": current_price,
             "estimated_exit_price": estimated_exit_price,
             "slippage": slippage,
-            "estimated_fee": estimated_fee,
+            "opening_fee": position.fee or 0.0,
+            "estimated_exit_fee": estimated_exit_fee,
             "estimated_pnl": pnl,
             "net_pnl": actual_pnl,
             "margin_released": TradingRules.calculate_margin(symbol, position.volume, position.entry_price)

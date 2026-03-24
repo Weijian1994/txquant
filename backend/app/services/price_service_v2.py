@@ -354,7 +354,7 @@ class PriceServiceV2:
             # 获取所有持仓
             positions = db.execute(text("""
                 SELECT id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl,
-                       market, mode
+                       market, mode, fee
                 FROM positions
             """)).fetchall()
             
@@ -366,7 +366,7 @@ class PriceServiceV2:
             user_positions = {}
             
             for pos in positions:
-                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode = pos
+                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee = pos
                 
                 # 从 Redis 获取最新价格
                 symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
@@ -375,18 +375,22 @@ class PriceServiceV2:
                 if price_data and "price" in price_data:
                     price = price_data["price"]
                     
-                    # 计算浮动盈亏
-                    new_unrealized_pnl = unrealized_pnl
+                    # 使用 TradingRules 计算浮动盈亏
+                    from app.services.trading_rules import TradingRules
+                    new_unrealized_pnl = 0.0
                     if entry_price:
-                        if symbol_code.startswith('rb'):
-                            new_unrealized_pnl = (price - entry_price) * volume * 10
-                        elif len(symbol_code) == 6 and symbol_code.isdigit():
-                            new_unrealized_pnl = (price - entry_price) * volume
+                        multiplier = TradingRules.get_multiplier(symbol_code)
+                        if direction == "long" or direction == 1:
+                            new_unrealized_pnl = (price - entry_price) * volume * multiplier
+                        else:
+                            new_unrealized_pnl = (entry_price - price) * volume * multiplier
                     
-                    if new_unrealized_pnl:
-                        user_pnl[user_id] = user_pnl.get(user_id, 0.0) + new_unrealized_pnl
+                    # 减去手续费 (手续费为正值，需减去)
+                    net_unrealized_pnl = new_unrealized_pnl - (fee or 0.0)
                     
-                    position_updates.append((price, new_unrealized_pnl, id))
+                    user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
+                    
+                    position_updates.append((price, net_unrealized_pnl, id))
                     
                     # 写入 Redis 缓存（供 WebSocket V2 使用）
                     if user_id not in user_positions:
@@ -397,7 +401,8 @@ class PriceServiceV2:
                         "volume": volume,
                         "entry_price": entry_price,
                         "current_price": price,
-                        "unrealized_pnl": new_unrealized_pnl,
+                        "unrealized_pnl": net_unrealized_pnl,
+                        "fee": fee or 0.0,
                         "market": market or "future",
                         "mode": mode or "sim"
                     }

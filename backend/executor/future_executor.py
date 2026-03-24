@@ -406,17 +406,26 @@ class FutureExecutor:
                     # available: 可用资金
                     # float_profit: 浮动盈亏
                     
-                    equity = float(account.equity) if hasattr(account, 'equity') else (float(account.balance) + float(account.float_profit) if hasattr(account, 'balance') and hasattr(account, 'float_profit') else float(account.balance))
-                    balance = float(account.balance) if hasattr(account, 'balance') else (equity - float(account.float_profit) if hasattr(account, 'float_profit') else equity)
-                    
-                    db_account.total_asset = equity
-                    db_account.static_balance = balance
-                    db_account.available = float(account.available) if hasattr(account, 'available') else 0.0
-                    
-                    # 当日总盈亏
-                    floating_pnl = float(account.float_profit) if hasattr(account, 'float_profit') else 0.0
-                    realized_pnl = db_account.realized_pnl or 0.0
-                    db_account.today_pnl = realized_pnl + floating_pnl
+                    # 如果是模拟模式且当前数据异常，不直接同步 equity，而只同步可用资金
+                    # 动态权益由 PriceServiceV2 实时计算以维持 100k 基准
+                    if self.mode == "sim":
+                        # 只更新可用资金和保证金
+                        db_account.available = float(account.available) if hasattr(account, 'available') else 0.0
+                        # 动态权益和总盈亏由 PriceServiceV2 或我们自己的计算维持
+                        # 这里我们只更新静态余额以确保基准稳定
+                        db_account.static_balance = db_account.static_balance or 100000.0
+                    else:
+                        equity = float(account.equity) if hasattr(account, 'equity') else (float(account.balance) + float(account.float_profit) if hasattr(account, 'balance') and hasattr(account, 'float_profit') else float(account.balance))
+                        balance = float(account.balance) if hasattr(account, 'balance') else (equity - float(account.float_profit) if hasattr(account, 'float_profit') else equity)
+                        
+                        db_account.total_asset = equity
+                        db_account.static_balance = balance
+                        db_account.available = float(account.available) if hasattr(account, 'available') else 0.0
+                        
+                        # 当日总盈亏
+                        floating_pnl = float(account.float_profit) if hasattr(account, 'float_profit') else 0.0
+                        realized_pnl = db_account.realized_pnl or 0.0
+                        db_account.today_pnl = realized_pnl + floating_pnl
                     
                     # 使用 updated_at 而非 update_time
                     from sqlalchemy import func
@@ -460,6 +469,10 @@ class FutureExecutor:
                 # 获取持仓浮动盈亏
                 pnl = float(pos.float_profit) if hasattr(pos, 'float_profit') else 0.0
                 
+                # 计算手续费 (如果数据库中还没有手续费记录)
+                from app.services.trading_rules import TradingRules
+                fee = TradingRules.calculate_fee(short_symbol, float(pos.volume), float(pos.open_price))
+                
                 if not db_pos:
                     logger.info(f"发现新持仓，同步至数据库: {short_symbol} ({pos.direction})")
                     db_pos = Position(
@@ -470,6 +483,7 @@ class FutureExecutor:
                         entry_price=float(pos.open_price),
                         current_price=float(pos.last_price),
                         unrealized_pnl=pnl,
+                        fee=fee,
                         market=PositionMarket.future,
                         mode="sim" if self.is_sim else "real",
                         updated_at=datetime.now()
@@ -479,6 +493,9 @@ class FutureExecutor:
                     db_pos.volume = float(pos.volume)
                     db_pos.current_price = float(pos.last_price)
                     db_pos.unrealized_pnl = pnl
+                    # 如果手续费为0或尚未设置，尝试重新计算
+                    if not db_pos.fee:
+                        db_pos.fee = fee
                     db_pos.updated_at = datetime.now()
             
             db.commit()

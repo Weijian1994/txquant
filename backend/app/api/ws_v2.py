@@ -98,16 +98,25 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 price_data = cache.get(f"price:{symbol}")
                 current_price = price_data.get("price") if price_data else pos_data.get("current_price")
                 
+                # 获取手续费
+                fee = pos_data.get("fee", 0)
+                
                 # 计算最新盈亏
                 entry_price = pos_data.get("entry_price", 0)
                 volume = pos_data.get("volume", 0)
-                unrealized_pnl = pos_data.get("unrealized_pnl", 0)
+                unrealized_pnl = 0.0
                 
                 if current_price and entry_price:
-                    if symbol.startswith('rb'):
-                        unrealized_pnl = (current_price - entry_price) * volume * 10
-                    elif len(symbol) == 6 and symbol.isdigit():
-                        unrealized_pnl = (current_price - entry_price) * volume
+                    from app.services.trading_rules import TradingRules
+                    multiplier = TradingRules.get_multiplier(symbol)
+                    direction = pos_data.get("direction", "long")
+                    if direction == "long" or direction == 1:
+                        unrealized_pnl = (current_price - entry_price) * volume * multiplier
+                    else:
+                        unrealized_pnl = (entry_price - current_price) * volume * multiplier
+                
+                # 减去手续费
+                net_unrealized_pnl = unrealized_pnl - fee
                 
                 position_list.append({
                     "symbol": symbol,
@@ -115,8 +124,8 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     "volume": volume,
                     "entry_price": entry_price,
                     "current_price": current_price,
-                    "unrealized_pnl": unrealized_pnl,
-                    "fee": pos_data.get("fee", 0),
+                    "unrealized_pnl": net_unrealized_pnl,
+                    "fee": fee,
                     "market": pos_data.get("market", "future"),
                     "mode": pos_data.get("mode", "sim"),
                     "hold_time": pos_data.get("hold_time", "1天")
