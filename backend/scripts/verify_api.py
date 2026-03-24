@@ -5,7 +5,7 @@ print("=" * 60)
 print("API 功能验证")
 print("=" * 60)
 
-BASE_URL = "http://localhost:8001"
+BASE_URL = "http://localhost:8000"
 
 def test_endpoint(method, url, description):
     try:

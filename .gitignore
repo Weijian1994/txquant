@@ -1,13 +1,17 @@
 # Logs (保留合规日志目录结构)
-logs/*.log
-logs/*.log.*
-logs/*.sha256
+**/*.log
+**/*.log.*
+**/*.sha256
 !logs/.gitkeep
+!backend/logs/.gitkeep
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
+
+# Notification Settings
+backend/notification_settings.json
 
 # Dependencies
 node_modules
