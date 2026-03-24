@@ -13,24 +13,27 @@ class TradingRules:
     DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
     DEFAULT_MULTIPLIER = 10  # 默认乘数 10
 
-    # 品种特定的规则配置 (部分示例，实际应根据交易所规则完善)
+    # 品种特定的规则配置 (基于 2026 年常用标准)
     RULES = {
-        'rb': {'fee_type': 'fixed', 'fee': 3.0, 'multiplier': 10, 'margin_rate': 0.13}, # 螺纹钢
-        'au': {'fee_type': 'fixed', 'fee': 2.0, 'multiplier': 1000, 'margin_rate': 0.08}, # 黄金
+        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13}, # 螺纹钢
+        'au': {'fee_type': 'fixed', 'fee': 10.0, 'multiplier': 1000, 'margin_rate': 0.08}, # 黄金
         'ag': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 15, 'margin_rate': 0.12}, # 白银
-        'cu': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 5, 'margin_rate': 0.10}, # 铜
+        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10}, # 铜
         'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12}, # 沪深300
     }
 
     @classmethod
     def get_rules(cls, symbol: str) -> Dict[str, Any]:
         """获取品种对应的交易规则"""
-        # 提取品种前缀 (如 rb2605 -> rb)
-        import re
-        match = re.match(r'^([a-zA-Z]+)', symbol)
-        prefix = match.group(1).lower() if match else symbol.lower()
+        # 处理可能的交易所前缀 (如 SHFE.ag2606 -> ag2606)
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
         
-        # 针对大写前缀的情况 (如 IF2606)
+        # 提取品种前缀 (如 ag2606 -> ag)
+        import re
+        match = re.match(r'^([a-zA-Z]+)', clean_symbol)
+        prefix = match.group(1).lower() if match else clean_symbol.lower()
+        
+        # 优先匹配大写 (如 IF)
         if prefix.upper() in cls.RULES:
             return cls.RULES[prefix.upper()]
             
