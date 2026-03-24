@@ -153,9 +153,13 @@ async function refreshPositions() {
     console.log('getPositions response:', r)
     if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
       positions.value = r.data.data
+    } else {
+      showToast('获取持仓数据失败，请稍后重试')
+      positions.value = []
     }
   } catch (error) {
     console.error('刷新持仓失败:', error)
+    showToast('网络错误，无法获取持仓数据')
     positions.value = []
   }
   return positions.value
@@ -444,6 +448,7 @@ function calculatePlPercent(pos: any): string {
               v-for="(pos, i) in visiblePositions"
               :key="(pos.symbol as string) ?? i"
               class="position-card"
+              :class="{ 'expanded': expandedPositions.includes((pos.symbol as string) ?? '') }"
             >
               <div class="card-check">
                 <input
@@ -464,6 +469,18 @@ function calculatePlPercent(pos: any): string {
                   <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
                     {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
                   </span>
+                  <button class="expand-btn" @click.stop="togglePositionExpand((pos.symbol as string) ?? '')">
+                    {{ expandedPositions.includes((pos.symbol as string) ?? '') ? '▼' : '▶' }}
+                  </button>
+                </div>
+                <div class="profit-loss-row">
+                  <div class="pl-main">
+                    <div class="pl-label">浮动盈亏</div>
+                    <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
+                  </div>
+                  <div class="pl-percent" :class="pos.pnlClass">
+                    {{ calculatePlPercent(pos) }}
+                  </div>
                 </div>
                 <div class="data-grid">
                   <div class="data-item">
@@ -483,10 +500,25 @@ function calculatePlPercent(pos: any): string {
                     <div class="data-value">{{ formatFee(pos.fee ?? 0) }}</div>
                   </div>
                 </div>
-                <div class="profit-loss-row">
-                  <div>
-                    <div class="data-label" style="margin-bottom: 4px;">浮动盈亏</div>
-                    <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
+                <!-- 展开详情 -->
+                <div class="position-details" v-if="expandedPositions.includes((pos.symbol as string) ?? '')">
+                  <div class="details-grid">
+                    <div class="details-item">
+                      <div class="details-label">持仓市值</div>
+                      <div class="details-value">¥{{ ((pos.current_price ?? 0) * (pos.volume ?? 0)).toFixed(2) }}</div>
+                    </div>
+                    <div class="details-item">
+                      <div class="details-label">开仓市值</div>
+                      <div class="details-value">¥{{ ((pos.entry_price ?? 0) * (pos.volume ?? 0)).toFixed(2) }}</div>
+                    </div>
+                    <div class="details-item">
+                      <div class="details-label">持仓时间</div>
+                      <div class="details-value">{{ pos.open_time ? new Date(pos.open_time).toLocaleString() : '未知' }}</div>
+                    </div>
+                    <div class="details-item">
+                      <div class="details-label">交易模式</div>
+                      <div class="details-value">{{ pos.mode === 'real' ? '实盘' : '模拟' }}</div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1054,14 +1086,28 @@ function calculatePlPercent(pos: any): string {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 6px;
-  border-top: 1px solid #ecf3fa;
+  gap: 12px;
+  padding: 12px;
+  background: #f8fafc;
+  border-radius: 12px;
+  margin: 10px 0;
+}
+
+.pl-main {
+  flex: 1;
+}
+
+.pl-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+  margin-bottom: 4px;
 }
 
 .pl-amount {
   font-weight: 700;
-  font-size: 16px;
+  font-size: 20px;
+  transition: all 0.3s ease;
 }
 
 .pl-positive {
@@ -1074,20 +1120,123 @@ function calculatePlPercent(pos: any): string {
 
 .pl-percent {
   background: #f0f4fa;
-  padding: 3px 10px;
+  padding: 6px 14px;
   border-radius: 24px;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
+  transition: all 0.3s ease;
 }
 
 .pl-percent.pl-positive {
   background: #ffeaea;
   color: #e85d5d;
+  box-shadow: 0 2px 4px rgba(232, 93, 93, 0.1);
 }
 
 .pl-percent.pl-negative {
   background: #e6f7ef;
   color: #2e7d32;
+  box-shadow: 0 2px 4px rgba(46, 155, 107, 0.1);
+}
+
+/* 展开按钮 */
+.expand-btn {
+  background: none;
+  border: none;
+  font-size: 12px;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.expand-btn:hover {
+  background: #f1f5f9;
+  color: #3b82f6;
+}
+
+.expand-btn:active {
+  background: #e2e8f0;
+  transform: scale(0.9);
+}
+
+/* 持仓详情 */
+.position-details {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+  animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.details-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.details-label {
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: #94a3b8;
+  letter-spacing: 0.3px;
+}
+
+.details-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e2f3e;
+  word-break: break-word;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+/* 持仓卡片展开状态 */
+.position-card.expanded {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+/* 优化持仓卡片样式 */
+.position-card {
+  background: white;
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transition: all 0.2s ease;
+  border: 1px solid #edf2f7;
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.position-card:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+
+.position-card:active {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  transform: translateY(-2px);
 }
 
 .position-empty {

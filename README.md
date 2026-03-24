@@ -111,8 +111,8 @@ docker-compose -f deploy/docker-compose.yml up -d
 
 ### 1. 登录系统
 
-- 用户名：alex
-- 密码：123456
+- 用户名：admin
+- 密码：Aimbobox00!?
 
 ### 2. 绑定期货账户
 

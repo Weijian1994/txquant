@@ -213,6 +213,22 @@ function confirmAdd() {
     return
   }
   
+  // 风险控制参数校验
+  if (s.risk?.max_position === undefined || s.risk.max_position < 1 || s.risk.max_position > 100) {
+    showToast('请输入有效的最大持仓（1-100）')
+    return
+  }
+  
+  if (s.risk?.stop_loss === undefined || s.risk.stop_loss < 0.1 || s.risk.stop_loss > 50) {
+    showToast('请输入有效的止损百分比（0.1-50）')
+    return
+  }
+  
+  if (s.risk?.take_profit === undefined || s.risk.take_profit < 0.1 || s.risk.take_profit > 100) {
+    showToast('请输入有效的止盈百分比（0.1-100）')
+    return
+  }
+  
   let code = s.code.trim()
   
   // 品种代码格式校验
@@ -269,20 +285,26 @@ function calculateRiskLevel() {
   
   // 股票最大持仓风险（最高30分）
   if (riskConfig.value.max_position_stock) {
-    riskScore += Math.min(riskConfig.value.max_position_stock / 100 * 30, 30)
+    riskScore += Math.min(riskConfig.value.max_position_stock / 50 * 30, 30)
   }
   
   // 期货最大持仓风险（最高40分）
   if (riskConfig.value.max_position_future) {
-    riskScore += Math.min(riskConfig.value.max_position_future / 100 * 40, 40)
+    riskScore += Math.min(riskConfig.value.max_position_future / 30 * 40, 40)
   }
   
   // 每日亏损限额风险（最高30分，限额越小风险越低）
   if (riskConfig.value.daily_loss_limit) {
-    riskScore += Math.max(30 - Math.min(riskConfig.value.daily_loss_limit / 10000 * 30, 30), 0)
+    riskScore += Math.max(30 - Math.min(riskConfig.value.daily_loss_limit / 5000 * 30, 30), 0)
   }
   
-  return riskScore
+  // 品种数量风险（最多10个品种，超过5个开始增加风险）
+  const symbolCount = symbols.value.length
+  if (symbolCount > 5) {
+    riskScore += Math.min((symbolCount - 5) * 2, 10)
+  }
+  
+  return Math.min(riskScore, 100)
 }
 
 // 获取风险等级样式类
@@ -461,6 +483,48 @@ watch([showPassword, showAddModal], (values) => {
                     @touchend="stopParamRepeat"
                     @touchcancel="stopParamRepeat"
                   >+</button>
+                </div>
+              </div>
+              <!-- 风险控制参数 -->
+              <div class="risk-section">
+                <div class="risk-section-title">风险控制</div>
+                <div class="risk-params-grid">
+                  <div class="risk-param-item">
+                    <span class="risk-param-label">最大持仓</span>
+                    <input
+                      type="number"
+                      class="risk-param-input"
+                      :value="sym.risk?.max_position || 10"
+                      @input="(e) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { risk: { ...sym.risk, max_position: Number(e.target.value) } })"
+                      min="1"
+                      max="100"
+                    />
+                    <span class="risk-param-unit">{{ sym.market === 'stock' ? '股' : '手' }}</span>
+                  </div>
+                  <div class="risk-param-item">
+                    <span class="risk-param-label">止损(%)</span>
+                    <input
+                      type="number"
+                      class="risk-param-input"
+                      :value="sym.risk?.stop_loss || 2"
+                      @input="(e) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { risk: { ...sym.risk, stop_loss: Number(e.target.value) } })"
+                      min="0.1"
+                      max="50"
+                      step="0.1"
+                    />
+                  </div>
+                  <div class="risk-param-item">
+                    <span class="risk-param-label">止盈(%)</span>
+                    <input
+                      type="number"
+                      class="risk-param-input"
+                      :value="sym.risk?.take_profit || 5"
+                      @input="(e) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { risk: { ...sym.risk, take_profit: Number(e.target.value) } })"
+                      min="0.1"
+                      max="100"
+                      step="0.1"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -877,6 +941,64 @@ watch([showPassword, showAddModal], (values) => {
   font-size: 15px;
 }
 
+/* 风险控制部分 */
+.risk-section {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.risk-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 12px;
+}
+
+.risk-params-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.risk-param-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.risk-param-label {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+  text-align: center;
+}
+
+.risk-param-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f172a;
+  transition: all 0.2s;
+}
+
+.risk-param-input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37,99,235,0.1);
+}
+
+.risk-param-unit {
+  font-size: 11px;
+  color: #94a3b8;
+  text-align: center;
+  margin-top: 2px;
+}
+
 /* 控制行 */
 .controls-row {
   display: flex;
@@ -1055,17 +1177,24 @@ watch([showPassword, showAddModal], (values) => {
   cursor: pointer;
   border: 1px solid #d9e6f2;
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-  transition: all 0.15s ease;
+  transition: all 0.3s ease;
   width: 100%;
   margin: 12px 0;
   -webkit-tap-highlight-color: transparent;
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-secondary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -8px rgba(37, 99, 235, 0.5);
+  border-color: #2563eb;
 }
 
 .btn-secondary:active {
+  transform: scale(0.97) translateY(-1px);
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.6);
   background: #f1f5f9;
-  border-color: #2563eb;
-  transform: scale(0.97);
-  box-shadow: 0 2px 8px rgba(0,0,0,0.12);
 }
 
 /* 风控设置 */
@@ -1417,10 +1546,11 @@ select.modal-input:focus {
 /* 页面布局 */
 .page {
   min-height: 100%;
-  padding: var(--space-lg);
-  background: var(--color-bg);
+  padding: 16px;
+  background: #ffffff;
   font-family: var(--font-family);
-  padding-bottom: calc(var(--space-lg) + var(--bottom-nav-height));
+  box-sizing: border-box;
+  padding-bottom: calc(16px + var(--bottom-nav-height));
   transition: all 0.3s ease;
 }
 

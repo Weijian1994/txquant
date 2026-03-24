@@ -1,4 +1,5 @@
 import re
+import logging
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,8 @@ from app.core.deps import get_current_user_id, get_current_user
 from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
 
