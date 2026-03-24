@@ -5,12 +5,34 @@ import time
 import logging
 import os
 import asyncio
-from typing import Optional, Dict, List
+from datetime import datetime
+from typing import Dict, List, Optional, Any
 
 logger = logging.getLogger(__name__)
 
+# 强制禁用代理，避免沙箱环境网络干扰，必须在导入 tqsdk 之前设置
+os.environ['HTTP_PROXY'] = ''
+os.environ['HTTPS_PROXY'] = ''
+os.environ['http_proxy'] = ''
+os.environ['https_proxy'] = ''
+os.environ['NO_PROXY'] = '*'
+
+# 针对 requests 的全局补丁，强制禁用代理
 try:
-    from tqsdk import TqApi, TqAuth, TqKq
+    import requests
+    from requests.sessions import Session
+    original_init = Session.__init__
+    def patched_init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        self.trust_env = False
+        self.proxies = {}
+    Session.__init__ = patched_init
+    logger.info("已应用 requests 代理禁用补丁")
+except ImportError:
+    pass
+
+try:
+    from tqsdk import TqApi, TqAuth, TqAccount
     from tqsdk.objs import Order, Position
     TQSDK_AVAILABLE = True
 except ImportError:
@@ -255,12 +277,40 @@ class FutureExecutor:
         try:
             # 获取所有持仓
             positions = self.api.get_position()
-            # 过滤掉 volume 为 0 的持仓
-            active_positions = {symbol: pos for symbol, pos in positions.items() if pos.volume > 0}
+            
+            # 转换为统一的格式，方便外部调用
+            # TQSDK Position 对象属性: pos_long, pos_short, open_price_long, open_price_short等
+            from types import SimpleNamespace
+            active_positions = {}
+            
+            for symbol, pos in positions.items():
+                # 处理多头持仓
+                if pos.pos_long > 0:
+                    active_positions[symbol] = SimpleNamespace(
+                        symbol=symbol,
+                        volume=float(pos.pos_long),
+                        direction="BUY",
+                        open_price=float(pos.open_price_long),
+                        last_price=float(pos.last_price),
+                        float_profit=float(pos.float_profit_long) if hasattr(pos, 'float_profit_long') else 0.0
+                    )
+                # 处理空头持仓 (如果同时有多空，这里会覆盖，但在本系统中通常不会)
+                elif pos.pos_short > 0:
+                    active_positions[symbol] = SimpleNamespace(
+                        symbol=symbol,
+                        volume=float(pos.pos_short),
+                        direction="SELL",
+                        open_price=float(pos.open_price_short),
+                        last_price=float(pos.last_price),
+                        float_profit=float(pos.float_profit_short) if hasattr(pos, 'float_profit_short') else 0.0
+                    )
+            
             self.positions = active_positions
             return active_positions
         except Exception as e:
             logger.error(f"获取持仓失败: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
             return {}
     
     def get_orders(self):
@@ -337,44 +387,71 @@ class FutureExecutor:
                 from app.models.account import Account
                 db_account = db.query(Account).filter(Account.user_id == 1).first()
                 if db_account:
-                    db_account.total_asset = float(account.balance) if hasattr(account, 'balance') else 0.0
-                    db_account.available_asset = float(account.available) if hasattr(account, 'available') else 0.0
-                    # TQSDK 使用 margin 表示占用保证金，对应数据库的 frozen_asset
-                    db_account.frozen_asset = float(account.margin) if hasattr(account, 'margin') else 0.0
-                    # TQSDK 2.0+ 使用 float_profit 表示浮动盈亏
-                    db_account.unrealized_pnl = float(account.float_profit) if hasattr(account, 'float_profit') else (float(account.float_pnl) if hasattr(account, 'float_pnl') else 0.0)
-                    db_account.update_time = datetime.now()
+                    # TQSDK 属性: 
+                    # balance: 静态权益
+                    # equity: 动态权益 (包含浮动盈亏)
+                    # available: 可用资金
+                    # float_profit: 浮动盈亏
+                    
+                    equity = float(account.equity) if hasattr(account, 'equity') else (float(account.balance) + float(account.float_profit) if hasattr(account, 'balance') and hasattr(account, 'float_profit') else float(account.balance))
+                    balance = float(account.balance) if hasattr(account, 'balance') else (equity - float(account.float_profit) if hasattr(account, 'float_profit') else equity)
+                    
+                    db_account.total_asset = equity
+                    db_account.static_balance = balance
+                    db_account.available = float(account.available) if hasattr(account, 'available') else 0.0
+                    
+                    # 当日总盈亏
+                    floating_pnl = float(account.float_profit) if hasattr(account, 'float_profit') else 0.0
+                    realized_pnl = db_account.realized_pnl or 0.0
+                    db_account.today_pnl = realized_pnl + floating_pnl
+                    
+                    # 使用 updated_at 而非 update_time
+                    from sqlalchemy import func
+                    db_account.updated_at = datetime.now()
                     db.commit()
             
             # 2. 同步持仓
-            positions = self.get_positions()
+            active_positions = self.get_positions()
             from app.models.position import Position, PositionDirection, PositionMarket
+            
+            # 创建一个从简洁代码到 TQSDK 对象的映射
+            # 兼容 db_pos.symbol 为 "rb2605" 或 "SHFE.rb2605" 的情况
+            positions_by_short_code = {}
+            for full_symbol, pos in active_positions.items():
+                short_code = full_symbol.split('.')[-1] if '.' in full_symbol else full_symbol
+                positions_by_short_code[short_code] = pos
+                positions_by_short_code[full_symbol] = pos
             
             # 删除不再持有的持仓
             db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.future).all()
             for db_pos in db_positions:
-                if db_pos.symbol not in positions:
+                if db_pos.symbol not in positions_by_short_code:
+                    logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
                     db.delete(db_pos)
             
             # 更新或创建现有持仓
-            for symbol, pos in positions.items():
+            for symbol, pos in active_positions.items():
                 if pos.volume <= 0:
                     continue
-                    
+                
+                # 优先使用原始 symbol (如 rb2605) 匹配数据库
+                short_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+                
                 direction = PositionDirection.long if pos.direction == "BUY" else PositionDirection.short
                 db_pos = db.query(Position).filter(
                     Position.user_id == 1, 
-                    Position.symbol == symbol,
+                    (Position.symbol == symbol) | (Position.symbol == short_symbol),
                     Position.direction == direction
                 ).first()
                 
                 # 获取持仓浮动盈亏
-                pnl = float(pos.float_profit) if hasattr(pos, 'float_profit') else (float(pos.float_pnl) if hasattr(pos, 'float_pnl') else 0.0)
+                pnl = float(pos.float_profit) if hasattr(pos, 'float_profit') else 0.0
                 
                 if not db_pos:
+                    logger.info(f"发现新持仓，同步至数据库: {short_symbol} ({pos.direction})")
                     db_pos = Position(
                         user_id=1,
-                        symbol=symbol,
+                        symbol=short_symbol, # 存储简洁代码，与配置保持一致
                         direction=direction,
                         volume=float(pos.volume),
                         entry_price=float(pos.open_price),
@@ -382,14 +459,14 @@ class FutureExecutor:
                         unrealized_pnl=pnl,
                         market=PositionMarket.future,
                         mode="sim" if self.is_sim else "real",
-                        update_time=datetime.now()
+                        updated_at=datetime.now()
                     )
                     db.add(db_pos)
                 else:
                     db_pos.volume = float(pos.volume)
                     db_pos.current_price = float(pos.last_price)
                     db_pos.unrealized_pnl = pnl
-                    db_pos.update_time = datetime.now()
+                    db_pos.updated_at = datetime.now()
             
             db.commit()
             return True

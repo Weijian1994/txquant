@@ -1,6 +1,8 @@
 import os
 import sys
+import time
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 import uvicorn
 
@@ -35,69 +37,69 @@ price_service = None
 print("开始导入API模块...")
 try:
     from app.api import auth
-    print("✅ 导入auth模块成功")
+    print("Success: auth module imported")
 except Exception as e:
-    print(f"❌ 导入auth模块失败: {e}")
+    print(f"Error: auth module import failed: {e}")
 
 try:
     from app.api import strategies
-    print("✅ 导入strategies模块成功")
+    print("Success: strategies module imported")
 except Exception as e:
-    print(f"❌ 导入strategies模块失败: {e}")
+    print(f"Error: strategies module import failed: {e}")
 
 try:
     from app.api import account
-    print("✅ 导入account模块成功")
+    print("Success: account module imported")
 except Exception as e:
-    print(f"❌ 导入account模块失败: {e}")
+    print(f"Error: account module import failed: {e}")
 
 try:
     from app.api import compliance
-    print("✅ 导入compliance模块成功")
+    print("Success: compliance module imported")
 except Exception as e:
-    print(f"❌ 导入compliance模块失败: {e}")
+    print(f"Error: compliance module import failed: {e}")
 
 try:
     from app.api import backtest
-    print("✅ 导入backtest模块成功")
+    print("Success: backtest module imported")
 except Exception as e:
-    print(f"❌ 导入backtest模块失败: {e}")
+    print(f"Error: backtest module import failed: {e}")
 
 try:
     from app.api import user
-    print("✅ 导入user模块成功")
+    print("Success: user module imported")
 except Exception as e:
-    print(f"❌ 导入user模块失败: {e}")
+    print(f"Error: user module import failed: {e}")
 
 try:
     from app.api import positions
-    print("✅ 导入positions模块成功")
+    print("Success: positions module imported")
 except Exception as e:
-    print(f"❌ 导入positions模块失败: {e}")
+    print(f"Error: positions module import failed: {e}")
 
 try:
     from app.api import orders
-    print("✅ 导入orders模块成功")
+    print("Success: orders module imported")
 except Exception as e:
-    print(f"❌ 导入orders模块失败: {e}")
+    print(f"Error: orders module import failed: {e}")
 
 try:
     from app.api import ws_v2 as ws
-    print("✅ 导入ws_v2模块成功")
+    print("Success: ws_v2 module imported")
 except Exception as e:
-    print(f"❌ 导入ws_v2模块失败: {e}")
+    print(f"Error: ws_v2 module import failed: {e}")
 
 try:
     from app.api import monitor
-    print("✅ 导入monitor模块成功")
+    print("Success: monitor module imported")
 except Exception as e:
-    print(f"❌ 导入monitor模块失败: {e}")
+    print(f"Error: monitor module import failed: {e}")
 
 try:
     from app.api import push_simple as push
-    print("✅ 导入push模块成功")
+    print("Success: push module imported")
 except Exception as e:
-    print(f"❌ 导入push模块失败: {e}")
+    print(f"Error: push module import failed: {e}")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -169,8 +171,9 @@ async def lifespan(app: FastAPI):
     global price_service
     try:
         price_service = get_price_service_v2()
-        await price_service.start()
-        logger.info("价格服务 V2 初始化成功")
+        # 将 start 移到后台，不阻塞 lifespan 完成
+        asyncio.create_task(price_service.start())
+        logger.info("价格服务 V2 任务已提交到后台")
     except Exception as e:
         logger.error(f"价格服务初始化失败: {e}")
     
@@ -210,6 +213,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="天行量化", version="0.1.0", lifespan=lifespan)
 
+@app.get("/health")
+async def health_check_main():
+    return {"status": "ok", "timestamp": time.time()}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -222,6 +229,32 @@ app.add_middleware(
 from utils.error_handler import handle_error
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+@app.middleware("http")
+async def db_session_middleware(request: Request, call_next):
+    # 静态文件路径跳过数据库会话
+    if request.url.path.startswith("/static") or request.url.path.startswith("/uploads"):
+        return await call_next(request)
+        
+    db = None
+    try:
+        db = SessionLocal()
+        request.state.db = db
+        # 记录请求路径以便调试
+        # logger.debug(f"Request: {request.method} {request.url.path}")
+        response = await call_next(request)
+        return response
+    except Exception as e:
+        logger.error(f"Middleware error for {request.url.path}: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
+        return JSONResponse(
+            status_code=500,
+            content={"code": 500, "msg": f"Internal server error: {str(e)}", "data": None}
+        )
+    finally:
+        if db:
+            db.close()
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -267,9 +300,7 @@ if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir, html=True), name="static")
 
 
-@app.get("/health")
-def health():
-    return {"status": "ok"}
+
 
 
 if __name__ == "__main__":

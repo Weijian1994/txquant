@@ -29,7 +29,14 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 尝试从缓存获取
     cache_key = f"account:summary:{user.id}"
     cached_data = cache.get(cache_key)
-    if cached_data:
+    
+    # 总是获取最新的风险度
+    risk_degree_sim = cache.get("risk:degree:sim") or 0.0
+    risk_degree_real = cache.get("risk:degree:real") or 0.0
+    
+    if cached_data and isinstance(cached_data, dict):
+        cached_data["risk_degree_sim"] = risk_degree_sim
+        cached_data["risk_degree_real"] = risk_degree_real
         return ApiResponse(
             code=0,
             msg="success",
@@ -39,7 +46,14 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 直接从数据库获取账户信息
     row = db.query(Account).filter(Account.user_id == user.id).first()
     if row:
-        data = {"total_asset": row.total_asset, "today_pnl": row.today_pnl or 0}
+        data = {
+            "total_asset": row.total_asset, 
+            "static_balance": row.static_balance or row.total_asset,
+            "today_pnl": row.today_pnl or 0,
+            "realized_pnl": row.realized_pnl or 0,
+            "risk_degree_sim": risk_degree_sim,
+            "risk_degree_real": risk_degree_real
+        }
         # 缓存5分钟
         cache.set(cache_key, data, expire=300)
         return ApiResponse(
@@ -47,7 +61,14 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             msg="success",
             data=data,
         )
-    data = {"total_asset": 100000, "today_pnl": 0}
+    data = {
+        "total_asset": 100000, 
+        "static_balance": 100000,
+        "today_pnl": 0,
+        "realized_pnl": 0,
+        "risk_degree_sim": risk_degree_sim,
+        "risk_degree_real": risk_degree_real
+    }
     # 缓存5分钟
     cache.set(cache_key, data, expire=300)
     return ApiResponse(

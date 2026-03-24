@@ -59,14 +59,14 @@ async def get_strategies(
     user_id: int = Depends(get_current_user_id),
 ):
     """获取策略配置"""
-    # 尝试从缓存获取
-    cache_key = f"strategy:config:{user_id}"
-    try:
-        cached_data = cache.get(cache_key)
-        if cached_data and isinstance(cached_data, dict):
-            return ApiResponse(code=0, msg="success", data=cached_data)
-    except Exception:
-        pass
+    # 强制不使用缓存进行调试
+    # cache_key = f"strategy:config:{user_id}"
+    # try:
+    #     cached_data = cache.get(cache_key)
+    #     if cached_data and isinstance(cached_data, dict):
+    #         return ApiResponse(code=0, msg="success", data=cached_data)
+    # except Exception:
+    #     pass
     
     try:
         row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
@@ -76,18 +76,53 @@ async def get_strategies(
                 "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}, 
                 "status": "paused"
             }
-            cache.set(cache_key, data, expire=3600)
+            # cache.set(cache_key, data, expire=3600)
             return ApiResponse(code=0, msg="success", data=data)
         
         # 安全地获取配置数据
         config = row.config
-        if not isinstance(config, dict):
+        logger.info(f"User {user_id} raw strategy config: {config} (Type: {type(config)})")
+        
+        if isinstance(config, str):
+            import json
+            try:
+                config = json.loads(config)
+            except Exception as e:
+                logger.error(f"Failed to parse strategy config JSON string: {e}")
+                config = {}
+        elif not isinstance(config, dict):
             config = {}
             
+        # 深度提取 symbols，处理可能嵌套在 config 字段下的情况
+        symbols = config.get("symbols")
+        if not isinstance(symbols, list):
+            # 尝试从嵌套的 config 键中提取
+            inner_config = config.get("config")
+            if isinstance(inner_config, dict):
+                symbols = inner_config.get("symbols")
+            elif isinstance(inner_config, str):
+                import json
+                try:
+                    symbols = json.loads(inner_config).get("symbols")
+                except:
+                    pass
+            
+        risk = config.get("risk")
+        if not isinstance(risk, dict):
+            inner_config = config.get("config")
+            if isinstance(inner_config, dict):
+                risk = inner_config.get("risk")
+            elif isinstance(inner_config, str):
+                import json
+                try:
+                    risk = json.loads(inner_config).get("risk")
+                except:
+                    pass
+
         data = {
-            "symbols": config.get("symbols") if isinstance(config.get("symbols"), list) else [],
-            "risk": config.get("risk") if isinstance(config.get("risk"), dict) else {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000},
-            "status": row.status.value if row.status else "paused"
+            "symbols": symbols if isinstance(symbols, list) else [],
+            "risk": risk if isinstance(risk, dict) else {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000},
+            "status": row.status.value if hasattr(row.status, "value") else str(row.status)
         }
         
         # 补全缺失字段
@@ -99,7 +134,8 @@ async def get_strategies(
                 s["mode"] = "sim"
         
         # 写入缓存
-        cache.set(cache_key, data, expire=3600)
+        # cache.set(cache_key, data, expire=3600)
+        logger.info(f"Returning strategy data for user {user_id}: {len(data['symbols'])} symbols")
         return ApiResponse(code=0, msg="success", data=data)
     except Exception as e:
         logger.error(f"获取策略配置失败: {e}")
@@ -126,9 +162,20 @@ async def put_strategies(
     """
     if not _require_password(user, body.password):
         return ApiResponse(code=1003, msg="密码错误", data=None)
+    
+    # 验证并规范化参数
     for s in body.config.symbols:
         if not _validate_symbol_code(s.code, s.market):
             return ApiResponse(code=1001, msg=f"品种代码格式错误: {s.code}（期货如 rb2605，股票如 600519.SH）", data=None)
+        
+        # 限制流动性、趋势性、波动性参数最大值为 2.0
+        if hasattr(s, 'liquidity') and s.liquidity is not None:
+            s.liquidity = min(float(s.liquidity), 2.0)
+        if hasattr(s, 'trend') and s.trend is not None:
+            s.trend = min(float(s.trend), 2.0)
+        if hasattr(s, 'volatility') and s.volatility is not None:
+            s.volatility = min(float(s.volatility), 2.0)
+            
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
     config = body.config.model_dump()
     if not row:

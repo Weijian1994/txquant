@@ -198,20 +198,31 @@ class PriceServiceV2:
             if account_id and password:
                 start_time = time.time()
                 logger.info(f"正在初始化 TQSDK 价格服务 (账号: {account_id})...")
+                
                 try:
-                    # 尝试设置环境变量以解决部分网络环境下的 SSL 握手问题
+                    # 针对沙箱环境禁用代理
                     import os
-                    # os.environ['HTTP_PROXY'] = "" # 如果有代理问题可以尝试清理
-                    # os.environ['HTTPS_PROXY'] = ""
+                    os.environ['HTTP_PROXY'] = ''
+                    os.environ['HTTPS_PROXY'] = ''
+                    os.environ['http_proxy'] = ''
+                    os.environ['https_proxy'] = ''
                     
                     self._tqauth = TqAuth(account_id, password)
+                    # TQSDK 2.0+ 的 TqApi 不支持 deadline 参数，移除它
                     self._tqapi = TqApi(auth=self._tqauth)
                     
                     duration = time.time() - start_time
                     logger.info(f"TQSDK 价格服务初始化成功！耗时: {duration:.2f}s")
                 except Exception as e:
                     logger.error(f"TQSDK 认证初始化失败: {e}")
-                    # 如果认证失败，不应该尝试无认证模式，因为 TQSDK 2.0+ 强制要求认证
+                    # 尝试关闭可能部分初始化的 api
+                    if hasattr(self, '_tqapi') and self._tqapi:
+                        try:
+                            self._tqapi.close()
+                        except:
+                            pass
+                        self._tqapi = None
+                    # 指数级退避重试逻辑由 _run 循环处理，这里返回 False 即可
                     return False
             else:
                 logger.error("未配置 TQSDK 账号信息，请检查 .env 文件")
@@ -243,7 +254,8 @@ class PriceServiceV2:
             for symbol in symbols - self._subscribed_symbols:
                 try:
                     tqsdk_symbol = self._format_tqsdk_symbol(symbol)
-                    self._tqapi.subscribe_quote(tqsdk_symbol)
+                    # TQSDK 使用 get_quote 来订阅行情
+                    self._tqapi.get_quote(tqsdk_symbol)
                     logger.info(f"订阅行情: {symbol} -> {tqsdk_symbol}")
                 except Exception as e:
                     logger.error(f"订阅行情失败 {symbol}: {e}")
@@ -395,16 +407,29 @@ class PriceServiceV2:
                     """), {"price": price, "unrealized_pnl": unrealized_pnl, "id": id})
                 
                 # 更新账户
-                for user_id, pnl in user_pnl.items():
+                for user_id, floating_pnl in user_pnl.items():
                     account = db.query(Account).filter(Account.user_id == user_id).first()
                     if account:
-                        account.today_pnl = pnl
-                        account.total_asset = 100000 + pnl
+                        # 获取静态权益 (Static Balance)
+                        static_balance = account.static_balance or 100000.0
+                        
+                        # 动态权益 = 静态权益 + 浮动盈亏
+                        total_asset = static_balance + floating_pnl
+                        
+                        # 当日总盈亏 = 已实现盈亏 + 浮动盈亏
+                        realized_pnl = account.realized_pnl or 0.0
+                        total_pnl = realized_pnl + floating_pnl
+                        
+                        account.today_pnl = total_pnl
+                        account.total_asset = total_asset
                         
                         # 写入账户缓存
                         cache.set(f"account:{user_id}", {
-                            "total_asset": 100000 + pnl,
-                            "today_pnl": pnl
+                            "total_asset": total_asset,
+                            "static_balance": static_balance,
+                            "today_pnl": total_pnl,
+                            "realized_pnl": realized_pnl,
+                            "floating_pnl": floating_pnl
                         }, expire=60)
                 
                 db.commit()

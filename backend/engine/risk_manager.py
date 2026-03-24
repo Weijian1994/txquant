@@ -3,7 +3,7 @@
 """
 import logging
 import time
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +260,80 @@ class RiskManager:
         # 缓存结果
         self._risk_check_cache[cache_key] = (True, current_time)
         return True
+
+    def calculate_risk_degree(self, account: Any, positions: List[Any]) -> float:
+        """计算账户风险度 (Margin / Equity * 100%)
+        
+        Args:
+            account: 账户对象 (包含 balance, total_asset 等)
+            positions: 持仓列表
+            
+        Returns:
+            float: 风险度百分比
+        """
+        if not account or not hasattr(account, 'total_asset') or account.total_asset <= 0:
+            return 0.0
+            
+        total_margin = 0.0
+        from app.services.trading_rules import TradingRules
+        
+        for pos in positions:
+            if hasattr(pos, 'symbol') and hasattr(pos, 'volume') and hasattr(pos, 'entry_price'):
+                margin = TradingRules.calculate_margin(pos.symbol, pos.volume, pos.entry_price)
+                total_margin += margin
+                
+        # 风险度 = 占用保证金 / 动态权益
+        risk_degree = (total_margin / account.total_asset) * 100
+        return round(risk_degree, 2)
+
+    def check_liquidation_trigger(self, account: Any, positions: List[Any], threshold: float = 100.0) -> bool:
+        """检查是否触发强平
+        
+        Args:
+            account: 账户对象
+            positions: 持仓列表
+            threshold: 强平阈值 (默认 100%)
+            
+        Returns:
+            bool: 是否触发强平
+        """
+        risk_degree = self.calculate_risk_degree(account, positions)
+        if risk_degree >= threshold:
+            logger.warning(f"风控强平触发: 风险度 {risk_degree}% 已超过阈值 {threshold}%")
+            return True
+        return False
+
+    def trigger_liquidation(self, user_id: int, db: Any, executor: Any) -> bool:
+        """执行强平操作
+        
+        Args:
+            user_id: 用户 ID
+            db: 数据库 Session
+            executor: 交易执行器
+            
+        Returns:
+            bool: 是否执行成功
+        """
+        from app.models.position import Position
+        positions = db.query(Position).filter(Position.user_id == user_id).all()
+        
+        if not positions:
+            return True
+            
+        success = True
+        for pos in positions:
+            try:
+                logger.info(f"正在执行风控强平: {pos.symbol}, 数量: {pos.volume}")
+                # 调用执行器平仓
+                order = executor.close_position(pos.symbol)
+                if not order:
+                    success = False
+                    logger.error(f"强平下单失败: {pos.symbol}")
+            except Exception as e:
+                success = False
+                logger.error(f"执行强平异常 {pos.symbol}: {e}")
+                
+        return success
 
 
 # 单例模式

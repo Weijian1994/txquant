@@ -1,0 +1,77 @@
+"""
+交易规则服务：集中管理手续费、保证金率和乘数等业务规则。
+"""
+from typing import Dict, Any, Optional
+
+class TradingRules:
+    """集中管理各种品种的交易规则"""
+    
+    # 默认规则
+    DEFAULT_FUTURE_FEE = 5.0  # 默认 5 元/手
+    DEFAULT_STOCK_FEE_RATE = 0.0003  # 默认万分之 3
+    DEFAULT_STOCK_MIN_FEE = 5.0  # 默认最低 5 元
+    DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
+    DEFAULT_MULTIPLIER = 10  # 默认乘数 10
+
+    # 品种特定的规则配置 (部分示例，实际应根据交易所规则完善)
+    RULES = {
+        'rb': {'fee_type': 'fixed', 'fee': 3.0, 'multiplier': 10, 'margin_rate': 0.13}, # 螺纹钢
+        'au': {'fee_type': 'fixed', 'fee': 2.0, 'multiplier': 1000, 'margin_rate': 0.08}, # 黄金
+        'ag': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 15, 'margin_rate': 0.12}, # 白银
+        'cu': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 5, 'margin_rate': 0.10}, # 铜
+        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12}, # 沪深300
+    }
+
+    @classmethod
+    def get_rules(cls, symbol: str) -> Dict[str, Any]:
+        """获取品种对应的交易规则"""
+        # 提取品种前缀 (如 rb2605 -> rb)
+        import re
+        match = re.match(r'^([a-zA-Z]+)', symbol)
+        prefix = match.group(1).lower() if match else symbol.lower()
+        
+        # 针对大写前缀的情况 (如 IF2606)
+        if prefix.upper() in cls.RULES:
+            return cls.RULES[prefix.upper()]
+            
+        return cls.RULES.get(prefix, {
+            'fee_type': 'fixed', 
+            'fee': cls.DEFAULT_FUTURE_FEE, 
+            'multiplier': cls.DEFAULT_MULTIPLIER, 
+            'margin_rate': cls.DEFAULT_MARGIN_RATE
+        })
+
+    @classmethod
+    def calculate_fee(cls, symbol: str, volume: float, price: float, is_open: bool = True) -> float:
+        """计算手续费"""
+        # 检查是否为股票
+        is_stock = False
+        if len(symbol) == 6 and symbol.isdigit():
+            is_stock = True
+        elif '.' in symbol:
+            base = symbol.split('.')[0]
+            if len(base) == 6 and base.isdigit():
+                is_stock = True
+        
+        if is_stock:
+            amount = price * volume * 100 # 股票 volume 通常是手，1手=100股
+            return max(amount * cls.DEFAULT_STOCK_FEE_RATE, cls.DEFAULT_STOCK_MIN_FEE)
+            
+        # 期货手续费计算
+        rules = cls.get_rules(symbol)
+        if rules['fee_type'] == 'fixed':
+            return rules['fee'] * volume
+        else:
+            notional = price * volume * rules['multiplier']
+            return notional * rules['fee_rate']
+
+    @classmethod
+    def calculate_margin(cls, symbol: str, volume: float, price: float) -> float:
+        """计算保证金"""
+        rules = cls.get_rules(symbol)
+        return price * volume * rules['multiplier'] * rules['margin_rate']
+
+    @classmethod
+    def get_multiplier(cls, symbol: str) -> int:
+        """获取合约乘数"""
+        return cls.get_rules(symbol)['multiplier']

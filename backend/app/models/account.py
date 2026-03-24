@@ -40,7 +40,9 @@ class Account(Base):
     __tablename__ = "accounts"
 
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
-    total_asset = Column(Float, default=100000.0)
-    available = Column(Float, default=100000.0)
-    today_pnl = Column(Float, default=0.0)
+    total_asset = Column(Float, default=100000.0) # 动态权益 (Static Balance + Floating PnL)
+    static_balance = Column(Float, default=100000.0) # 静态权益 (初始资金 + 已实现盈亏)
+    available = Column(Float, default=100000.0)   # 可用资金
+    realized_pnl = Column(Float, default=0.0)     # 当日已实现盈亏 (已平仓)
+    today_pnl = Column(Float, default=0.0)        # 当日总盈亏 (已实现 + 浮动)
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

@@ -53,15 +53,15 @@ class RedisCache:
             self.redis = redis.Redis(connection_pool=self.pool)
             self.redis.ping()
             self._initialized = True
-            logger.info("✅ Redis连接池初始化成功")
+            logger.info("Redis connection pool initialized successfully")
             
             if _alert_sent:
                 from app.core.alert import notifier
                 notifier.alert_redis_recovered()
                 _alert_sent = False
         except Exception as e:
-            logger.error(f"❌ Redis连接失败: {e}")
-            logger.info("ℹ️ 使用内存缓存作为降级方案")
+            logger.error(f"Redis connection failed: {e}")
+            logger.info("Using memory cache as fallback")
             self.redis = None
             self.pool = None
             self._initialized = True
@@ -114,7 +114,11 @@ class RedisCache:
             try:
                 value = self.redis.get(key)
                 if value:
-                    return json.loads(value)
+                    try:
+                        return json.loads(value)
+                    except (json.JSONDecodeError, TypeError):
+                        # 如果不是 JSON 字符串，直接返回原始值
+                        return value
             except Exception as e:
                 logger.debug(f"获取Redis缓存失败: {e}")
         
@@ -217,7 +221,10 @@ class RedisCache:
             try:
                 value = self.redis.hget(name, key)
                 if value:
-                    return json.loads(value)
+                    try:
+                        return json.loads(value)
+                    except (json.JSONDecodeError, TypeError):
+                        return value
             except Exception as e:
                 logger.debug(f"获取Hash字段失败: {e}")
         return None
@@ -238,7 +245,13 @@ class RedisCache:
         if self.redis:
             try:
                 data = self.redis.hgetall(name)
-                return {k: json.loads(v) for k, v in data.items()}
+                result = {}
+                for k, v in data.items():
+                    try:
+                        result[k] = json.loads(v)
+                    except (json.JSONDecodeError, TypeError):
+                        result[k] = v
+                return result
             except Exception as e:
                 logger.debug(f"获取Hash所有字段失败: {e}")
         return {}

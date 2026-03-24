@@ -177,6 +177,7 @@ def check_risk(account, position, symbol, volume, risk_config, symbol_risk_confi
 def execute_strategy_with_trading_system(
     symbol: str,
     symbol_config: dict,
+    config: dict,
     executor,
     db,
     user_id: int
@@ -265,6 +266,24 @@ def execute_strategy_with_trading_system(
                 risk_config = config.get('risk', {})
                 symbol_risk_config = symbol_config.get('risk', {})
                 
+                # 获取当前价格作为限价（SHFE等交易所不支持市价单）
+                current_price = klines['close'].iloc[-1]
+                
+                # 执行风控检查
+                risk_manager = get_risk_manager()
+                
+                # 1. 检查账户风险度 (仅在开仓时检查)
+                if offset == "OPEN":
+                    # 获取当前所有持仓
+                    db_positions = db.query(Position).filter(Position.user_id == user_id).all()
+                    risk_degree = risk_manager.calculate_risk_degree(account, db_positions)
+                    
+                    # 如果风险度超过 80%，禁止开新仓
+                    if risk_degree > 80:
+                        logger.warning(f"风控拦截: 当前风险度 {risk_degree}% 过高，禁止开新仓")
+                        continue # 跳过当前信号
+                
+                # 2. 执行基础风控检查 (持仓限制、每日亏损等)
                 if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
                     # 量化监控：信号触发至订单提交耗时
                     signal_to_order_start = time.time()
@@ -273,7 +292,8 @@ def execute_strategy_with_trading_system(
                         symbol=tqsdk_symbol,
                         direction=direction,
                         offset=offset,
-                        volume=volume
+                        volume=volume,
+                        price=current_price
                     )
                     
                     if order:
@@ -405,6 +425,7 @@ def execute_strategy_with_trading_system(
 def execute_strategy_ma_fallback(
     symbol: str,
     symbol_config: dict,
+    config: dict,
     executor,
     db,
     user_id: int
@@ -464,18 +485,20 @@ def execute_strategy_ma_fallback(
         offset = None
         volume = symbol_config.get('volume', 1)
         
-        if current_fast > current_slow and prev_fast <= prev_slow:
+        if current_fast > current_slow:
             if not has_position:
                 direction = "BUY"
                 offset = "OPEN"
-                logger.info(f"金叉信号: {symbol}, 开多 ({fast_period}/{slow_period})")
-        elif current_fast < current_slow and prev_fast >= prev_slow:
+                logger.info(f"状态信号: {symbol}, 开多 ({fast_period}/{slow_period})")
+        elif current_fast < current_slow:
             if has_position:
                 pos = positions[tqsdk_symbol]
-                direction = "SELL" if pos.direction == "BUY" else "BUY"
-                offset = "CLOSE"
-                volume = pos.volume
-                logger.info(f"死叉信号: {symbol}, 平仓 ({fast_period}/{slow_period})")
+                # 仅当持有多头时才平仓
+                if pos.direction == "BUY":
+                    direction = "SELL"
+                    offset = "CLOSE"
+                    volume = pos.volume
+                    logger.info(f"状态信号: {symbol}, 平仓 ({fast_period}/{slow_period})")
         
         if direction and offset:
             account = executor.get_account()
@@ -483,20 +506,50 @@ def execute_strategy_ma_fallback(
             risk_config = config.get('risk', {})
             symbol_risk_config = symbol_config.get('risk', {})
             
+            # 获取当前价格作为限价（SHFE等交易所不支持市价单）
+            current_price = klines['close'].iloc[-1]
+            
+            # 执行风控检查
+            risk_manager = get_risk_manager()
+            
+            # 1. 检查账户风险度 (仅在开仓时检查)
+            if offset == "OPEN":
+                # 获取当前所有持仓
+                db_positions = db.query(Position).filter(Position.user_id == user_id).all()
+                risk_degree = risk_manager.calculate_risk_degree(account, db_positions)
+                
+                # 如果风险度超过 80%，禁止开新仓
+                if risk_degree > 80:
+                    logger.warning(f"风控拦截: 当前风险度 {risk_degree}% 过高，禁止开新仓")
+                    return None
+            
+            # 2. 执行基础风控检查 (持仓限制、每日亏损等)
             if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
+                # 量化监控：信号触发至订单提交耗时
+                signal_to_order_start = time.time()
+                
                 order = executor.place_order(
                     symbol=tqsdk_symbol,
                     direction=direction,
                     offset=offset,
-                    volume=volume
+                    volume=volume,
+                    price=current_price
                 )
                 if order:
+                    order_submit_duration = (time.time() - signal_to_order_start) * 1000
+                    logger.info(f"下单成功: {symbol}, {order.order_id}, 耗时: {order_submit_duration:.2f}ms (目标 < 500ms)")
+                    
+                    # 同步到数据库
+                    sync_start = time.time()
                     executor.sync_to_db(db)
-                    logger.info(f"下单成功: {symbol}, {order.order_id}")
+                    sync_duration = (time.time() - sync_start) * 1000
+                    logger.info(f"数据库同步完成, 耗时: {sync_duration:.2f}ms (目标 < 2000ms)")
+                    
                     # 发送推送通知
                     if push_service:
                         from app.models.user import User
                         from app.services.notification_formatter import NotificationFormatter
+                        from app.core.alert import notifier as alert_notifier
                         user = db.query(User).filter(User.id == user_id).first()
                         if user:
                             direction_str = "买入" if direction == "BUY" else "卖出"
@@ -519,6 +572,15 @@ def execute_strategy_ma_fallback(
                                     url="/positions"
                                 )
                             push_service.send_formatted_notification(user, notification_data)
+                            
+                            # 同时发送到 Webhook
+                            try:
+                                alert_notifier.send_alert(
+                                    title=notification_data.get("title", "交易提醒"),
+                                    message=notification_data.get("body", "")
+                                )
+                            except Exception as e:
+                                logger.error(f"发送 Webhook 告警失败: {e}")
                 return order
         
         return None
@@ -699,6 +761,7 @@ def main():
                             execute_strategy_with_trading_system(
                                 symbol,
                                 symbol_config,
+                                config,
                                 executor,
                                 db,
                                 user_id
@@ -707,6 +770,7 @@ def main():
                             execute_strategy_ma_fallback(
                                 symbol,
                                 symbol_config,
+                                config,
                                 executor,
                                 db,
                                 user_id
@@ -716,9 +780,52 @@ def main():
             if future_executor_sim.connected:
                 future_executor_sim.sync_to_db(db)
                 logger.info("同步模拟盘期货账户数据到数据库")
+                
+                # 全局风险监控 (模拟盘)
+                try:
+                    risk_manager = get_risk_manager()
+                    account = db.query(Account).filter(Account.user_id == 1).first()
+                    positions = db.query(Position).filter(Position.user_id == 1, Position.mode == "sim").all()
+                    
+                    risk_degree = risk_manager.calculate_risk_degree(account, positions)
+                    logger.info(f"模拟盘风险度: {risk_degree}%")
+                    
+                    # 缓存风险度到 Redis 供前端显示
+                    cache.set("risk:degree:sim", risk_degree, expire=60)
+                    
+                    if risk_manager.check_liquidation_trigger(account, positions):
+                        logger.warning("模拟盘触发风控强平！")
+                        risk_manager.trigger_liquidation(1, db, future_executor_sim)
+                        # 发送告警
+                        from app.core.alert import notifier
+                        notifier.send_alert("风控强平告警", f"模拟盘风险度达到 {risk_degree}%，已执行全仓强平。")
+                except Exception as e:
+                    logger.error(f"模拟盘风险监控失败: {e}")
+
             if future_executor_real.connected:
                 future_executor_real.sync_to_db(db)
                 logger.info("同步实盘期货账户数据到数据库")
+                
+                # 全局风险监控 (实盘)
+                try:
+                    risk_manager = get_risk_manager()
+                    account = db.query(Account).filter(Account.user_id == 1).first()
+                    positions = db.query(Position).filter(Position.user_id == 1, Position.mode == "real").all()
+                    
+                    risk_degree = risk_manager.calculate_risk_degree(account, positions)
+                    logger.info(f"实盘风险度: {risk_degree}%")
+                    
+                    # 缓存风险度到 Redis
+                    cache.set("risk:degree:real", risk_degree, expire=60)
+                    
+                    if risk_manager.check_liquidation_trigger(account, positions):
+                        logger.error("实盘触发风控强平！")
+                        risk_manager.trigger_liquidation(1, db, future_executor_real)
+                        # 发送告警
+                        from app.core.alert import notifier
+                        notifier.send_alert("实盘强平告警", f"实盘风险度达到 {risk_degree}%，已执行全仓强平！", level="error")
+                except Exception as e:
+                    logger.error(f"实盘风险监控失败: {e}")
             if stock_executor.connected:
                 stock_executor.sync_to_db(db)
                 logger.info("同步股票账户数据到数据库")

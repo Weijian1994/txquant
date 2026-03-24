@@ -92,18 +92,9 @@ def get_positions(
         except Exception:
             pass
 
-        # 计算默认手续费
-        fee = 0.0
-        if r.entry_price and r.volume:
-            # 股票手续费：万分之3，最低5元
-            if len(symbol) == 6 and symbol.isdigit():
-                amount = r.entry_price * r.volume
-                fee = max(amount * 0.0003, 5.0)
-            # 期货手续费：螺纹钢3元/手，其他品种5元/手
-            elif symbol.startswith('rb'):
-                fee = 3.0 * r.volume
-            else:
-                fee = 5.0 * r.volume
+        # 使用 TradingRules 计算手续费
+        from app.services.trading_rules import TradingRules
+        fee = TradingRules.calculate_fee(symbol, r.volume, r.entry_price or 0.0)
         
         # 尝试从缓存获取 MA Diff 信息
         ma_info = None
@@ -298,21 +289,65 @@ def close_positions(
                     logger.info(f"执行器未连接，正在执行仿真平仓: {close_symbol}")
                     try:
                         from app.models.position import Position as PositionModel
-                        # 记录一个成交订单
                         from app.models.order import Order as OrderModel, OrderStatus, OrderDirection, Market as MarketEnum
+                        from app.models.account import Account as AccountModel
+                        from app.services.trading_rules import TradingRules
+                        
+                        # 1. 计算平仓价格（考虑滑点）
+                        current_price = position.current_price or 0.0
+                        slippage = 0.0
+                        if market == "stock":
+                            slippage = current_price * 0.0001
+                        else:
+                            # 简单起见，期货滑点固定为 1 个最小变动单位 (如 rb 是 1.0)
+                            slippage = 1.0 if close_symbol.startswith('rb') else 0.2
+                            
+                        # 平多头用卖价（减滑点），平空头用买价（加滑点）
+                        exit_price = current_price - slippage if position.direction == "long" else current_price + slippage
+                        
+                        # 2. 计算手续费
+                        exit_fee = TradingRules.calculate_fee(close_symbol, position.volume, exit_price)
+                        
+                        # 3. 计算实际盈亏 (PnL = (Exit - Entry) * Vol * Multiplier - Fees)
+                        multiplier = TradingRules.get_multiplier(close_symbol)
+                        if position.direction == "long":
+                            pnl = (exit_price - position.entry_price) * position.volume * multiplier
+                        else:
+                            pnl = (position.entry_price - exit_price) * position.volume * multiplier
+                        
+                        actual_pnl = pnl - exit_fee
+                        
+                        # 4. 记录成交订单
                         db_order = OrderModel(
                             user_id=user.id,
                             symbol=close_symbol,
                             direction=OrderDirection.sell if position.direction == "long" else OrderDirection.buy,
                             volume=position.volume,
-                            price=position.current_price or 0.0,
+                            price=exit_price,
                             status=OrderStatus.filled,
                             order_id=f"MANUAL_CLOSE_{int(time.time())}",
-                            market=MarketEnum.future
+                            market=MarketEnum.stock if market == "stock" else MarketEnum.future,
+                            pnl=actual_pnl,
+                            fee=exit_fee
                         )
                         db.add(db_order)
                         
-                        # 使用 ORM 删除持仓记录，确保一致性
+                        # 5. 更新账户资金
+                        account = db.query(AccountModel).filter(AccountModel.user_id == user.id).first()
+                        if account:
+                            # 1. 更新已实现盈亏
+                            account.realized_pnl = (account.realized_pnl or 0.0) + actual_pnl
+                            # 2. 更新静态权益 (Static Balance += PnL)
+                            account.static_balance = (account.static_balance or 100000.0) + actual_pnl
+                            # 3. 更新动态权益 (此时没有浮动盈亏了，动态权益 = 静态权益)
+                            account.total_asset = account.static_balance
+                            # 4. 更新今日总盈亏
+                            account.today_pnl = (account.today_pnl or 0.0) + actual_pnl
+                            # 5. 更新可用资金 (释放保证金 + 盈亏)
+                            # 简单起见，假设可用资金 = 动态权益 (全额保证金模式或仿真简化)
+                            account.available = account.total_asset
+                        
+                        # 6. 使用 ORM 删除持仓记录
                         db_pos_to_delete = db.query(PositionModel).filter(PositionModel.id == position.id).first()
                         if db_pos_to_delete:
                             db.delete(db_pos_to_delete)
@@ -320,10 +355,10 @@ def close_positions(
                         
                         # 构造一个伪造的 order 对象以通过后续逻辑
                         class MockOrder:
-                            def __init__(self, order_id):
+                            def __init__(self, order_id, pnl):
                                 self.order_id = order_id
-                                self.pnl = position.unrealized_pnl or 0.0
-                        order = MockOrder(db_order.order_id)
+                                self.pnl = pnl
+                        order = MockOrder(db_order.order_id, actual_pnl)
                     except Exception as e:
                         db.rollback()
                         logger.error(f"仿真平仓失败: {e}")

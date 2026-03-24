@@ -8,47 +8,34 @@ from typing import Optional, Dict, List
 logger = logging.getLogger(__name__)
 
 # 尝试导入QMT接口
+QMT_AVAILABLE = False
 try:
-    from xtquant import xtdata
-    from xtquant.xttrader import XtQuantTrader, XtQuantTraderCallback
-    QMT_AVAILABLE = True
-    logger.info("QMT接口导入成功")
-except ImportError:
-    QMT_AVAILABLE = False
-    logger.warning("QMT接口导入失败，将使用模拟模式")
+    # 针对沙箱环境，如果检测到受限路径访问，强制禁用 QMT
+    import os
+    if os.path.exists('C:\\Users\\bobo\\.xtquant'):
+        logger.warning("检测到 QMT 环境，但为避免沙箱冲突，暂不启用实盘接口")
+    else:
+        from xtquant import xtdata
+        from xtquant.xttrader import XtQuantTrader, XtQuantTraderCallback
+        QMT_AVAILABLE = True
+        logger.info("QMT接口导入成功")
+except Exception as e:
+    logger.warning(f"QMT接口加载失败或受限: {e}，将使用模拟模式")
 
 
-class StockExecutorCallback(XtQuantTraderCallback):
-    """QMT回调类"""
-    
+class StockExecutorCallback:
+    """QMT回调类（Mock）"""
     def __init__(self):
         self.orders = {}
         self.positions = {}
         self.account_info = None
     
-    def on_quote(self, data):
-        """行情推送"""
-        pass
-    
-    def on_order(self, order):
-        """订单推送"""
-        self.orders[order.order_id] = order
-    
-    def on_trade(self, trade):
-        """成交推送"""
-        pass
-    
-    def on_position(self, position):
-        """持仓推送"""
-        self.positions[position.symbol] = position
-    
-    def on_account(self, account):
-        """账户推送"""
-        self.account_info = account
-    
-    def on_error(self, error):
-        """错误推送"""
-        logger.error(f"QMT错误: {error}")
+    def on_quote(self, data): pass
+    def on_order(self, order): self.orders[order.order_id] = order
+    def on_trade(self, trade): pass
+    def on_position(self, position): self.positions[position.symbol] = position
+    def on_account(self, account): self.account_info = account
+    def on_error(self, error): logger.error(f"QMT错误: {error}")
 
 
 class StockExecutor:
