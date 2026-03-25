@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted, computed, nextTick, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, Collapse, CollapseItem, showConfirmDialog, Field } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
-import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions } from '../api/user'
+import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions, getDashboardData } from '../api/user'
 import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/strategy'
 import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWebSocket'
 import { useLoading } from '../composables/useLoading'
@@ -370,21 +370,31 @@ async function initData() {
   
   try {
     await withLoading(async () => {
-      // 并行请求数据，提高加载速度
-      const [futureRes, stockRes, summaryRes, strategyRes, positionsRes] = await Promise.all([
-        getAccountFuture(),
-        getAccountStock(),
-        getAccountSummary(),
-        refreshStrategyStatus(),
-        refreshPositions()
-      ])
+      // 使用合并接口，减少 HTTP 请求次数，显著提升加载性能
+      const res = await getDashboardData()
       
-      // 重置模式标签
+      if (res.data?.code !== 0 || !res.data?.data) {
+        throw new Error(res.data?.msg || '获取仪表盘数据失败')
+      }
+      
+      const { summary, future, stock, strategies, positions: positionsData } = res.data.data
+      
+      // 1. 设置持仓数据
+      if (Array.isArray(positionsData)) {
+        positions.value = positionsData
+      }
+      
+      // 2. 设置策略状态
+      if (strategies?.status) {
+        strategyStatus.value = strategies.status === 'running' ? 'running' : 'paused'
+      }
+      
+      // 3. 设置模式标签
       modeTags.value = []
       
       // 股票账户模式
-      if (stockRes.data?.code === 0 && stockRes.data?.data?.mode) {
-        const stockMode = stockRes.data.data.mode === 'real' ? 'stock_real' : 'stock_sim'
+      if (stock?.mode) {
+        const stockMode = stock.mode === 'real' ? 'stock_real' : 'stock_sim'
         modeTags.value.push({
           label: modeMap[stockMode] ?? '股票模拟',
           type: stockMode.includes('real') ? 'live' : 'sim'
@@ -392,10 +402,10 @@ async function initData() {
       }
       
       // 期货账户模式
-      if (futureRes.data?.code === 0 && futureRes.data?.data?.mode) {
-        const futureMode = futureRes.data.data.mode === 'real' ? 'real' : 'sim'
+      if (future?.mode) {
+        const futureMode = future.mode === 'real' ? 'real' : 'sim'
         modeTags.value.push({
-          label: modeMap[futureMode] ?? futureRes.data.data.mode,
+          label: modeMap[futureMode] ?? future.mode,
           type: futureMode === 'real' ? 'live' : 'sim'
         })
       }
@@ -408,10 +418,10 @@ async function initData() {
         })
       }
       
-      if (summaryRes.data?.code === 0 && summaryRes.data?.data) {
-        const d = summaryRes.data.data
-        if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
-        if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
+      // 4. 设置账户摘要
+      if (summary) {
+        if (typeof summary.total_asset === 'number') totalAsset.value = summary.total_asset
+        if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
       }
     })
     
@@ -427,12 +437,13 @@ async function initData() {
 }
 
 onMounted(async () => {
-  await initData()
-  
-  // 只有在有token的情况下才连接WebSocket
+  // 1. 优先建立 WebSocket 连接，以便尽快接收实时行情和资产更新
   if (userStore.token) {
     connectWebSocket()
   }
+  
+  // 2. 初始化静态/配置数据
+  await initData()
   
   // 监听网络恢复，自动刷新数据
   window.addEventListener('online', reloadPage)

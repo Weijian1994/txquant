@@ -14,10 +14,23 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.db import SessionLocal
+from app.models.user import User
+from app.core.security import get_password_hash
 
 
 @pytest.fixture
 def client():
+    # 确保测试数据库包含初始测试用户
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.username == "alex").first()
+        if not user:
+            db.add(User(username="alex", password_hash=get_password_hash("123456")))
+            db.commit()
+    finally:
+        db.close()
+        
     with TestClient(app) as c:
         yield c
 

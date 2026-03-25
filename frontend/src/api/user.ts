@@ -5,6 +5,16 @@ export function getAccountSummary() {
   return request.get<ApiResponse<{ total_asset: number; today_pnl: number }>>('/api/account/summary')
 }
 
+export function getDashboardData() {
+  return request.get<ApiResponse<{
+    summary: any;
+    future: any;
+    stock: any;
+    strategies: any;
+    positions: any[];
+  }>>('/api/dashboard')
+}
+
 export function getAccountFuture() {
   return request.get<ApiResponse<{ account_id: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string }>>('/api/account/future')
 }

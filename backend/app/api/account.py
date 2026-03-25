@@ -21,6 +21,19 @@ get_executor = None
 STOCK_EXECUTOR_AVAILABLE = False
 get_stock_executor = None
 
+# 尝试导入执行器
+try:
+    from executor.future_executor import get_executor
+    EXECUTOR_AVAILABLE = True
+except Exception as e:
+    logger.warning(f"期货执行器导入失败: {e}")
+
+try:
+    from executor.stock_executor import get_stock_executor
+    STOCK_EXECUTOR_AVAILABLE = True
+except Exception as e:
+    logger.warning(f"股票执行器导入失败: {e}")
+
 router = APIRouter(prefix="/account", tags=["account"])
 
 

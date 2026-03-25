@@ -42,6 +42,12 @@ except Exception as e:
     print(f"Error: auth module import failed: {e}")
 
 try:
+    from app.api import dashboard
+    print("Success: dashboard module imported")
+except Exception as e:
+    print(f"Error: dashboard module import failed: {e}")
+
+try:
     from app.api import strategies
     print("Success: strategies module imported")
 except Exception as e:
@@ -168,14 +174,19 @@ async def lifespan(app: FastAPI):
         logger.error(f"定时任务调度器启动失败: {e}")
     
     # 初始化价格服务 V2（异步订阅模式）
-    global price_service
-    try:
-        price_service = get_price_service_v2()
-        # 将 start 移到后台，不阻塞 lifespan 完成
-        asyncio.create_task(price_service.start())
-        logger.info("价格服务 V2 任务已提交到后台")
-    except Exception as e:
-        logger.error(f"价格服务初始化失败: {e}")
+    # 在测试环境下跳过，避免 TQSDK 资源回收导致 Event loop is closed 错误
+    is_testing = "pytest" in sys.modules
+    if not is_testing:
+        global price_service
+        try:
+            price_service = get_price_service_v2()
+            # 将 start 移到后台，不阻塞 lifespan 完成
+            asyncio.create_task(price_service.start())
+            logger.info("价格服务 V2 任务已提交到后台")
+        except Exception as e:
+            logger.error(f"价格服务初始化失败: {e}")
+    else:
+        logger.info("测试环境：跳过价格服务 V2 初始化")
     
     yield
     
@@ -265,6 +276,7 @@ async def global_exception_handler(request: Request, exc: Exception):
         content=http_exception.detail
     )
 
+app.include_router(dashboard.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(strategies.router, prefix="/api")
 app.include_router(account.router, prefix="/api")

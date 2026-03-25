@@ -106,9 +106,18 @@ def register(request_body: LoginRequest, request: Request, db: Session = Depends
     if existing_user:
         return ApiResponse(code=1001, msg="username already exists", data=None)
     
-    # 检查密码长度
-    if len(request_body.password) < 6:
-        return ApiResponse(code=1002, msg="password too short", data=None)
+    # 检查密码复杂度
+    password = request_body.password
+    if len(password) < 8:
+        return ApiResponse(code=1002, msg="密码长度至少为8个字符", data=None)
+    if not any(c.isupper() for c in password):
+        return ApiResponse(code=1002, msg="密码必须包含至少一个大写字母", data=None)
+    if not any(c.islower() for c in password):
+        return ApiResponse(code=1002, msg="密码必须包含至少一个小写字母", data=None)
+    if not any(c.isdigit() for c in password):
+        return ApiResponse(code=1002, msg="密码必须包含至少一个数字", data=None)
+    if not any(c in "!@#$%^&*()_+-=[]{};':\"\\|,.<>/? " for c in password):
+        return ApiResponse(code=1002, msg="密码必须包含至少一个特殊字符", data=None)
     
     # 创建新用户
     new_user = User(

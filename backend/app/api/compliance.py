@@ -1,6 +1,7 @@
 import os
+import uuid
 from datetime import datetime
-from fastapi import APIRouter, Depends, UploadFile, File, Body
+from fastapi import APIRouter, Depends, UploadFile, File, Body, HTTPException
 from sqlalchemy.orm import Session
 from fastapi import Request
 
@@ -13,7 +14,40 @@ from app.config import settings
 
 router = APIRouter(prefix="/compliance", tags=["compliance"])
 
-os.makedirs(settings.upload_dir, exist_ok=True)
+# 允许的合规文件类型
+ALLOWED_COMPLIANCE_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
+# 合规文件大小限制 (10MB)
+MAX_COMPLIANCE_SIZE = 10 * 1024 * 1024
+
+
+async def _save_compliance_file(file: UploadFile, prefix: str, user_id: int, old_file_path: str = None) -> str:
+    """安全保存合规文件并清理旧文件"""
+    ext = os.path.splitext(file.filename or "")[1].lower()
+    if ext not in ALLOWED_COMPLIANCE_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"不支持的文件格式: {ext}")
+    
+    content = await file.read()
+    if len(content) > MAX_COMPLIANCE_SIZE:
+        raise HTTPException(status_code=400, detail="文件大小超过限制 (10MB)")
+        
+    filename = f"{prefix}_{user_id}_{uuid.uuid4().hex}{ext}"
+    path = os.path.join(settings.upload_dir, filename)
+    
+    with open(path, "wb") as f:
+        f.write(content)
+        
+    # 清理旧文件
+    if old_file_path:
+        # 兼容旧代码中存绝对路径的情况
+        old_filename = os.path.basename(old_file_path)
+        full_old_path = os.path.join(settings.upload_dir, old_filename)
+        if os.path.exists(full_old_path) and full_old_path != path:
+            try:
+                os.remove(full_old_path)
+            except Exception:
+                pass
+                
+    return f"/uploads/{filename}"
 
 
 def _get_or_create(db: Session, user_id: int) -> ComplianceFuture:
@@ -118,16 +152,14 @@ async def post_test_record(
 ):
     try:
         row = _get_or_create(db, user.id)
-        # 提取文件扩展名
-        ext = os.path.splitext(file.filename)[1] if file.filename else ""
-        path = os.path.join(settings.upload_dir, f"test_record_{user.id}_{datetime.utcnow().timestamp()}{ext}")
-        with open(path, "wb") as f:
-            f.write(await file.read())
-        row.test_record_file = path
+        # 使用通用保存逻辑
+        row.test_record_file = await _save_compliance_file(file, "test_record", user.id, row.test_record_file)
         db.commit()
         # 检查并更新状态
         _update_future_status(db, user.id)
         return ApiResponse(code=0, msg="success")
+    except HTTPException as e:
+        return ApiResponse(code=e.status_code, msg=e.detail)
     except Exception as e:
         db.rollback()
         return ApiResponse(code=500, msg=f"上传测试记录失败: {str(e)}")
@@ -141,16 +173,14 @@ async def post_confirmation(
 ):
     try:
         row = _get_or_create(db, user.id)
-        # 提取文件扩展名
-        ext = os.path.splitext(file.filename)[1] if file.filename else ""
-        path = os.path.join(settings.upload_dir, f"confirmation_{user.id}_{datetime.utcnow().timestamp()}{ext}")
-        with open(path, "wb") as f:
-            f.write(await file.read())
-        row.confirmation_file = path
+        # 使用通用保存逻辑
+        row.confirmation_file = await _save_compliance_file(file, "confirmation", user.id, row.confirmation_file)
         db.commit()
         # 检查并更新状态
         _update_future_status(db, user.id)
         return ApiResponse(code=0, msg="success")
+    except HTTPException as e:
+        return ApiResponse(code=e.status_code, msg=e.detail)
     except Exception as e:
         db.rollback()
         return ApiResponse(code=500, msg=f"上传确认函失败: {str(e)}")
@@ -216,16 +246,14 @@ async def post_stock_test_record(
 ):
     try:
         row = _get_or_create_stock(db, user.id)
-        # 提取文件扩展名
-        ext = os.path.splitext(file.filename)[1] if file.filename else ""
-        path = os.path.join(settings.upload_dir, f"stock_test_record_{user.id}_{datetime.utcnow().timestamp()}{ext}")
-        with open(path, "wb") as f:
-            f.write(await file.read())
-        row.test_record_file = path
+        # 使用通用保存逻辑
+        row.test_record_file = await _save_compliance_file(file, "stock_test_record", user.id, row.test_record_file)
         db.commit()
         # 检查并更新状态
         _update_stock_status(db, user.id)
         return ApiResponse(code=0, msg="success")
+    except HTTPException as e:
+        return ApiResponse(code=e.status_code, msg=e.detail)
     except Exception as e:
         db.rollback()
         return ApiResponse(code=500, msg=f"上传测试记录失败: {str(e)}")
@@ -239,16 +267,14 @@ async def post_stock_confirmation(
 ):
     try:
         row = _get_or_create_stock(db, user.id)
-        # 提取文件扩展名
-        ext = os.path.splitext(file.filename)[1] if file.filename else ""
-        path = os.path.join(settings.upload_dir, f"stock_confirmation_{user.id}_{datetime.utcnow().timestamp()}{ext}")
-        with open(path, "wb") as f:
-            f.write(await file.read())
-        row.confirmation_file = path
+        # 使用通用保存逻辑
+        row.confirmation_file = await _save_compliance_file(file, "stock_confirmation", user.id, row.confirmation_file)
         db.commit()
         # 检查并更新状态
         _update_stock_status(db, user.id)
         return ApiResponse(code=0, msg="success")
+    except HTTPException as e:
+        return ApiResponse(code=e.status_code, msg=e.detail)
     except Exception as e:
         db.rollback()
         return ApiResponse(code=500, msg=f"上传确认函失败: {str(e)}")

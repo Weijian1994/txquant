@@ -7,7 +7,9 @@ import pytest
 def test_health(client):
     r = client.get("/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok"}
+    data = r.json()
+    assert data["status"] == "ok"
+    assert "timestamp" in data
 
 
 def test_login_success(client):
