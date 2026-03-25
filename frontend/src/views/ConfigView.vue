@@ -810,17 +810,22 @@ watch([showPassword, showAddModal], (values) => {
 /* 品种卡片 */
 .symbol-card {
   background: #ffffff;
-  border-radius: 24px;
-  padding: 20px;
+  border-radius: 16px;
+  padding: 16px;
   margin-bottom: 16px;
   border: 1px solid #f0f4fa;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-  transition: box-shadow 0.3s ease, transform 0.2s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
+}
+
+.symbol-card:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
 }
 
 .symbol-card:active {
-  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
-  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(0);
 }
 
 .card-header {
@@ -1032,10 +1037,10 @@ watch([showPassword, showAddModal], (values) => {
 /* 自定义开关 */
 .custom-switch {
   position: relative;
-  width: 60px;
-  height: 30px;
+  width: 56px;
+  height: 32px;
   background: var(--color-border);
-  border-radius: 30px;
+  border-radius: 32px;
   cursor: pointer;
   transition: all var(--transition-normal);
   display: flex;
@@ -1054,18 +1059,18 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .custom-switch.active {
-  background: var(--color-primary);
+  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-accent));
   border-color: var(--color-primary);
   box-shadow: 0 0 0 8px rgba(37,99,235,0.1);
 }
 
 .switch-slider {
   position: relative;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   background: white;
   border-radius: 50%;
-  transition: all 0.3s;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1073,8 +1078,17 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .custom-switch.active .switch-slider {
-  transform: translateX(30px);
+  transform: translateX(24px);
   box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+  transform: translateX(24px) scale(1.05);
+}
+
+.custom-switch:active .switch-slider {
+  transform: scale(0.95);
+}
+
+.custom-switch.active:active .switch-slider {
+  transform: translateX(24px) scale(0.95);
 }
 
 .switch-text {
@@ -1200,17 +1214,22 @@ watch([showPassword, showAddModal], (values) => {
 /* 风控设置 */
 .risk-card {
   background: #ffffff;
-  border-radius: 28px;
-  padding: 20px;
+  border-radius: 16px;
+  padding: 16px;
   margin-bottom: 16px;
   border: 1px solid #f0f4fa;
-  box-shadow: 0 8px 22px -10px rgba(0, 20, 40, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.01);
-  transition: box-shadow 0.2s ease, transform 0.1s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
+}
+
+.risk-card:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
 }
 
 .risk-card:active {
-  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
-  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(0);
 }
 
 .risk-header {
@@ -1342,10 +1361,17 @@ select.modal-input {
   background-position: right 12px center;
   padding-right: 36px;
   cursor: pointer;
+  transition: all var(--transition-normal);
 }
 
 select.modal-input:focus {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.1);
+}
+
+select.modal-input:hover {
+  border-color: var(--color-primary-light);
 }
 
 /* 覆盖 van-popup 样式 */

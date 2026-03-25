@@ -88,7 +88,8 @@ const navigate = (path: string) => {
 .nav-item.active {
   color: var(--color-primary);
   font-weight: 600;
-  background: rgba(37, 99, 235, 0.05);
+  background: rgba(37, 99, 235, 0.08);
+  transform: translateY(-2px);
 }
 
 .nav-item.active::after {
@@ -97,9 +98,9 @@ const navigate = (path: string) => {
   bottom: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 20px;
+  width: 24px;
   height: 3px;
-  background: var(--color-primary);
+  background: linear-gradient(90deg, var(--color-primary), var(--color-primary-accent));
   border-radius: var(--radius-full);
   animation: slideIn 0.3s ease-out;
 }
@@ -107,9 +108,11 @@ const navigate = (path: string) => {
 @keyframes slideIn {
   from {
     width: 0;
+    opacity: 0;
   }
   to {
-    width: 20px;
+    width: 24px;
+    opacity: 1;
   }
 }
 
@@ -120,7 +123,8 @@ const navigate = (path: string) => {
 }
 
 .nav-item.active .nav-icon {
-  transform: scale(1.1);
+  transform: scale(1.15);
+  color: var(--color-primary-accent);
 }
 
 .nav-label {

@@ -739,13 +739,35 @@ body {
   bottom: 100px;
   left: 50%;
   transform: translateX(-50%);
-  background: #1e293b;
   color: white;
-  padding: 12px 24px;
-  border-radius: 40px;
+  padding: 12px 20px;
+  border-radius: 12px;
   font-size: 14px;
   z-index: 2100;
-  box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  transition: all 0.3s ease;
+  max-width: 80%;
+  text-align: center;
+}
+
+.toast.success {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
+}
+
+.toast.error {
+  background: linear-gradient(135deg, #ef4444, #dc2626);
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
+}
+
+.toast.info {
+  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+}
+
+.toast:hover {
+  transform: translateX(-50%) translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.2);
 }
 
 .nav-item {

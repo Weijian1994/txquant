@@ -1456,25 +1456,33 @@ async function submitStockReportViaApp() {
 .slider:before {
   position: absolute;
   content: "";
-  height: 24px;
-  width: 24px;
-  left: 3px;
-  bottom: 3px;
+  height: 28px;
+  width: 28px;
+  left: 1px;
+  bottom: 1px;
   background-color: white;
-  transition: var(--transition-normal);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   border-radius: 50%;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 
 input:checked + .slider {
-  background-color: var(--color-primary);
+  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-accent));
   border-color: var(--color-primary);
   box-shadow: 0 0 0 8px rgba(37, 99, 235, 0.1);
 }
 
 input:checked + .slider:before {
-  transform: translateX(24px);
+  transform: translateX(24px) scale(1.05);
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+}
+
+input:active + .slider:before {
+  transform: scale(0.95);
+}
+
+input:checked:active + .slider:before {
+  transform: translateX(24px) scale(0.95);
 }
 
 /* 推送通知标题样式 */

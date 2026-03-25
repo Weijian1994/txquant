@@ -589,9 +589,56 @@ html {
 }
 
 /* 响应式设计 */
-@media screen and (max-width: 390px) {
+/* 响应式调整 */
+@media (max-width: 375px) {
+  /* iPhone 13 mini */
   .page {
+    padding: env(safe-area-inset-top) var(--space-sm) calc(72px + env(safe-area-inset-bottom));
+  }
+  
+  .header {
+    padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-sm);
+  }
+  
+  .header-title {
+    font-size: var(--font-size-xl);
+  }
+  
+  .header-icon {
+    width: 36px;
+    height: 36px;
+    font-size: var(--font-size-base);
+  }
+  
+  .card {
     padding: var(--space-md);
+    margin-bottom: var(--space-sm);
+  }
+  
+  .btn {
+    padding: var(--space-sm) var(--space-md);
+    font-size: var(--font-size-sm);
+  }
+  
+  .input {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--font-size-sm);
+  }
+  
+  .van-toast {
+    padding: var(--space-xs) var(--space-sm);
+    font-size: var(--font-size-xs);
+  }
+  
+  .van-toast__icon {
+    font-size: 18px;
+  }
+}
+
+@media (min-width: 376px) and (max-width: 428px) {
+  /* iPhone 13 / iPhone 13 Pro */
+  .page {
+    padding: env(safe-area-inset-top) var(--space-md) calc(76px + env(safe-area-inset-bottom));
   }
   
   .header {
@@ -630,6 +677,51 @@ html {
   
   .van-toast__icon {
     font-size: 20px;
+  }
+}
+
+@media (min-width: 429px) {
+  /* iPhone 13 Pro Max */
+  .page {
+    padding: env(safe-area-inset-top) var(--space-md) calc(80px + env(safe-area-inset-bottom));
+  }
+  
+  .header {
+    padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-md);
+  }
+  
+  .header-title {
+    font-size: var(--font-size-2xl);
+  }
+  
+  .header-icon {
+    width: 44px;
+    height: 44px;
+    font-size: var(--font-size-xl);
+  }
+  
+  .card {
+    padding: var(--space-lg);
+    margin-bottom: var(--space-md);
+  }
+  
+  .btn {
+    padding: var(--space-sm) var(--space-lg);
+    font-size: var(--font-size-md);
+  }
+  
+  .input {
+    padding: var(--space-sm) var(--space-md);
+    font-size: var(--font-size-md);
+  }
+  
+  .van-toast {
+    padding: var(--space-sm) var(--space-md);
+    font-size: var(--font-size-base);
+  }
+  
+  .van-toast__icon {
+    font-size: 24px;
   }
 }
 

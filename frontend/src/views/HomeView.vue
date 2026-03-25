@@ -628,7 +628,9 @@ function calculatePlPercent(pos: any): string {
           <div v-else class="muted position-empty">暂无持仓</div>
         </div>
       </div>
-    <button class="btn-danger" @click="openClosePwd">平仓所选 ({{ selectedKeys.length }})</button>
+    <div class="close-position-button-container">
+      <button class="btn-danger" @click="openClosePwd">平仓所选 ({{ selectedKeys.length }})</button>
+    </div>
 
     <PasswordConfirmDialog
       :show="showPwd"
@@ -912,7 +914,7 @@ function calculatePlPercent(pos: any): string {
 }
 
 .ios-switch.active {
-  background: var(--color-primary);
+  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-accent));
   border-color: var(--color-primary);
   box-shadow: 0 0 0 8px rgba(37,99,235,0.1);
 }
@@ -927,12 +929,21 @@ function calculatePlPercent(pos: any): string {
   top: 1px;
   left: 1px;
   box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-  transition: all 0.3s;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .ios-switch.active::after {
   left: 25px;
   box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+  transform: scale(1.05);
+}
+
+.ios-switch:active::after {
+  transform: scale(0.95);
+}
+
+.ios-switch.active:active::after {
+  transform: translateX(24px) scale(0.95);
 }
 
 /* 区域标题 */
@@ -940,11 +951,11 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   padding: 0 4px;
   font-weight: 600;
   color: var(--color-text-primary);
-  font-size: 16px;
+  font-size: 15px;
 }
 
 /* 持仓列表 */
@@ -952,14 +963,14 @@ function calculatePlPercent(pos: any): string {
   max-height: 400px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding-right: 8px;
+  padding-right: 6px;
 }
 
 /* 持仓项目 */
 .position-item {
   display: flex;
   align-items: flex-start;
-  padding: 12px 0;
+  padding: 10px 0;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -970,9 +981,9 @@ function calculatePlPercent(pos: any): string {
 .pos-content {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 0 10px;
+  padding: 0 8px;
 }
 
 .position-checkbox {
@@ -997,9 +1008,9 @@ function calculatePlPercent(pos: any): string {
 }
 
 .direction-tag {
-  padding: 3px 6px;
-  border-radius: 10px;
-  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  font-size: 10px;
   font-weight: 500;
   flex-shrink: 0;
   transition: all 0.3s ease;
@@ -1018,7 +1029,7 @@ function calculatePlPercent(pos: any): string {
 }
 
 .pos-detail {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--color-text-muted);
   flex-shrink: 0;
   margin-left: 2px;
@@ -1026,9 +1037,9 @@ function calculatePlPercent(pos: any): string {
 }
 
 .pos-mode-tag {
-  font-size: 11px;
-  padding: 3px 6px;
-  border-radius: 10px;
+  font-size: 10px;
+  padding: 2px 4px;
+  border-radius: 8px;
   font-weight: 500;
   flex-shrink: 0;
   margin-left: 2px;
@@ -1048,52 +1059,62 @@ function calculatePlPercent(pos: any): string {
 
 .pos-pnl {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12px;
   transition: all 0.3s ease;
   white-space: nowrap;
 }
 
 .positions-section {
-  margin: 0 0 20px 0;
+  margin: 0 0 16px 0;
 }
 
 .positions-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   padding: 0 4px;
 }
 
 .positions-title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   color: #1f2d3d;
 }
 
 .positions-count {
   background: #e4e9f0;
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: 16px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .positions-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
 }
 
 .position-card {
   background: white;
   border-radius: 16px;
   padding: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   transition: all 0.2s;
-  border: 1px solid #edf2f7;
+  border: 1px solid #f0f4fa;
   display: flex;
   gap: 10px;
+}
+
+.position-card:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
+}
+
+.position-card:active {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(0);
 }
 
 .card-check {
@@ -1434,6 +1455,47 @@ function calculatePlPercent(pos: any): string {
   transform: none;
   box-shadow: none;
   background: var(--color-danger);
+}
+
+/* 平仓按钮容器 */
+.close-position-button-container {
+  position: fixed;
+  bottom: calc(60px + 25px); /* 60px是底部导航栏的高度，25px是距离导航栏的间距 */
+  left: 0;
+  right: 0;
+  padding: 0 var(--space-md);
+  z-index: 5;
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.9), transparent);
+  padding-top: 16px;
+}
+
+.close-position-button-container .btn-danger {
+  margin-top: 0;
+  background: linear-gradient(145deg, var(--color-danger), var(--color-danger-dark));
+  color: white;
+  padding: var(--space-lg);
+  border-radius: var(--radius-btn);
+  text-align: center;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  border: none;
+  transition: all var(--transition-normal);
+  width: 100%;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 8px 20px -8px rgba(239, 68, 68, 0.3);
+  position: relative;
+  overflow: hidden;
+}
+
+.close-position-button-container .btn-danger:hover {
+  box-shadow: 0 12px 28px -10px rgba(239, 68, 68, 0.4);
+  transform: translateY(-2px);
+}
+
+.close-position-button-container .btn-danger:active {
+  transform: scale(0.97);
+  box-shadow: 0 4px 12px -6px rgba(220, 38, 38, 0.4);
 }
 
 /* 辅助类 */
