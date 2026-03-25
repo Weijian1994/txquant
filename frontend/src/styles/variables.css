@@ -32,14 +32,14 @@
   --font-size-4xl: 28px;
   
   /* 间距变量 */
-  --space-xs: 4px;
-  --space-sm: 8px;
+  --space-xs: 2px;
+  --space-sm: 6px;
   --space-md: 12px;
-  --space-lg: 16px;
-  --space-xl: 20px;
-  --space-2xl: 24px;
-  --space-3xl: 32px;
-  --space-4xl: 40px;
+  --space-lg: 18px;
+  --space-xl: 24px;
+  --space-2xl: 36px;
+  --space-3xl: 28px;
+  --space-4xl: 36px;
   
   /* 圆角变量 */
   --radius-sm: 8px;

@@ -3,7 +3,7 @@
   /* 主色调 - 专业金融蓝 */
   --color-text: #0a1128;
   --color-text-light: #4a5568;
-  --color-text-muted: #718096;
+  --color-text-muted: #6b7280;
   --color-text-primary: #0f172a;
   --color-text-secondary: #334155;
   --color-primary: #1a365d;
@@ -60,12 +60,12 @@
   --shadow-btn-hover: 0 6px 16px rgba(59, 130, 246, 0.3);
   
   /* 间距 */
-  --space-xs: 4px;
-  --space-sm: 8px;
-  --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 32px;
-  --space-2xl: 48px;
+  --space-xs: 2px;
+  --space-sm: 6px;
+  --space-md: 12px;
+  --space-lg: 18px;
+  --space-xl: 24px;
+  --space-2xl: 36px;
   
   /* 字体 */
   --font-family: 'SF Pro Display', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;

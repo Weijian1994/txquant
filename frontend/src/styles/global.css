@@ -11,7 +11,7 @@ body {
   -moz-osx-font-smoothing: grayscale;
   color: var(--color-text-primary);
   background: var(--color-bg);
-  line-height: 1.5;
+  line-height: 1.4;
 }
 
 /* 通用容器样式 */
@@ -23,9 +23,9 @@ body {
 
 /* 通用页面样式 */
 .page {
-  padding: var(--space-lg);
+  padding: var(--space-md);
   /* 为iPhone 13刘海屏留出空间 */
-  padding-top: calc(var(--space-lg) + var(--safe-area-inset-top));
+  padding-top: calc(var(--space-md) + var(--safe-area-inset-top));
   min-height: 100vh;
   background: linear-gradient(135deg, var(--color-bg) 0%, var(--color-bg-light) 100%);
 }
@@ -35,9 +35,9 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-md);
+  padding: var(--space-sm);
   /* 适配iPhone 13刘海屏 */
-  padding-top: calc(var(--space-md) + var(--safe-area-inset-top));
+  padding-top: calc(var(--space-sm) + var(--safe-area-inset-top));
   position: sticky;
   top: 0;
   background: var(--color-bg-overlay);
@@ -55,7 +55,7 @@ body {
 }
 
 .header-title {
-  font-size: var(--font-size-3xl);
+  font-size: var(--font-size-2xl);
   font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.3px;
@@ -66,9 +66,9 @@ body {
 }
 
 .header-icon {
-  width: 44px;
-  height: 44px;
-  font-size: var(--font-size-xl);
+  width: 36px;
+  height: 36px;
+  font-size: var(--font-size-lg);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -96,8 +96,8 @@ body {
 .card {
   background: var(--color-bg-white);
   border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-  margin-bottom: var(--space-lg);
+  padding: var(--space-lg);
+  margin-bottom: var(--space-md);
   border: 1px solid var(--color-border-light);
   box-shadow: var(--shadow-card);
   transition: all var(--transition-normal);
@@ -199,9 +199,9 @@ body {
 /* 通用输入框样式 */
 .input {
   width: 100%;
-  padding: var(--space-md) var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   font-size: var(--font-size-md);
   background: var(--color-bg-lighter);
   transition: all var(--transition-normal);
@@ -250,24 +250,36 @@ body {
   border: 3px solid var(--color-bg-lighter);
   border-top: 3px solid var(--color-primary);
   border-radius: 50%;
-  animation: spin 1s linear infinite;
+  animation: spin 1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.1);
 }
 
 .loading-spinner-lg {
   width: 60px;
   height: 60px;
   border-width: 4px;
+  box-shadow: 0 0 15px rgba(37, 99, 235, 0.15);
 }
 
 .loading-spinner-sm {
   width: 24px;
   height: 24px;
   border-width: 2px;
+  box-shadow: 0 0 8px rgba(37, 99, 235, 0.1);
 }
 
 @keyframes spin {
   0% { transform: rotate(0deg); }
   100% { transform: rotate(360deg); }
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
 }
 
 /* 加载容器 */
@@ -276,15 +288,16 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: var(--space-xl);
-  min-height: 200px;
+  padding: var(--space-lg);
+  min-height: 160px;
 }
 
 .loading-text {
-  margin-top: var(--space-md);
-  font-size: var(--font-size-md);
+  margin-top: var(--space-sm);
+  font-size: var(--font-size-sm);
   color: var(--color-text-light);
   font-weight: 500;
+  animation: pulse 1.5s ease-in-out infinite;
 }
 
 /* 页面加载动画 */
