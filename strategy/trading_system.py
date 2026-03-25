@@ -13,6 +13,16 @@ from typing import Optional, Tuple, List, Dict
 import warnings
 import logging
 
+# 导入交易规则
+try:
+    from app.services.trading_rules import TradingRules
+except ImportError:
+    # 兼容回测环境直接运行
+    import sys
+    import os
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from app.services.trading_rules import TradingRules
+
 warnings.filterwarnings('ignore')
 
 logger = logging.getLogger(__name__)
@@ -728,17 +738,13 @@ class TradeExecutor:
             else:
                 return price * (1 - self.slippage['stock'])
     
-    def _calculate_fee(self, price: float, position_size: float, instrument_type: str) -> float:
-        """计算手续费"""
+    def _calculate_fee(self, symbol: str, price: float, position_size: float, instrument_type: str) -> float:
+        """计算手续费，统一使用 TradingRules"""
         if not (self.is_backtest or self.is_simulation):
             return 0.0
         
-        if instrument_type == 'futures':
-            fee = price * position_size * self.fees['futures']
-        else:  # stock
-            fee = price * position_size * self.fees['stock']
-        
-        return max(fee, self.fees['min_fee'])
+        # 使用统一的交易规则库计算手续费
+        return TradingRules.calculate_fee(symbol, position_size, price)
     
     def execute_trade(self, signal: TradingSignal, market_diagnosis: MarketDiagnosis) -> Dict:
         """执行交易"""
@@ -756,8 +762,11 @@ class TradeExecutor:
             # 应用滑点
             entry_price = self._apply_slippage(signal.entry_price, signal.direction, instrument_type)
             
-            # 计算手续费
-            entry_fee = self._calculate_fee(entry_price, position_sizing.position_size, instrument_type)
+            # 计算手续费 (使用统一规则)
+            entry_fee = self._calculate_fee(signal.symbol, entry_price, position_sizing.position_size, instrument_type)
+            
+            # 获取合约乘数 (用于盈亏计算)
+            multiplier = TradingRules.get_multiplier(signal.symbol)
             
             # 转换仓位大小为整数（股票以股为单位，1手=100股）
             if instrument_type == 'stock':
@@ -776,6 +785,7 @@ class TradeExecutor:
                 "stop_loss": signal.stop_loss,
                 "take_profit": signal.take_profit,
                 "position_size": position_size,
+                "multiplier": multiplier,  # 记录乘数
                 "risk_amount": position_sizing.risk_amount,
                 "risk_percentage": position_sizing.risk_percentage,
                 "dynamic_coefficient": position_sizing.dynamic_coefficient,
@@ -870,22 +880,26 @@ class TradeExecutor:
     def _close_trade(self, position: Dict, exit_price: float, exit_reason: str) -> Dict:
         """平仓"""
         try:
+            symbol = position['symbol']
             # 获取品种类型
-            instrument_type = self._get_instrument_type(position['symbol'])
+            instrument_type = self._get_instrument_type(symbol)
             
             # 应用滑点
             adjusted_exit_price = self._apply_slippage(exit_price, 'SELL' if position['direction'] == 'BUY' else 'BUY', instrument_type)
             
-            # 计算盈亏
+            # 获取合约乘数
+            multiplier = position.get('multiplier', TradingRules.get_multiplier(symbol))
+            
+            # 计算盈亏 (入场价与出场价之差 * 手数 * 乘数)
             if position['direction'] == 'BUY':
-                pnl = (adjusted_exit_price - position['entry_price']) * position['position_size']
+                pnl = (adjusted_exit_price - position['entry_price']) * position['position_size'] * multiplier
             else:
-                pnl = (position['entry_price'] - adjusted_exit_price) * position['position_size']
+                pnl = (position['entry_price'] - adjusted_exit_price) * position['position_size'] * multiplier
             
-            # 计算平仓手续费
-            exit_fee = self._calculate_fee(adjusted_exit_price, position['position_size'], instrument_type)
+            # 计算平仓手续费 (使用统一规则)
+            exit_fee = self._calculate_fee(symbol, adjusted_exit_price, position['position_size'], instrument_type)
             
-            # 扣除手续费
+            # 扣除手续费 (总盈亏 = 差价盈亏 - 开仓费 - 平仓费)
             total_fee = position.get('entry_fee', 0) + exit_fee
             pnl -= total_fee
             
@@ -899,12 +913,12 @@ class TradeExecutor:
             position['status'] = "closed"
             
             # 从持仓中移除
-            if position['symbol'] in self.positions:
-                del self.positions[position['symbol']]
+            if symbol in self.positions:
+                del self.positions[symbol]
             
             # 从交易入场日期记录中移除
-            if position['symbol'] in self.trade_entry_dates:
-                del self.trade_entry_dates[position['symbol']]
+            if symbol in self.trade_entry_dates:
+                del self.trade_entry_dates[symbol]
             
             return position
         except Exception as e:

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
+import { ref, onMounted, onUnmounted, computed, nextTick, watch, h } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast, Collapse, CollapseItem } from 'vant'
+import { showToast, Collapse, CollapseItem, showConfirmDialog, Field } from 'vant'
+import ClosePositionDialog from '../components/ClosePositionDialog.vue'
 import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions } from '../api/user'
 import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/strategy'
 import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWebSocket'
@@ -18,9 +19,13 @@ const totalAsset = ref(0) // 总资产
 const todayPnl = ref(0) // 今日盈亏
 const strategyStatus = ref<'running' | 'paused'>('paused') // 策略状态
 const positions = ref<Array<{ symbol?: string; direction?: string; volume?: number; unrealized_pnl?: number; mode?: string; [k: string]: unknown }>>([]) // 持仓列表
-const selectedSymbols = ref<string[]>([]) // 选中的品种
+const selectedKeys = ref<string[]>([]) // 选中的持仓标识 (symbol_direction)
 const showPwd = ref(false) // 密码弹窗显示状态
 const pwdFor = ref<'start' | 'pause' | 'close' | null>(null) // 密码验证用途
+const closeVolume = ref<number | undefined>(undefined) // 要平仓的手数
+const closeDirection = ref<string | undefined>(undefined) // 要平仓的方向
+const showCloseDialog = ref(false) // 是否显示设计稿风格的平仓弹窗
+const selectedPositionForClose = ref<any>(null) // 当前选中的平仓持仓数据
 const error = ref('') // 错误信息
 const wsStatus = ref<WebSocketStatus>('disconnected') // WebSocket连接状态
 const positionListRef = ref<HTMLElement | null>(null) // 持仓列表引用
@@ -109,10 +114,12 @@ function connectWebSocket() {
     (msg: { type?: string; data?: unknown }) => {
       if (msg?.type === 'account' && msg.data != null && typeof msg.data === 'object' && !Array.isArray(msg.data)) {
         const d = msg.data as { total_asset?: number; today_pnl?: number }
+        console.log('WS Account Update:', d)
         if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
         if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
       }
-      if (msg?.type === 'position' && Array.isArray(msg.data) && msg.data.length > 0) {
+      if (msg?.type === 'position' && Array.isArray(msg.data)) {
+        console.log('WS Position Update:', msg.data.length)
         positions.value = (msg.data as Array<{ symbol?: string; [k: string]: unknown }>) || []
       }
     },
@@ -202,22 +209,24 @@ async function onStrategyPwdConfirm(password: string) {
   }
 }
 
-function togglePositionSelect(symbol: string) {
-  const i = selectedSymbols.value.indexOf(symbol)
-  if (i >= 0) selectedSymbols.value = selectedSymbols.value.filter((s) => s !== symbol)
-  else selectedSymbols.value = [...selectedSymbols.value, symbol]
+function togglePositionSelect(symbol: string, direction: string) {
+  const key = `${symbol}_${direction}`
+  const i = selectedKeys.value.indexOf(key)
+  if (i >= 0) selectedKeys.value = selectedKeys.value.filter((k) => k !== key)
+  else selectedKeys.value = [...selectedKeys.value, key]
 }
 
 // 展开/折叠状态
 const expandedPositions = ref<string[]>([])
 
 // 切换展开/折叠状态
-function togglePositionExpand(symbol: string) {
-  const index = expandedPositions.value.indexOf(symbol)
+function togglePositionExpand(symbol: string, direction: string) {
+  const key = `${symbol}_${direction}`
+  const index = expandedPositions.value.indexOf(key)
   if (index > -1) {
     expandedPositions.value.splice(index, 1)
   } else {
-    expandedPositions.value.push(symbol)
+    expandedPositions.value.push(key)
   }
 }
 
@@ -225,10 +234,19 @@ function togglePositionExpand(symbol: string) {
 const positionData = computed(() => {
   return positions.value.map(pos => {
     const pnl = pos.unrealized_pnl
+    const pnlPercent = pos.pnl_percent
+    
+    // 格式化百分比
+    let pnlPercentText = '0.00%'
+    if (typeof pnlPercent === 'number') {
+      pnlPercentText = pnlPercent >= 0 ? `+${pnlPercent.toFixed(2)}%` : `${pnlPercent.toFixed(2)}%`
+    }
+
     return {
       ...pos,
       pnlText: typeof pnl === 'number' ? (pnl >= 0 ? `+${pnl.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}` : String(pnl.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','))) : '',
-      pnlClass: typeof pnl === 'number' ? (pnl >= 0 ? 'profit-positive' : 'profit-negative') : ''
+      pnlClass: typeof pnl === 'number' ? (pnl >= 0 ? 'profit-positive' : 'profit-negative') : '',
+      pnlPercentText
     }
   })
 })
@@ -257,32 +275,89 @@ function handleScroll() {
   }
 }
 
-function openClosePwd() {
-  if (selectedSymbols.value.length === 0) {
+async function openClosePwd() {
+  console.log('Open close pwd called, selectedKeys:', selectedKeys.value)
+  if (selectedKeys.value.length === 0) {
     showToast('请先选择要平仓的品种')
     return
   }
+  
+  // 如果只选择了一个品种方向，显示设计稿风格的平仓弹窗
+  if (selectedKeys.value.length === 1) {
+    const key = selectedKeys.value[0]
+    const underscoreIndex = key.lastIndexOf('_')
+    const symbol = key.substring(0, underscoreIndex)
+    const direction = key.substring(underscoreIndex + 1)
+    
+    const pos = positions.value.find(p => p.symbol === symbol && p.direction === direction)
+    if (pos) {
+      selectedPositionForClose.value = pos
+      showCloseDialog.value = true
+      return // 先显示平仓数量选择弹窗，点击“下一步”后再处理密码
+    }
+  }
+
+  // 批量平仓直接进入密码验证
+  closeVolume.value = undefined
+  closeDirection.value = undefined
+  pwdFor.value = 'close'
+  showPwd.value = true
+}
+
+/**
+ * 设计稿风格弹窗点击“下一步”的回调
+ */
+function handleCloseDialogConfirm(volume: number) {
+  showCloseDialog.value = false
+  closeVolume.value = volume
+  closeDirection.value = selectedPositionForClose.value?.direction
+  
+  // 进入下一步：密码验证
   pwdFor.value = 'close'
   showPwd.value = true
 }
 
 async function onClosePwdConfirm(password: string) {
-  showPwd.value = false
-  pwdFor.value = null
-  
   try {
     await withLoading(async () => {
-      const r = await closePositions(selectedSymbols.value, password)
-        if (r.data?.code === 0) {
-          showToast('操作成功')
-          selectedSymbols.value = []
-          await refreshPositions()
-        } else showToast(r.data?.msg || '平仓失败')
-    }, { message: '平仓中...' })
+      // 提取所有选中的品种
+      const symbols = selectedKeys.value.map(k => k.split('_')[0])
+      const r = await closePositions(symbols, password, closeVolume.value, closeDirection.value)
+      
+      if (r.data?.code === 0) {
+        showToast('操作成功')
+        // 只有确认成功了，才关闭这两个弹框并清空状态
+        showPwd.value = false
+        pwdFor.value = null
+        showCloseDialog.value = false
+        selectedPositionForClose.value = null
+        selectedKeys.value = []
+        closeVolume.value = undefined
+        closeDirection.value = undefined
+        await refreshPositions()
+      } else {
+        // 确认失败（如密码错误、平仓失败等），不关闭弹框，给用户重试机会
+        showToast(r.data?.msg || '操作失败')
+      }
+    }, { message: '正在平仓...' })
   } catch (error) {
-    console.error('平仓操作失败:', error)
-    showToast('平仓失败')
+    console.error('平仓操作异常:', error)
+    showToast('平仓操作异常')
   }
+}
+
+/**
+ * 密码弹窗取消回调
+ */
+function onPwdCancel() {
+  showPwd.value = false
+  
+  // 如果当前是平仓流程的密码确认，取消时应该返回平仓数量选择弹窗
+  if (pwdFor.value === 'close' && selectedPositionForClose.value) {
+    showCloseDialog.value = true
+  }
+  
+  pwdFor.value = null
 }
 
 async function onPwdConfirm(password: string) {
@@ -472,16 +547,16 @@ function calculatePlPercent(pos: any): string {
           <template v-if="positions.length">
             <div
               v-for="(pos, i) in visiblePositions"
-              :key="(pos.symbol as string) ?? i"
+              :key="`${pos.symbol}_${pos.direction}_${i}`"
               class="position-card"
-              :class="{ 'expanded': expandedPositions.includes((pos.symbol as string) ?? '') }"
+              :class="{ 'expanded': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }"
             >
               <div class="card-check">
                 <input
                   type="checkbox"
                   class="position-checkbox"
-                  :checked="selectedSymbols.includes((pos.symbol as string) ?? '')"
-                  @change="togglePositionSelect((pos.symbol as string) ?? '')"
+                  :checked="selectedKeys.includes(`${pos.symbol}_${pos.direction}`)"
+                  @change="togglePositionSelect(pos.symbol as string, pos.direction as string)"
                   @click.stop
                 />
               </div>
@@ -495,8 +570,8 @@ function calculatePlPercent(pos: any): string {
                   <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
                     {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
                   </span>
-                  <button class="expand-btn" @click.stop="togglePositionExpand((pos.symbol as string) ?? '')">
-                    {{ expandedPositions.includes((pos.symbol as string) ?? '') ? '▼' : '▶' }}
+                  <button class="expand-btn" @click.stop="togglePositionExpand(pos.symbol as string, pos.direction as string)">
+                    {{ expandedPositions.includes(`${pos.symbol}_${pos.direction}`) ? '▼' : '▶' }}
                   </button>
                 </div>
                 <div class="profit-loss-row">
@@ -505,7 +580,7 @@ function calculatePlPercent(pos: any): string {
                     <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
                   </div>
                   <div class="pl-percent" :class="pos.pnlClass">
-                    {{ calculatePlPercent(pos) }}
+                    {{ pos.pnlPercentText }}
                   </div>
                 </div>
                 <div class="data-grid">
@@ -527,7 +602,7 @@ function calculatePlPercent(pos: any): string {
                   </div>
                 </div>
                 <!-- 展开详情 -->
-                <div class="position-details" v-if="expandedPositions.includes((pos.symbol as string) ?? '')">
+                <div class="position-details" v-if="expandedPositions.includes(`${pos.symbol}_${pos.direction}`)">
                   <div class="details-grid">
                     <div class="details-item">
                       <div class="details-label">持仓市值</div>
@@ -539,7 +614,7 @@ function calculatePlPercent(pos: any): string {
                     </div>
                     <div class="details-item">
                       <div class="details-label">持仓时间</div>
-                      <div class="details-value">{{ pos.open_time ? new Date(pos.open_time).toLocaleString() : '未知' }}</div>
+                      <div class="details-value">{{ pos.hold_time || '未知' }}</div>
                     </div>
                     <div class="details-item">
                       <div class="details-label">交易模式</div>
@@ -553,13 +628,19 @@ function calculatePlPercent(pos: any): string {
           <div v-else class="muted position-empty">暂无持仓</div>
         </div>
       </div>
-    <button class="btn-danger" @click="openClosePwd">平仓所选 ({{ selectedSymbols.length }})</button>
+    <button class="btn-danger" @click="openClosePwd">平仓所选 ({{ selectedKeys.length }})</button>
 
     <PasswordConfirmDialog
       :show="showPwd"
       :title="pwdFor === 'close' ? '输入密码确认平仓' : '验证密码'"
       @confirm="onPwdConfirm"
-      @cancel="showPwd = false; pwdFor = null"
+      @cancel="onPwdCancel"
+    />
+
+    <ClosePositionDialog
+      v-model:show="showCloseDialog"
+      :position="selectedPositionForClose"
+      @confirm="handleCloseDialogConfirm"
     />
   </div>
 </template>
@@ -996,7 +1077,6 @@ function calculatePlPercent(pos: any): string {
   border-radius: 20px;
   font-size: 13px;
   font-weight: 500;
-  color: #3e5a76;
 }
 
 .positions-list {

@@ -100,8 +100,11 @@ class AlertNotifier:
         
         self._send_alert(title, content)
     
-    def send_alert(self, title: str, message: str) -> bool:
-        """对外提供的发送告警接口"""
+    def send_alert(self, title: str, message: str, level: str = "info") -> bool:
+        """对外提供的发送告警接口 (带冷却机制)"""
+        # 使用 title 作为告警类型的标识
+        if not self._should_alert(title):
+            return False
         return self._send_alert(title, message)
     
     def _send_alert(self, title: str, content: str) -> bool:

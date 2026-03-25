@@ -117,9 +117,9 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         # 从 Redis 获取持仓数据
         positions_data = cache.hgetall(f"positions:{user_id}")
         
-        position_list = []
-        total_floating_pnl = 0.0
-        
+        # 合并同品种持仓逻辑
+        merged_map = {}
+        from app.services.trading_rules import TradingRules
         from datetime import datetime
         now = datetime.now()
         
@@ -128,74 +128,121 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 symbol = pos_data.get("symbol", "")
                 entry_price = pos_data.get("entry_price", 0)
                 volume = pos_data.get("volume", 0)
+                direction_raw = pos_data.get("direction", "long")
+                direction = "long" if direction_raw in ["long", 1, "1"] else "short"
+                mode = pos_data.get("mode", "sim")
                 created_at_str = pos_data.get("created_at")
                 
-                # 从 Redis 获取最新价格
-                price_data = cache.get(f"price:{symbol}")
+                # 唯一键：品种 + 方向 + 模式
+                # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
+                symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
+                key = f"{symbol_code}_{direction}_{mode}"
+                
+                # 从 Redis 获取最新价格 (优先尝试带前缀的完整符号，再尝试代码)
+                price_data = cache.get(f"price:{symbol}") or cache.get(f"price:{symbol_code}")
                 current_price = price_data.get("price") if price_data else pos_data.get("current_price")
                 
-                # 获取实时手续费 (统一逻辑)
-                from app.services.trading_rules import TradingRules
-                
                 # 获取品种基本规则
-                rules = TradingRules.get_rules(symbol)
+                rules = TradingRules.get_rules(symbol_code)
                 multiplier = rules.get('multiplier', 10)
                 
                 # 计算开仓手续费 (基于名义价值)
-                open_fee = TradingRules.calculate_fee(symbol, volume, entry_price)
+                open_fee = TradingRules.calculate_fee(symbol_code, volume, entry_price)
                 
                 # 计算平仓手续费 (预估，基于当前价格)
-                close_fee = TradingRules.calculate_fee(symbol, volume, current_price or entry_price, is_open=False)
+                close_fee = TradingRules.calculate_fee(symbol_code, volume, current_price or entry_price, is_open=False)
                 
                 # 计算最新盈亏
                 unrealized_pnl = 0.0
-                
                 if current_price and entry_price:
-                    direction = pos_data.get("direction", "long")
                     if direction == "long" or direction == 1:
                         unrealized_pnl = (current_price - entry_price) * volume * multiplier
                     else:
                         unrealized_pnl = (entry_price - current_price) * volume * multiplier
                 
-                # 判断是否为今日开仓 (用于资产统计逻辑)
+                # 判断是否为今日开仓
                 is_today_open = False
                 if created_at_str:
                     try:
-                        created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
+                        if 'Z' in created_at_str:
+                            created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
+                        else:
+                            created_at = datetime.fromisoformat(created_at_str)
                         if created_at.date() == now.date():
                             is_today_open = True
                     except Exception:
-                        pass
-                
-                # 只有今日开仓的部分，盈亏和资产才需要扣除开平双边手续费
-                # 过夜持仓的开仓费已在开仓当日扣除，今日只需关注浮动盈亏和平仓费预扣
+                        created_at = None
+                else:
+                    created_at = None
+
                 total_fees = open_fee + close_fee if is_today_open else close_fee
-                
                 net_unrealized_pnl = unrealized_pnl - total_fees
-                total_floating_pnl += net_unrealized_pnl
                 
-                position_list.append({
-                    "symbol": symbol,
-                    "direction": pos_data.get("direction", "long"),
-                    "volume": volume,
-                    "entry_price": entry_price,
-                    "current_price": current_price,
-                    "unrealized_pnl": net_unrealized_pnl,
-                    "fee": open_fee, # 显示开仓手续费
-                    "market": pos_data.get("market", "future"),
-                    "mode": pos_data.get("mode", "sim"),
-                    "created_at": created_at_str,
-                    "hold_time": _calculate_hold_time(created_at_str)
-                })
+                if key not in merged_map:
+                    merged_map[key] = {
+                        "symbol": symbol_code,
+                        "direction": direction,
+                        "volume": volume,
+                        "entry_price_sum": entry_price * volume,
+                        "current_price": current_price,
+                        "unrealized_pnl": net_unrealized_pnl,
+                        "fee": open_fee,
+                        "market": pos_data.get("market", "future"),
+                        "mode": mode,
+                        "created_at": created_at,
+                        "merged_ids": [pos_id],
+                        "margin_sum": TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                    }
+                else:
+                    item = merged_map[key]
+                    item["volume"] += volume
+                    item["entry_price_sum"] += entry_price * volume
+                    item["unrealized_pnl"] += net_unrealized_pnl
+                    item["fee"] += open_fee
+                    item["merged_ids"].append(pos_id)
+                    item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                    if created_at and (not item["created_at"] or created_at < item["created_at"]):
+                        item["created_at"] = created_at
+
+        position_list = []
+        total_floating_pnl = 0.0
+        
+        for key, item in merged_map.items():
+            avg_entry_price = item["entry_price_sum"] / item["volume"] if item["volume"] > 0 else 0.0
+            total_floating_pnl += item["unrealized_pnl"]
+            
+            # 计算杠杆后的收益率 (盈亏 / 总保证金)
+            pnl_percent = 0.0
+            margin_sum = item.get("margin_sum", 0.0)
+            if margin_sum > 0:
+                pnl_percent = (item["unrealized_pnl"] / margin_sum) * 100
+            
+            created_at_str = item["created_at"].isoformat() if item["created_at"] else None
+            
+            position_list.append({
+                "symbol": item["symbol"],
+                "direction": item["direction"],
+                "volume": item["volume"],
+                "entry_price": float(avg_entry_price),
+                "current_price": float(item["current_price"]) if item["current_price"] is not None else None,
+                "unrealized_pnl": float(item["unrealized_pnl"]),
+                "pnl_percent": float(pnl_percent),
+                "fee": float(item["fee"]),
+                "market": item["market"],
+                "mode": item["mode"],
+                "created_at": created_at_str,
+                "hold_time": _calculate_hold_time(created_at_str),
+                "merged_ids": item["merged_ids"]
+            })
         
         # 实时计算总资产和今日盈亏
-        # 今日盈亏 = 今日已实现盈亏 + 今日持仓的(浮动盈亏 - 开平手续费) + 过夜持仓的(今日浮动变动 - 平仓手续费)
+        # 统一使用 float() 转换，避免 JSON 序列化 Decimal 错误
         realtime_account_data = {
-            "total_asset": static_balance + total_floating_pnl,
-            "today_pnl": realized_pnl + total_floating_pnl,
-            "static_balance": static_balance,
-            "realized_pnl": realized_pnl,
-            "floating_pnl": total_floating_pnl
+            "total_asset": float(static_balance + total_floating_pnl),
+            "today_pnl": float(realized_pnl + total_floating_pnl),
+            "static_balance": float(static_balance),
+            "realized_pnl": float(realized_pnl),
+            "floating_pnl": float(total_floating_pnl)
         }
         
         return realtime_account_data, position_list

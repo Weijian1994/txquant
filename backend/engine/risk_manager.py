@@ -303,37 +303,27 @@ class RiskManager:
             return True
         return False
 
-    def trigger_liquidation(self, user_id: int, db: Any, executor: Any) -> bool:
-        """执行强平操作
-        
-        Args:
-            user_id: 用户 ID
-            db: 数据库 Session
-            executor: 交易执行器
-            
-        Returns:
-            bool: 是否执行成功
-        """
+    def trigger_liquidation(self, user_id: int, db: Any, executor: Any):
+        """执行全仓强平"""
         from app.models.position import Position
         positions = db.query(Position).filter(Position.user_id == user_id).all()
         
-        if not positions:
-            return True
-            
-        success = True
+        success_count = 0
         for pos in positions:
             try:
+                # 尝试平仓
                 logger.info(f"正在执行风控强平: {pos.symbol}, 数量: {pos.volume}")
-                # 调用执行器平仓
-                order = executor.close_position(pos.symbol)
-                if not order:
-                    success = False
-                    logger.error(f"强平下单失败: {pos.symbol}")
+                if executor.close_position(pos.symbol, pos.volume, pos.direction):
+                    # 只有在实际下单成功后才删除数据库记录 (避免误删)
+                    db.delete(pos)
+                    success_count += 1
+                else:
+                    logger.error(f"强平下单失败: {pos.symbol} (可能处于休市或网络异常)")
             except Exception as e:
-                success = False
-                logger.error(f"执行强平异常 {pos.symbol}: {e}")
-                
-        return success
+                logger.error(f"强平过程出错 {pos.symbol}: {e}")
+        
+        db.commit()
+        return success_count
 
 
 # 单例模式

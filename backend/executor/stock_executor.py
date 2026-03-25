@@ -449,7 +449,7 @@ class StockExecutor:
             logger.error(f"获取账户信息失败: {e}")
             return None
     
-    def close_position(self, symbol: str, direction: str = None):
+    def close_position(self, symbol: str, direction: str = None, volume: float = None):
         """平仓指定持仓"""
         if not self.connected:
             logger.error("执行器未连接")
@@ -466,14 +466,20 @@ class StockExecutor:
                 logger.warning(f"持仓为空: {symbol}")
                 return None
             
+            # 使用指定手数或全部手数
+            close_vol = volume if volume is not None else pos["volume"]
+            if close_vol > pos["volume"]:
+                logger.warning(f"平仓手数 {close_vol} 超过持仓量 {pos['volume']}")
+                close_vol = pos["volume"]
+            
             # 平仓
             order = self.place_order(
                 symbol=symbol,
                 direction="sell",
-                volume=pos["volume"],
+                volume=close_vol,
                 price=pos["current_price"]
             )
-            logger.info(f"平仓请求已发送: {symbol}")
+            logger.info(f"平仓请求已发送: {symbol}, 手数: {close_vol}")
             return order
         except Exception as e:
             logger.error(f"平仓失败: {e}")

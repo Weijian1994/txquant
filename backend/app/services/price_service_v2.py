@@ -42,7 +42,7 @@ class PriceServiceV2:
         self._subscribed_symbols: Set[str] = set()
         self._price_callbacks: Dict[str, Callable] = {}
         self._last_db_sync = 0
-        self._db_sync_interval = 30  # 每 30 秒同步一次数据库
+        self._db_sync_interval = 1.0  # 极大提升实时性：从30秒改为1秒同步一次
         self._has_positions = False
 
     @property
@@ -111,24 +111,29 @@ class PriceServiceV2:
         """同步运行循环（在独立线程中执行）"""
         try:
             while self._running:
-                # 检查是否需要启动/停止
+                # 1. 检查状态
                 self._check_should_run_sync()
                 
+                # 2. 定期同步数据库到缓存 (无论 TQSDK 是否连接)
+                # 这确保了 UI 至少能显示数据库中的基础数据
+                self._sync_to_db_if_needed_sync()
+                
                 if not self._has_positions:
-                    # 无持仓，睡眠 10 秒
-                    time.sleep(10)
+                    # 无持仓，睡眠 5 秒
+                    time.sleep(5)
                     continue
                 
-                # 有持仓，启动 TQSDK 订阅
+                # 3. 处理行情订阅
                 if not self._tqapi:
                     if not self._init_tqsdk_sync():
-                        time.sleep(10)
+                        # 初始化失败也继续循环，以便执行数据库同步
+                        time.sleep(5)
                         continue
                 
                 # 更新订阅品种
                 self._update_subscriptions_sync()
                 
-                # 等待行情更新（阻塞模式，但在独立线程中不影响主循环）
+                # 等待行情更新（阻塞模式）
                 try:
                     if self._tqapi:
                         # 阻塞等待最多 1 秒
@@ -138,8 +143,8 @@ class PriceServiceV2:
                     logger.error(f"TQSDK 等待更新失败: {e}")
                     time.sleep(1)
                 
-                # 定期同步数据库
-                self._sync_to_db_if_needed_sync()
+        except Exception as e:
+            logger.error(f"价格服务 V2 线程运行错误: {e}")
                 
         except Exception as e:
             logger.error(f"价格服务 V2 线程运行错误: {e}")
@@ -299,33 +304,72 @@ class PriceServiceV2:
                     user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
                     position_updates.append((price, net_unrealized_pnl, id))
                     
+                    # 格式化时间，处理 datetime 或 str 类型
+                    formatted_created_at = None
+                    if created_at:
+                        if hasattr(created_at, 'isoformat'):
+                            formatted_created_at = created_at.isoformat()
+                        else:
+                            formatted_created_at = str(created_at)
+
                     if user_id not in user_positions: user_positions[user_id] = {}
                     user_positions[user_id][str(id)] = {
                         "symbol": symbol_code, "direction": direction if isinstance(direction, str) else ("long" if direction == 1 else "short"),
                         "volume": volume, "entry_price": entry_price, "current_price": price, "unrealized_pnl": net_unrealized_pnl,
                         "fee": fee or 0.0, "market": market or "future", "mode": mode or "sim",
-                        "created_at": created_at.isoformat() if created_at else None
+                        "created_at": formatted_created_at
                     }
+                else:
+                    # 格式化时间，处理 datetime 或 str 类型
+                    formatted_created_at = None
+                    if created_at:
+                        if hasattr(created_at, 'isoformat'):
+                            formatted_created_at = created_at.isoformat()
+                        else:
+                            formatted_created_at = str(created_at)
+
+                    # 如果没有最新价，也要保留现有持仓到缓存，否则 WebSocket 会看到空列表
+                    if user_id not in user_positions: user_positions[user_id] = {}
+                    user_positions[user_id][str(id)] = {
+                        "symbol": symbol_code, "direction": direction if isinstance(direction, str) else ("long" if direction == 1 else "short"),
+                        "volume": volume, "entry_price": entry_price, "current_price": current_price, "unrealized_pnl": unrealized_pnl,
+                        "fee": fee or 0.0, "market": market or "future", "mode": mode or "sim",
+                        "created_at": formatted_created_at
+                    }
+                    # 同时也要把这个持仓的盈亏加到 user_pnl，确保汇总不归零
+                    user_pnl[user_id] = user_pnl.get(user_id, 0.0) + (unrealized_pnl or 0.0)
             
+            # 更新数据库持仓价格
             if position_updates:
                 for price, unrealized_pnl, id in position_updates:
                     db.execute(text("UPDATE positions SET current_price = :price, unrealized_pnl = :unrealized_pnl WHERE id = :id"), {"price": price, "unrealized_pnl": unrealized_pnl, "id": id})
-                
-                for user_id, floating_pnl in user_pnl.items():
-                    account = db.query(Account).filter(Account.user_id == user_id).first()
-                    if account:
-                        static_balance = account.static_balance or 100000.0
-                        total_asset = static_balance + floating_pnl
-                        realized_pnl = account.realized_pnl or 0.0
-                        account.today_pnl = realized_pnl + floating_pnl
-                        account.total_asset = total_asset
-                        cache.set(f"account:{user_id}", {"total_asset": total_asset, "static_balance": static_balance, "today_pnl": account.today_pnl, "realized_pnl": realized_pnl, "floating_pnl": floating_pnl}, expire=60)
-                db.commit()
-                logger.info(f"同步完成，更新 {len(position_updates)} 个持仓")
             
+            # 更新账户汇总 (数据库 + 缓存)
+            for user_id, floating_pnl in user_pnl.items():
+                account = db.query(Account).filter(Account.user_id == user_id).first()
+                if account:
+                    static_balance = account.static_balance or 100000.0
+                    total_asset = static_balance + floating_pnl
+                    realized_pnl = account.realized_pnl or 0.0
+                    account.today_pnl = realized_pnl + floating_pnl
+                    account.total_asset = total_asset
+                    # 缓存账户汇总
+                    cache.set(f"account:{user_id}", {
+                        "total_asset": total_asset, 
+                        "static_balance": static_balance, 
+                        "today_pnl": account.today_pnl, 
+                        "realized_pnl": realized_pnl, 
+                        "floating_pnl": floating_pnl
+                    }, expire=60)
+            
+            # 更新持仓缓存 (Hash Set)
             for user_id, positions_data in user_positions.items():
                 cache.hsetall(f"positions:{user_id}", positions_data)
                 cache.expire(f"positions:{user_id}", 60)
+                
+            db.commit()
+            if position_updates:
+                logger.info(f"同步完成，更新 {len(position_updates)} 个持仓价格")
         except Exception as e:
             logger.error(f"同步持仓失败: {e}")
             db.rollback()

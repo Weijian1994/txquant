@@ -441,16 +441,23 @@ def execute_strategy_ma_fallback(
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        # 获取参数
-        fast_period = symbol_config.get('fast_period', 5)
-        slow_period = symbol_config.get('slow_period', 20)
-        logger.info(f"策略参数 - 快线: {fast_period}, 慢线: {slow_period}")
+        # 获取参数 - 切换为速通模式 (2/5)
+        fast_period = 2
+        slow_period = 5
+        logger.info(f"速通模式参数 - 快线: {fast_period}, 慢线: {slow_period}")
 
-        # 获取K线数据 - 使用TQSDK格式的合约代码
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*15, data_length=100)
+        # 获取K线数据 - 切换为 1 分钟周期，加速信号产生
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=100)
+        
+        # 诊断：输出当前最新 K 线的时间和价格
+        if len(klines) > 0:
+            last_k = klines.iloc[-1]
+            from datetime import datetime
+            k_time = datetime.fromtimestamp(last_k.datetime / 1e9).strftime('%H:%M:%S')
+            logger.info(f"[{symbol}] 最新K线时间: {k_time}, 收盘价: {last_k.close:.2f}")
         
         if len(klines) < slow_period + 5:
-            logger.warning(f"K线数据不足: {symbol}")
+            logger.warning(f"K线数据不足: {symbol} (当前数量: {len(klines)}, 需要: {slow_period + 5})")
             return None
         
         klines['fast_ma'] = klines['close'].rolling(window=fast_period).mean()
@@ -794,12 +801,14 @@ def main():
                     # 缓存风险度到 Redis 供前端显示
                     cache.set("risk:degree:sim", risk_degree, expire=60)
                     
-                    if risk_manager.check_liquidation_trigger(account, positions):
+                    # 只有在交易时间且风险超标时才触发强平
+                    from app.services.trading_rules import TradingRules
+                    if TradingRules.is_trading_time("au") and risk_manager.check_liquidation_trigger(account, positions):
                         logger.warning("模拟盘触发风控强平！")
                         risk_manager.trigger_liquidation(1, db, future_executor_sim)
                         # 发送告警
                         from app.core.alert import notifier
-                        notifier.send_alert("风控强平告警", f"模拟盘风险度达到 {risk_degree}%，已执行全仓强平。")
+                        notifier.send_alert("模拟盘强平告警", f"模拟盘风险度达到 {risk_degree}%，已执行全仓强平。")
                 except Exception as e:
                     logger.error(f"模拟盘风险监控失败: {e}")
 
@@ -819,7 +828,9 @@ def main():
                     # 缓存风险度到 Redis
                     cache.set("risk:degree:real", risk_degree, expire=60)
                     
-                    if risk_manager.check_liquidation_trigger(account, positions):
+                    # 只有在交易时间且风险超标时才触发强平
+                    from app.services.trading_rules import TradingRules
+                    if TradingRules.is_trading_time("au") and risk_manager.check_liquidation_trigger(account, positions):
                         logger.error("实盘触发风控强平！")
                         risk_manager.trigger_liquidation(1, db, future_executor_real)
                         # 发送告警

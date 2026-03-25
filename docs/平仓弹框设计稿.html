@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>平仓弹框组件（白色·红涨绿跌）</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 弹框遮罩层（默认隐藏，通过 active 类显示） */
+        .modal-mask {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.4);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            z-index: 1000;
+            visibility: hidden;
+            opacity: 0;
+            transition: visibility 0.2s, opacity 0.25s ease;
+        }
+
+        .modal-mask.active {
+            visibility: visible;
+            opacity: 1;
+        }
+
+        /* 底部滑出卡片 */
+        .modal-sheet {
+            background: #FFFFFF;
+            width: 100%;
+            max-width: 480px;
+            border-radius: 32px 32px 0 0;
+            padding: 24px 20px 30px;
+            box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.08);
+            transform: translateY(100%);
+            transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.4, 1.1);
+        }
+
+        .modal-mask.active .modal-sheet {
+            transform: translateY(0);
+        }
+
+        /* 头部 */
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .title-section {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .modal-symbol {
+            font-size: 24px;
+            font-weight: 700;
+            color: #1E2A3A;
+            letter-spacing: -0.3px;
+        }
+
+        /* 方向标签：多单红色，空单绿色（红涨绿跌） */
+        .modal-direction {
+            font-size: 13px;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 30px;
+        }
+        .modal-direction.long {
+            background: rgba(229, 69, 69, 0.12);
+            color: #E54545;
+        }
+        .modal-direction.short {
+            background: rgba(44, 122, 77, 0.12);
+            color: #2C7A4D;
+        }
+
+        .close-btn {
+            background: #F0F2F5;
+            border: none;
+            width: 36px;
+            height: 36px;
+            border-radius: 36px;
+            font-size: 20px;
+            color: #6C7A8F;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: 0.2s;
+        }
+        .close-btn:active {
+            background: #E4E6EA;
+            transform: scale(0.94);
+        }
+
+        /* 持仓详情卡片 */
+        .detail-card {
+            background: #F8F9FC;
+            border-radius: 24px;
+            padding: 16px;
+            margin-bottom: 24px;
+            border: 1px solid #EDEFF2;
+        }
+
+        .info-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 14px;
+            font-size: 14px;
+        }
+        .info-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .info-label {
+            color: #6C7A8F;
+        }
+        .info-value {
+            font-weight: 500;
+            color: #1E2A3A;
+        }
+        .profit-value {
+            font-weight: 600;
+        }
+        /* 红涨绿跌 */
+        .profit-positive {
+            color: #E54545;
+        }
+        .profit-negative {
+            color: #2C7A4D;
+        }
+
+        /* 数量调节区 */
+        .qty-section {
+            margin-bottom: 28px;
+        }
+
+        .qty-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 12px;
+            font-size: 14px;
+            font-weight: 500;
+            color: #1E2A3A;
+        }
+
+        .max-tag {
+            background: #F0F2F5;
+            padding: 4px 10px;
+            border-radius: 40px;
+            font-size: 12px;
+            color: #E67E22;
+            font-weight: 500;
+        }
+
+        .stepper {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: #F8F9FC;
+            border-radius: 60px;
+            padding: 4px;
+            border: 1px solid #EDEFF2;
+        }
+
+        .step-btn {
+            width: 48px;
+            height: 52px;
+            background: transparent;
+            border: none;
+            font-size: 26px;
+            font-weight: 500;
+            color: #E67E22;
+            cursor: pointer;
+            border-radius: 60px;
+            transition: 0.15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .step-btn:active {
+            background: #EDEFF2;
+        }
+        .step-btn.disabled {
+            opacity: 0.3;
+            pointer-events: none;
+        }
+
+        .qty-input {
+            flex: 1;
+            text-align: center;
+            font-size: 26px;
+            font-weight: 700;
+            background: transparent;
+            border: none;
+            color: #1E2A3A;
+            font-family: monospace;
+        }
+        .qty-input:focus {
+            outline: none;
+        }
+
+        /* 按钮组 */
+        .action-buttons {
+            display: flex;
+            gap: 12px;
+        }
+
+        .btn-cancel {
+            flex: 1;
+            background: #F0F2F5;
+            border: none;
+            border-radius: 60px;
+            padding: 12px 0;
+            font-size: 15px;
+            font-weight: 600;
+            color: #6C7A8F;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .btn-cancel:active {
+            background: #E4E6EA;
+            transform: scale(0.97);
+        }
+
+        .btn-next {
+            flex: 1;
+            background: linear-gradient(105deg, #E67E22, #D35400);
+            border: none;
+            border-radius: 60px;
+            padding: 12px 0;
+            font-size: 15px;
+            font-weight: 700;
+            color: white;
+            cursor: pointer;
+            transition: 0.2s;
+            box-shadow: 0 4px 10px rgba(230, 126, 34, 0.25);
+        }
+        .btn-next:active {
+            transform: scale(0.97);
+            background: linear-gradient(105deg, #D35400, #BA4A00);
+        }
+
+        /* 提示 */
+        .toast {
+            position: fixed;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1E2A3A;
+            backdrop-filter: blur(16px);
+            padding: 8px 20px;
+            border-radius: 60px;
+            color: #F5F7FB;
+            font-size: 13px;
+            font-weight: 500;
+            z-index: 1100;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+        }
+
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body>
+    <!-- 平仓弹框组件 -->
+    <div id="closeModal" class="modal-mask">
+        <div class="modal-sheet">
+            <div class="modal-header">
+                <div class="title-section">
+                    <span class="modal-symbol" id="modalSymbol">—</span>
+                    <span id="modalDirection" class="modal-direction long">多</span>
+                </div>
+                <button class="close-btn" id="modalCloseBtn">✕</button>
+            </div>
+
+            <!-- 持仓详情 -->
+            <div class="detail-card">
+                <div class="info-row">
+                    <span class="info-label">开仓均价</span>
+                    <span class="info-value" id="avgPrice">¥0.00</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">最新价</span>
+                    <span class="info-value" id="lastPrice">¥0.00</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">浮动盈亏</span>
+                    <span class="info-value profit-value" id="profitLoss">¥0.00</span>
+                </div>
+                <div class="info-row">
+                    <span class="info-label">手续费</span>
+                    <span class="info-value" id="fee">¥0.00</span>
+                </div>
+            </div>
+
+            <!-- 平仓数量 -->
+            <div class="qty-section">
+                <div class="qty-header">
+                    <span>平仓数量</span>
+                    <span class="max-tag" id="maxHint">可平 0 手</span>
+                </div>
+                <div class="stepper">
+                    <button class="step-btn" id="stepMinus">−</button>
+                    <input type="number" id="qtyInput" class="qty-input" value="1" step="1">
+                    <button class="step-btn" id="stepPlus">+</button>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button class="btn-cancel" id="cancelBtn">取消</button>
+                <button class="btn-next" id="confirmBtn">下一步</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastMsg" class="toast"></div>
+
+    <script>
+        (function() {
+            // DOM 元素
+            const modal = document.getElementById('closeModal');
+            const modalSymbol = document.getElementById('modalSymbol');
+            const modalDirection = document.getElementById('modalDirection');
+            const avgPriceSpan = document.getElementById('avgPrice');
+            const lastPriceSpan = document.getElementById('lastPrice');
+            const profitLossSpan = document.getElementById('profitLoss');
+            const feeSpan = document.getElementById('fee');
+            const maxHint = document.getElementById('maxHint');
+            const qtyInput = document.getElementById('qtyInput');
+            const stepMinus = document.getElementById('stepMinus');
+            const stepPlus = document.getElementById('stepPlus');
+            const cancelBtn = document.getElementById('cancelBtn');
+            const confirmBtn = document.getElementById('confirmBtn');
+            const modalCloseBtn = document.getElementById('modalCloseBtn');
+            const toast = document.getElementById('toastMsg');
+
+            let currentPosition = null;
+            let maxQty = 0;
+
+            function showToast(msg) {
+                toast.style.opacity = '1';
+                toast.innerText = msg;
+                setTimeout(() => {
+                    toast.style.opacity = '0';
+                }, 1800);
+            }
+
+            function updateStepperState() {
+                let val = parseInt(qtyInput.value, 10);
+                if (isNaN(val)) val = 1;
+                if (val <= 1 || maxQty <= 0) {
+                    stepMinus.classList.add('disabled');
+                } else {
+                    stepMinus.classList.remove('disabled');
+                }
+                if (val >= maxQty || maxQty <= 0) {
+                    stepPlus.classList.add('disabled');
+                } else {
+                    stepPlus.classList.remove('disabled');
+                }
+                if (val > maxQty && maxQty > 0) {
+                    qtyInput.value = maxQty;
+                    val = maxQty;
+                }
+                if (val < 1 && maxQty >= 1) {
+                    qtyInput.value = 1;
+                }
+                if (maxQty === 0) {
+                    qtyInput.value = 0;
+                    stepMinus.classList.add('disabled');
+                    stepPlus.classList.add('disabled');
+                }
+            }
+
+            function updateModal(position) {
+                currentPosition = position;
+                maxQty = position.quantity;
+
+                modalSymbol.innerText = position.symbol;
+                modalDirection.innerText = position.direction;
+                if (position.direction === '多') {
+                    modalDirection.className = 'modal-direction long';
+                } else {
+                    modalDirection.className = 'modal-direction short';
+                }
+
+                avgPriceSpan.innerText = `¥${position.avgPrice.toFixed(2)}`;
+                lastPriceSpan.innerText = `¥${position.lastPrice.toFixed(2)}`;
+                const pnlVal = position.floatingProfit;
+                const pnlPercent = position.floatingPercent;
+                const sign = pnlVal >= 0 ? '+' : '';
+                profitLossSpan.innerText = `${sign}¥${pnlVal.toFixed(2)} (${pnlPercent >= 0 ? '+' : ''}${pnlPercent}%)`;
+                if (pnlVal >= 0) {
+                    profitLossSpan.className = 'info-value profit-value profit-positive';
+                } else {
+                    profitLossSpan.className = 'info-value profit-value profit-negative';
+                }
+                feeSpan.innerText = `¥${position.fee.toFixed(2)}`;
+
+                maxHint.innerText = `可平 ${maxQty} 手`;
+                let initVal = Math.min(1, maxQty);
+                if (maxQty === 0) initVal = 0;
+                qtyInput.value = initVal;
+                qtyInput.max = maxQty;
+                qtyInput.min = 1;
+                if (maxQty < 1) qtyInput.min = 0;
+                updateStepperState();
+            }
+
+            function changeQuantity(delta) {
+                let current = parseInt(qtyInput.value, 10);
+                if (isNaN(current)) current = 1;
+                let newVal = current + delta;
+                if (newVal < 1) newVal = 1;
+                if (newVal > maxQty) newVal = maxQty;
+                if (maxQty === 0) newVal = 0;
+                qtyInput.value = newVal;
+                updateStepperState();
+            }
+
+            function handleManualInput() {
+                let raw = parseInt(qtyInput.value, 10);
+                if (isNaN(raw)) raw = 1;
+                if (raw < 1) raw = 1;
+                if (raw > maxQty && maxQty > 0) raw = maxQty;
+                if (maxQty === 0) raw = 0;
+                qtyInput.value = raw;
+                updateStepperState();
+            }
+
+            function closeModal() {
+                modal.classList.remove('active');
+                document.body.style.overflow = '';
+            }
+
+            function openModal(position) {
+                updateModal(position);
+                modal.classList.add('active');
+                document.body.style.overflow = 'hidden';
+            }
+
+            function executeClose() {
+                if (!currentPosition) return;
+                let qty = parseInt(qtyInput.value, 10);
+                if (isNaN(qty)) qty = 1;
+                if (qty <= 0) {
+                    showToast('请输入有效平仓数量');
+                    return;
+                }
+                if (qty > maxQty) {
+                    showToast(`平仓数量不能超过 ${maxQty} 手`);
+                    return;
+                }
+
+                if (typeof window.onCloseConfirm === 'function') {
+                    window.onCloseConfirm(currentPosition, qty);
+                } else {
+                    const dirText = currentPosition.direction === '多' ? '多单' : '空单';
+                    showToast(`✓ 平仓委托已提交：${currentPosition.symbol} ${dirText} ${qty} 手`);
+                }
+                closeModal();
+            }
+
+            // 绑定事件
+            cancelBtn.addEventListener('click', closeModal);
+            modalCloseBtn.addEventListener('click', closeModal);
+            confirmBtn.addEventListener('click', executeClose);
+            stepMinus.addEventListener('click', () => changeQuantity(-1));
+            stepPlus.addEventListener('click', () => changeQuantity(1));
+            qtyInput.addEventListener('input', handleManualInput);
+            qtyInput.addEventListener('change', handleManualInput);
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) closeModal();
+            });
+            qtyInput.addEventListener('wheel', (e) => e.preventDefault());
+
+            // 暴露全局方法
+            window.openCloseModal = openModal;
+            window.closeCloseModal = closeModal;
+
+            // 页面加载后自动展示一个示例弹框（让用户直接看到效果）
+            window.addEventListener('DOMContentLoaded', () => {
+                // 示例数据：rb2605 多单，浮动亏损（绿色）
+                const examplePosition = {
+                    symbol: 'rb2605',
+                    direction: '多',
+                    quantity: 1,
+                    avgPrice: 3650.00,
+                    lastPrice: 3628.00,
+                    floatingProfit: -220.00,
+                    floatingPercent: -0.60,
+                    fee: 18.00
+                };
+                openModal(examplePosition);
+            });
+        })();
+    </script>
+</body>
+</html>

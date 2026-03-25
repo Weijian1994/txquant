@@ -97,3 +97,30 @@ class TradingRules:
     def get_multiplier(cls, symbol: str) -> int:
         """获取合约乘数"""
         return cls.get_rules(symbol)['multiplier']
+
+    @classmethod
+    def is_trading_time(cls, symbol: str) -> bool:
+        """判断是否处于交易时间
+        
+        标准中国期货交易时间:
+        - 日盘: 09:00 - 10:15, 10:30 - 11:30, 13:30 - 15:00
+        - 夜盘: 21:00 - 23:00 (部分品种到 01:00 或 02:30)
+        """
+        from datetime import datetime, time
+        now = datetime.now()
+        current_time = now.time()
+        
+        # 周六周日不交易
+        if now.weekday() >= 5:
+            return False
+            
+        # 日盘
+        if time(9, 0) <= current_time <= time(10, 15): return True
+        if time(10, 30) <= current_time <= time(11, 30): return True
+        if time(13, 30) <= current_time <= time(15, 0): return True
+        
+        # 夜盘 (简化处理，大多数品种 21:00 - 23:00)
+        if time(21, 0) <= current_time <= time(23, 59): return True
+        if time(0, 0) <= current_time <= time(2, 30): return True # 黄金白银等品种
+        
+        return False

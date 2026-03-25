@@ -109,6 +109,9 @@ class RedisCache:
     
     def get(self, key: str) -> Optional[Any]:
         """获取缓存值"""
+        if not self._initialized:
+            self.init()
+            
         # 先尝试Redis
         if self.redis:
             try:
@@ -132,6 +135,9 @@ class RedisCache:
     
     def set(self, key: str, value: Any, expire: int = 3600) -> bool:
         """设置缓存值"""
+        if not self._initialized:
+            self.init()
+            
         # 先尝试Redis
         if self.redis:
             try:
@@ -241,7 +247,10 @@ class RedisCache:
         return False
     
     def hgetall(self, name: str) -> dict:
-        """获取所有Hash字段值"""
+        """获取哈希表所有内容"""
+        if not self._initialized:
+            self.init()
+            
         if self.redis:
             try:
                 data = self.redis.hgetall(name)
@@ -280,5 +289,14 @@ class RedisCache:
         return False
 
 
-# 全局缓存实例
-cache = RedisCache()
+# 单例模式
+_cache_instance = None
+
+def get_cache():
+    global _cache_instance
+    if _cache_instance is None:
+        _cache_instance = RedisCache()
+        # 注意：这里不再自动调用 init()，由各进程启动时显式初始化或在首次读写时触发
+    return _cache_instance
+
+cache = get_cache()
