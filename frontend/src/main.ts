@@ -42,9 +42,14 @@ function isiOS() {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
 }
 
-// 检测是否是Safari浏览器
+// 检测是否是Safari浏览器 (iOS 唯一支持 PWA 的环境)
 function isSafari() {
-  return /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+  return /^((?!chrome|android|CriOS|FxiOS|EdgiOS).)*safari/i.test(navigator.userAgent);
+}
+
+// 检测是否已添加到主屏幕
+function isStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone;
 }
 
 // 注册Service Worker

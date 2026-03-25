@@ -42,6 +42,12 @@ function handleClose() {
 }
 
 onMounted(() => {
+  // 检查是否已经在展示中
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone
+  if (isStandalone) {
+    return
+  }
+
   // 检查用户是否已经看到过安装提示
   const hasSeenPrompt = localStorage.getItem('pwaInstallPromptShown');
   if (!hasSeenPrompt) {

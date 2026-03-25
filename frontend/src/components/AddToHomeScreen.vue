@@ -7,21 +7,29 @@ onMounted(() => {
   // 检查是否是iOS设备
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
   
-  // 检查是否已经添加到主屏幕
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches
+  // 检查是否已经添加到主屏幕 (适配 iOS 和 Android)
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone
   
-  // 检查是否已经显示过引导
+  // 检查是否已经在展示中
+  if (isStandalone) {
+    return
+  }
+  
+  // 检查是否已经在展示过引导
   const hasShownGuide = localStorage.getItem('addToHomeScreenShown')
   
-  // 检查是否是Safari浏览器（iOS上的主要浏览器）
-  const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
+  // 检查是否是Safari浏览器（iOS上唯一支持 PWA 的浏览器环境）
+  const isSafari = /^((?!chrome|android|CriOS|FxiOS|EdgiOS).)*safari/i.test(navigator.userAgent)
   
-  // 只有在iOS设备上，且未添加到主屏幕，且未显示过引导时才显示
-  if (isIOS && isSafari && !isStandalone && !hasShownGuide) {
-    // 延迟显示，让用户先熟悉应用
+  // 检查是否在微信或其他 WebView 中（这些环境不支持 PWA 安装）
+  const isWebView = /MicroMessenger|QQ|Alipay/i.test(navigator.userAgent)
+  
+  // 只有在iOS设备上，且是Safari环境，且未添加到主屏幕，且未在WebView中，且未显示过引导时才显示
+  if (isIOS && isSafari && !isWebView && !isStandalone && !hasShownGuide) {
+    // 延迟显示，让用户先看到首页内容
     setTimeout(() => {
       showGuide.value = true
-    }, 3000)
+    }, 5000)
   }
 })
 
