@@ -59,14 +59,14 @@ async def get_strategies(
     user_id: int = Depends(get_current_user_id),
 ):
     """获取策略配置"""
-    # 强制不使用缓存进行调试
-    # cache_key = f"strategy:config:{user_id}"
-    # try:
-    #     cached_data = cache.get(cache_key)
-    #     if cached_data and isinstance(cached_data, dict):
-    #         return ApiResponse(code=0, msg="success", data=cached_data)
-    # except Exception:
-    #     pass
+    # 优先从缓存获取
+    cache_key = f"strategy:config:{user_id}"
+    try:
+        cached_data = cache.get(cache_key)
+        if cached_data is not None and isinstance(cached_data, dict):
+            return ApiResponse(code=0, msg="success", data=cached_data)
+    except Exception as e:
+        logger.debug(f"Cache get error: {e}")
     
     try:
         row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
@@ -76,12 +76,11 @@ async def get_strategies(
                 "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}, 
                 "status": "paused"
             }
-            # cache.set(cache_key, data, expire=3600)
+            cache.set(cache_key, data, expire=3600)
             return ApiResponse(code=0, msg="success", data=data)
         
         # 安全地获取配置数据
         config = row.config
-        logger.info(f"User {user_id} raw strategy config: {config} (Type: {type(config)})")
         
         if isinstance(config, str):
             import json
@@ -133,9 +132,9 @@ async def get_strategies(
             if isinstance(s, dict) and "mode" not in s:
                 s["mode"] = "sim"
         
-        # 写入缓存
-        # cache.set(cache_key, data, expire=3600)
-        logger.info(f"Returning strategy data for user {user_id}: {len(data['symbols'])} symbols")
+        # 写入缓存，提高响应速度
+        cache.set(cache_key, data, expire=3600)
+        logger.debug(f"Returning strategy data for user {user_id}: {len(data['symbols'])} symbols")
         return ApiResponse(code=0, msg="success", data=data)
     except Exception as e:
         logger.error(f"获取策略配置失败: {e}")

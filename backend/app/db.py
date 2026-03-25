@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 from sqlalchemy.pool import StaticPool, QueuePool
 
@@ -10,7 +10,10 @@ if "sqlite" in settings.database_url:
     # check_same_thread=False 允许在多线程中使用同一连接
     engine = create_engine(
         settings.database_url,
-        connect_args={"check_same_thread": False},
+        connect_args={
+            "check_same_thread": False,
+            "timeout": 30  # SQLite 等待锁释放的时间
+        },
         poolclass=QueuePool,
         pool_size=5,
         max_overflow=10,
@@ -18,6 +21,14 @@ if "sqlite" in settings.database_url:
         pool_pre_ping=True,  # 连接前检查连接是否有效
         echo=False  # 生产环境关闭 SQL 日志
     )
+
+    # 启用 SQLite WAL 模式以提高并发性能
+    @event.listens_for(engine, "connect")
+    def set_sqlite_pragma(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.close()
 else:
     # 对于其他数据库（MySQL/PostgreSQL），使用 QueuePool
     engine = create_engine(
