@@ -365,7 +365,7 @@ async function onPwdConfirm(password: string) {
   else await onStrategyPwdConfirm(password)
 }
 
-onMounted(async () => {
+async function initData() {
   error.value = ''
   
   try {
@@ -414,16 +414,28 @@ onMounted(async () => {
         if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
       }
     })
+    
+    // 数据加载成功后，确保 WebSocket 已连接
+    if (userStore.token && (!wsInstance || wsStatus.value !== 'connected')) {
+      connectWebSocket()
+    }
   } catch (err) {
     console.error('初始化数据加载失败:', err)
     error.value = '数据加载失败，请稍后重试'
     showToast('数据加载失败，请稍后重试')
   }
+}
+
+onMounted(async () => {
+  await initData()
   
   // 只有在有token的情况下才连接WebSocket
   if (userStore.token) {
     connectWebSocket()
   }
+  
+  // 监听网络恢复，自动刷新数据
+  window.addEventListener('online', reloadPage)
   
   // 添加滚动事件监听器
   nextTick(() => {
@@ -435,6 +447,8 @@ onMounted(async () => {
 
 // 组件卸载时移除滚动事件监听器和WebSocket连接
 onUnmounted(() => {
+  window.removeEventListener('online', reloadPage)
+  
   if (positionListRef.value) {
     positionListRef.value.removeEventListener('scroll', handleScroll)
   }
@@ -444,9 +458,9 @@ onUnmounted(() => {
   }
 })
 
-// 刷新页面
+// 刷新数据
 function reloadPage() {
-  window.location.reload()
+  initData()
 }
 
 // 计算盈亏百分比
@@ -499,7 +513,13 @@ function calculatePlPercent(pos: any): string {
     <!-- 错误提示 -->
     <div v-if="error" class="error-message">
       {{ error }}
-      <button class="retry-button" @click="reloadPage">重试</button>
+      <button 
+        class="retry-button" 
+        :disabled="loading" 
+        @click="reloadPage"
+      >
+        {{ loading ? '加载中...' : '重试' }}
+      </button>
     </div>
     
     <div class="header">
@@ -628,9 +648,10 @@ function calculatePlPercent(pos: any): string {
           <div v-else class="muted position-empty">暂无持仓</div>
         </div>
       </div>
-    <div class="close-position-button-container">
-      <button class="btn-danger" @click="openClosePwd">平仓所选 ({{ selectedKeys.length }})</button>
-    </div>
+    
+    <button class="btn-danger close-selected-btn" @click="openClosePwd">
+      平仓所选 ({{ selectedKeys.length }})
+    </button>
 
     <PasswordConfirmDialog
       :show="showPwd"
@@ -1419,34 +1440,24 @@ function calculatePlPercent(pos: any): string {
 
 /* 平仓按钮 */
 .btn-danger {
-  background: linear-gradient(145deg, var(--color-danger), var(--color-danger-dark));
+  background: linear-gradient(145deg, #ef4444, #b91c1c);
   color: white;
-  padding: 16px 32px;
+  padding: 16px;
   border-radius: 44px;
   text-align: center;
   font-weight: 600;
   font-size: 17px;
-  cursor: pointer;
-  border: none;
-  transition: all 0.3s ease;
   width: 100%;
-  margin-top: 20px;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -8px #ef4444b3;
+  transition: all 0.15s;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 8px 20px -8px rgba(239, 68, 68, 0.5);
-  position: relative;
-  overflow: hidden;
-}
-
-.btn-danger:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px -8px rgba(239, 68, 68, 0.6);
-  background: linear-gradient(145deg, var(--color-danger-light), var(--color-danger));
 }
 
 .btn-danger:active {
-  transform: scale(0.97) translateY(-1px);
-  box-shadow: 0 6px 16px -6px var(--color-danger-dark);
-  background: var(--color-danger-dark);
+  transform: scale(0.97);
+  box-shadow: 0 4px 12px -6px #b91c1c;
 }
 
 .btn-danger:disabled {
@@ -1454,48 +1465,12 @@ function calculatePlPercent(pos: any): string {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
-  background: var(--color-danger);
+  background: #fca5a5;
 }
 
-/* 平仓按钮容器 */
-.close-position-button-container {
-  position: fixed;
-  bottom: calc(60px + 25px); /* 60px是底部导航栏的高度，25px是距离导航栏的间距 */
-  left: 0;
-  right: 0;
-  padding: 0 var(--space-md);
-  z-index: 5;
-  background: linear-gradient(to top, rgba(255, 255, 255, 0.9), transparent);
-  padding-top: 16px;
-}
-
-.close-position-button-container .btn-danger {
-  margin-top: 0;
-  background: linear-gradient(145deg, var(--color-danger), var(--color-danger-dark));
-  color: white;
-  padding: var(--space-lg);
-  border-radius: var(--radius-btn);
-  text-align: center;
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-  border: none;
-  transition: all var(--transition-normal);
-  width: 100%;
-  -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 8px 20px -8px rgba(239, 68, 68, 0.3);
-  position: relative;
-  overflow: hidden;
-}
-
-.close-position-button-container .btn-danger:hover {
-  box-shadow: 0 12px 28px -10px rgba(239, 68, 68, 0.4);
-  transform: translateY(-2px);
-}
-
-.close-position-button-container .btn-danger:active {
-  transform: scale(0.97);
-  box-shadow: 0 4px 12px -6px rgba(220, 38, 38, 0.4);
+.close-selected-btn {
+  margin-top: 16px;
+  margin-bottom: 30px;
 }
 
 /* 辅助类 */
@@ -1567,10 +1542,16 @@ function calculatePlPercent(pos: any): string {
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.2s;
+  transition: all 0.2s;
 }
 
-.retry-button:active {
+.retry-button:disabled {
+  background: #fca5a5;
+  cursor: not-allowed;
+  opacity: 0.8;
+}
+
+.retry-button:active:not(:disabled) {
   background: #b91c1c;
   transform: scale(0.96);
 }
@@ -1722,8 +1703,7 @@ function calculatePlPercent(pos: any): string {
   }
   
   .btn-danger {
-    padding: 14px;
-    margin-top: 16px;
+    padding: 16px;
     font-size: 15px;
   }
 }
