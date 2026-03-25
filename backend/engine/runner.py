@@ -656,9 +656,10 @@ def main():
     if not TQSDK_AVAILABLE:
         logger.warning("TQSDK 未安装")
     
-    # 初始化执行器 - 分别为实盘和模拟盘创建执行器实例
-    future_executor_sim = get_future_executor()
-    future_executor_real = get_future_executor()
+    # 初始化执行器 - 分别为实盘和模拟盘创建独立的执行器实例
+    # 使用 new_instance=True 确保 sim 和 real 是不同的 TqApi 连接
+    future_executor_sim = get_future_executor(new_instance=True)
+    future_executor_real = get_future_executor(new_instance=True)
     stock_executor = get_stock_executor()
     
     # 标记执行器是否已连接

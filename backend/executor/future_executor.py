@@ -394,6 +394,9 @@ class FutureExecutor:
             
         try:
             from datetime import datetime
+            # 2. 获取持仓 (提前获取，供账户同步使用)
+            active_positions = self.get_positions()
+            
             # 1. 同步账户资金
             account = self.get_account()
             if account:
@@ -408,12 +411,28 @@ class FutureExecutor:
                     
                     # 如果是模拟模式且当前数据异常，不直接同步 equity，而只同步可用资金
                     # 动态权益由 PriceServiceV2 实时计算以维持 100k 基准
-                    if self.mode == "sim":
-                        # 只更新可用资金和保证金
-                        db_account.available = float(account.available) if hasattr(account, 'available') else 0.0
-                        # 动态权益和总盈亏由 PriceServiceV2 或我们自己的计算维持
-                        # 这里我们只更新静态余额以确保基准稳定
+                    if self.is_sim:
+                        # 确保静态余额存在
                         db_account.static_balance = db_account.static_balance or 100000.0
+                        
+                        # 计算当前所有持仓的保证金和浮动盈亏
+                        from app.services.trading_rules import TradingRules
+                        total_margin = 0.0
+                        total_floating_pnl = 0.0
+                        for pos in active_positions.values():
+                            # 提取简洁代码 (如 rb2605) 用于计算
+                            short_symbol = pos.symbol.split('.')[-1] if '.' in pos.symbol else pos.symbol
+                            margin = TradingRules.calculate_margin(short_symbol, float(pos.volume), float(pos.open_price))
+                            total_margin += margin
+                            total_floating_pnl += float(pos.float_profit) if hasattr(pos, 'float_profit') else 0.0
+                        
+                        # 动态权益 = 静态余额 + 浮动盈亏
+                        db_account.total_asset = db_account.static_balance + total_floating_pnl
+                        # 可用资金 = 动态权益 - 占用保证金
+                        db_account.available = db_account.total_asset - total_margin
+                        # 当日总盈亏 (简化处理：浮动 + 已实现)
+                        realized_pnl = db_account.realized_pnl or 0.0
+                        db_account.today_pnl = realized_pnl + total_floating_pnl
                     else:
                         equity = float(account.equity) if hasattr(account, 'equity') else (float(account.balance) + float(account.float_profit) if hasattr(account, 'balance') and hasattr(account, 'float_profit') else float(account.balance))
                         balance = float(account.balance) if hasattr(account, 'balance') else (equity - float(account.float_profit) if hasattr(account, 'float_profit') else equity)
@@ -433,7 +452,6 @@ class FutureExecutor:
                     db.commit()
             
             # 2. 同步持仓
-            active_positions = self.get_positions()
             from app.models.position import Position, PositionDirection, PositionMarket
             
             # 创建一个从简洁代码到 TQSDK 对象的映射
@@ -486,6 +504,7 @@ class FutureExecutor:
                         fee=fee,
                         market=PositionMarket.future,
                         mode="sim" if self.is_sim else "real",
+                        created_at=datetime.now(),
                         updated_at=datetime.now()
                     )
                     db.add(db_pos)
@@ -511,9 +530,15 @@ class FutureExecutor:
 # 单例模式
 _executor_instance = None
 
-def get_executor() -> FutureExecutor:
-    """获取执行器实例"""
+def get_executor(new_instance: bool = False) -> FutureExecutor:
+    """获取执行器实例
+    
+    Args:
+        new_instance: 是否返回新实例，默认为 False (返回单例)
+    """
     global _executor_instance
+    if new_instance:
+        return FutureExecutor()
     if _executor_instance is None:
         _executor_instance = FutureExecutor()
     return _executor_instance

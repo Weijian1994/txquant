@@ -59,7 +59,8 @@ def get_positions(
         Position.current_price, 
         Position.unrealized_pnl, 
         Position.market, 
-        Position.mode
+        Position.mode,
+        Position.created_at
     ).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
     
     data = []
@@ -69,13 +70,31 @@ def get_positions(
         r_direction = r.direction or ""
         r_market = r.market or ""
         r_mode = r.mode or "sim"
+        r_created_at = r.created_at
         
         # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
         symbol = r_symbol.split('.')[1] if '.' in r_symbol else r_symbol
         
-        # 尝试从缓存获取最新价格，但不更新数据库以避免锁定
+        from app.services.trading_rules import TradingRules
+        from datetime import datetime
+        now = datetime.now()
+        
+        # 计算开仓手续费 (基于名义价值)
+        open_fee = TradingRules.calculate_fee(symbol, r.volume, r.entry_price or 0.0)
+        
+        # 尝试从缓存获取最新价格
         current_price = r.current_price or 0.0
-        unrealized_pnl = r.unrealized_pnl or 0.0
+        
+        # 计算平仓手续费预估 (基于当前价格)
+        close_fee = TradingRules.calculate_fee(symbol, r.volume, current_price or (r.entry_price or 0.0), is_open=False)
+        
+        # 判断是否为今日开仓
+        is_today_open = r_created_at and r_created_at.date() == now.date()
+        
+        # 只有今日开仓的部分，盈亏和资产才需要扣除开平双边手续费
+        total_fees = open_fee + close_fee if is_today_open else close_fee
+        
+        unrealized_pnl = (r.unrealized_pnl or 0.0) - total_fees
         
         try:
             price_data = cache.get(f"price:{symbol}")
@@ -83,19 +102,38 @@ def get_positions(
                 latest_price = price_data.get("price") or price_data.get("last_price")
                 if latest_price:
                     current_price = latest_price
+                    # 重新计算平仓费预估
+                    close_fee = TradingRules.calculate_fee(symbol, r.volume, latest_price, is_open=False)
+                    total_fees = open_fee + close_fee if is_today_open else close_fee
+                    
                     # 动态计算浮动盈亏 (不存库)
                     if r.entry_price:
-                        if symbol.startswith('rb'):
-                            unrealized_pnl = (latest_price - r.entry_price) * r.volume * 10
-                        elif len(symbol) == 6 and symbol.isdigit():
-                            unrealized_pnl = (latest_price - r.entry_price) * r.volume
+                        multiplier = TradingRules.get_multiplier(symbol)
+                        direction_val = r.direction or "long"
+                        if direction_val == "long" or direction_val == 1:
+                            unrealized_pnl = (latest_price - r.entry_price) * r.volume * multiplier
+                        else:
+                            unrealized_pnl = (r.entry_price - latest_price) * r.volume * multiplier
+                        
+                        unrealized_pnl -= total_fees
         except Exception:
             pass
 
-        # 使用 TradingRules 计算手续费
-        from app.services.trading_rules import TradingRules
-        fee = TradingRules.calculate_fee(symbol, r.volume, r.entry_price or 0.0)
-        
+        # 计算持仓时间
+        hold_time_str = "未知"
+        if r_created_at:
+            delta = datetime.now() - r_created_at
+            days = delta.days
+            hours, remainder = divmod(delta.seconds, 3600)
+            minutes, _ = divmod(remainder, 60)
+            
+            if days > 0:
+                hold_time_str = f"{days}天{hours}小时"
+            elif hours > 0:
+                hold_time_str = f"{hours}小时{minutes}分"
+            else:
+                hold_time_str = f"{minutes}分钟"
+
         # 尝试从缓存获取 MA Diff 信息
         ma_info = None
         try:
@@ -106,15 +144,16 @@ def get_positions(
         data.append({
             "id": r.id,
             "symbol": symbol,
-            "direction": r_direction.value if hasattr(r_direction, 'value') else str(r_direction),
+            "direction": r_direction,
             "volume": r.volume,
             "entry_price": r.entry_price,
             "current_price": current_price,
             "unrealized_pnl": unrealized_pnl,
-            "fee": fee,
-            "market": r_market.value if hasattr(r_market, 'value') else str(r_market),
+            "fee": open_fee,
+            "market": r_market,
             "mode": r_mode,
-            "hold_time": "1天",
+            "created_at": r_created_at.isoformat() if r_created_at else None,
+            "hold_time": hold_time_str,
             "ma_info": ma_info
         })
     

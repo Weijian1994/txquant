@@ -77,46 +77,102 @@ async def broadcast_to_user(user_id: int, messages: List[dict]):
         logger.info(f"用户 {user_id} 的所有连接已断开")
 
 
+def _calculate_hold_time(created_at_str: Optional[str]) -> str:
+    """计算持仓时间字符串"""
+    if not created_at_str:
+        return "未知"
+    try:
+        from datetime import datetime
+        created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
+        delta = datetime.now() - created_at
+        
+        days = delta.days
+        hours, remainder = divmod(delta.seconds, 3600)
+        minutes, _ = divmod(remainder, 60)
+        
+        if days > 0:
+            return f"{days}天{hours}小时"
+        elif hours > 0:
+            return f"{hours}小时{minutes}分"
+        else:
+            return f"{minutes}分钟"
+    except Exception:
+        return "未知"
+
+
 async def get_user_data_from_cache(user_id: int) -> tuple:
     """从缓存获取用户数据"""
     try:
-        # 从 Redis 获取账户数据
-        account_data = cache.get(f"account:{user_id}") or {
-            "total_asset": 100000,
-            "today_pnl": 0
+        # 从 Redis 获取账户基础数据 (静态权益、已实现盈亏)
+        account_base = cache.get(f"account:{user_id}") or {
+            "total_asset": 100000.0,
+            "static_balance": 100000.0,
+            "today_pnl": 0.0,
+            "realized_pnl": 0.0
         }
+        
+        static_balance = account_base.get("static_balance", 100000.0)
+        realized_pnl = account_base.get("realized_pnl", 0.0)
         
         # 从 Redis 获取持仓数据
         positions_data = cache.hgetall(f"positions:{user_id}")
         
         position_list = []
+        total_floating_pnl = 0.0
+        
+        from datetime import datetime
+        now = datetime.now()
+        
         for pos_id, pos_data in positions_data.items():
             if isinstance(pos_data, dict):
                 symbol = pos_data.get("symbol", "")
+                entry_price = pos_data.get("entry_price", 0)
+                volume = pos_data.get("volume", 0)
+                created_at_str = pos_data.get("created_at")
                 
                 # 从 Redis 获取最新价格
                 price_data = cache.get(f"price:{symbol}")
                 current_price = price_data.get("price") if price_data else pos_data.get("current_price")
                 
-                # 获取手续费
-                fee = pos_data.get("fee", 0)
+                # 获取实时手续费 (统一逻辑)
+                from app.services.trading_rules import TradingRules
+                
+                # 获取品种基本规则
+                rules = TradingRules.get_rules(symbol)
+                multiplier = rules.get('multiplier', 10)
+                
+                # 计算开仓手续费 (基于名义价值)
+                open_fee = TradingRules.calculate_fee(symbol, volume, entry_price)
+                
+                # 计算平仓手续费 (预估，基于当前价格)
+                close_fee = TradingRules.calculate_fee(symbol, volume, current_price or entry_price, is_open=False)
                 
                 # 计算最新盈亏
-                entry_price = pos_data.get("entry_price", 0)
-                volume = pos_data.get("volume", 0)
                 unrealized_pnl = 0.0
                 
                 if current_price and entry_price:
-                    from app.services.trading_rules import TradingRules
-                    multiplier = TradingRules.get_multiplier(symbol)
                     direction = pos_data.get("direction", "long")
                     if direction == "long" or direction == 1:
                         unrealized_pnl = (current_price - entry_price) * volume * multiplier
                     else:
                         unrealized_pnl = (entry_price - current_price) * volume * multiplier
                 
-                # 减去手续费
-                net_unrealized_pnl = unrealized_pnl - fee
+                # 判断是否为今日开仓 (用于资产统计逻辑)
+                is_today_open = False
+                if created_at_str:
+                    try:
+                        created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
+                        if created_at.date() == now.date():
+                            is_today_open = True
+                    except Exception:
+                        pass
+                
+                # 只有今日开仓的部分，盈亏和资产才需要扣除开平双边手续费
+                # 过夜持仓的开仓费已在开仓当日扣除，今日只需关注浮动盈亏和平仓费预扣
+                total_fees = open_fee + close_fee if is_today_open else close_fee
+                
+                net_unrealized_pnl = unrealized_pnl - total_fees
+                total_floating_pnl += net_unrealized_pnl
                 
                 position_list.append({
                     "symbol": symbol,
@@ -125,13 +181,24 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     "entry_price": entry_price,
                     "current_price": current_price,
                     "unrealized_pnl": net_unrealized_pnl,
-                    "fee": fee,
+                    "fee": open_fee, # 显示开仓手续费
                     "market": pos_data.get("market", "future"),
                     "mode": pos_data.get("mode", "sim"),
-                    "hold_time": pos_data.get("hold_time", "1天")
+                    "created_at": created_at_str,
+                    "hold_time": _calculate_hold_time(created_at_str)
                 })
         
-        return account_data, position_list
+        # 实时计算总资产和今日盈亏
+        # 今日盈亏 = 今日已实现盈亏 + 今日持仓的(浮动盈亏 - 开平手续费) + 过夜持仓的(今日浮动变动 - 平仓手续费)
+        realtime_account_data = {
+            "total_asset": static_balance + total_floating_pnl,
+            "today_pnl": realized_pnl + total_floating_pnl,
+            "static_balance": static_balance,
+            "realized_pnl": realized_pnl,
+            "floating_pnl": total_floating_pnl
+        }
+        
+        return realtime_account_data, position_list
         
     except Exception as e:
         logger.error(f"获取用户数据失败: {e}")

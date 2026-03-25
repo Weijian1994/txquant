@@ -29,4 +29,5 @@ class Position(Base):
     fee = Column(Float, default=0.0)  # 手续费
     market = Column(Enum(PositionMarket), default=PositionMarket.future)
     mode = Column(String(10), default="sim")  # sim 或 real
+    created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

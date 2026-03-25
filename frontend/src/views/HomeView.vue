@@ -376,11 +376,37 @@ function reloadPage() {
 
 // 计算盈亏百分比
 function calculatePlPercent(pos: any): string {
-  if (!pos.entry_price || pos.entry_price === 0) {
-    return '0.00%'
-  }
   const pl = pos.unrealized_pnl || 0
-  const percent = (pl / (pos.entry_price * (pos.volume || 1))) * 100
+  
+  // 获取品种规则
+  const symbol = pos.symbol || ''
+  
+  // 提取品种前缀 (如 ag2606 -> ag)
+  let prefix = symbol.toLowerCase()
+  const match = symbol.match(/^([a-zA-Z]+)/)
+  if (match) prefix = match[1].toLowerCase()
+  
+  // 特殊处理股票 (6位数字)
+  const isStock = symbol.length === 6 && /^\d+$/.test(symbol)
+  
+  // 计算占用保证金 (或开仓市值)
+  let margin = 0
+  if (isStock) {
+    margin = (pos.entry_price || 0) * (pos.volume || 0) * 100 // 股票按全额市值计算收益率
+  } else {
+    // 期货按保证金计算收益率，更符合杠杆交易直觉
+    // 默认保证金率 10%-15%，这里取平均 12% 或从规则库获取
+    const multiplierMap: Record<string, number> = { 'au': 1000, 'ag': 15, 'rb': 10, 'cu': 5 }
+    const marginRateMap: Record<string, number> = { 'au': 0.10, 'ag': 0.12, 'rb': 0.13, 'cu': 0.10 }
+    
+    const multiplier = multiplierMap[prefix] || 10
+    const marginRate = marginRateMap[prefix] || 0.15
+    margin = (pos.entry_price || 0) * (pos.volume || 0) * multiplier * marginRate
+  }
+  
+  if (margin === 0) return '0.00%'
+  
+  const percent = (pl / margin) * 100
   return percent >= 0 ? `+${percent.toFixed(2)}%` : `${percent.toFixed(2)}%`
 }
 </script>

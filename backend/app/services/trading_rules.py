@@ -13,13 +13,19 @@ class TradingRules:
     DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
     DEFAULT_MULTIPLIER = 10  # 默认乘数 10
 
-    # 品种特定的规则配置 (基于 2026 年常用标准)
+    # 品种特定的规则配置 (基于 2026 年最新交易所标准)
+    # 注意：模拟盘中，期货公司通常会在交易所标准基础上加收一部分
     RULES = {
-        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13}, # 螺纹钢
-        'au': {'fee_type': 'fixed', 'fee': 10.0, 'multiplier': 1000, 'margin_rate': 0.08}, # 黄金
-        'ag': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 15, 'margin_rate': 0.12}, # 白银
-        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10}, # 铜
-        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12}, # 沪深300
+        # 沪金 (au)：1000克/手，交易所标准约 10-30元/手 (2025/2026 调整后)
+        'au': {'fee_type': 'fixed', 'fee': 30.0, 'multiplier': 1000, 'margin_rate': 0.10}, 
+        # 沪银 (ag)：15千克/手，成交金额的万分之 0.1 - 0.5
+        'ag': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 15, 'margin_rate': 0.12},
+        # 螺纹钢 (rb)：10吨/手，成交金额的万分之一左右
+        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13},
+        # 铜 (cu)：5吨/手
+        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10},
+        # 沪深300 (IF)：300元/点
+        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12},
     }
 
     @classmethod
@@ -46,27 +52,40 @@ class TradingRules:
 
     @classmethod
     def calculate_fee(cls, symbol: str, volume: float, price: float, is_open: bool = True) -> float:
-        """计算手续费"""
+        """计算手续费 (基于名义价值)
+        
+        名义价值 (Notional Value) = 合约价格 * 合约乘数 * 手数
+        """
         # 检查是否为股票
         is_stock = False
         if len(symbol) == 6 and symbol.isdigit():
             is_stock = True
         elif '.' in symbol:
-            base = symbol.split('.')[0]
-            if len(base) == 6 and base.isdigit():
+            parts = symbol.split('.')
+            # 处理 SH.600519 或 600519.SH
+            if any(len(p) == 6 and p.isdigit() for p in parts):
                 is_stock = True
         
         if is_stock:
-            amount = price * volume * 100 # 股票 volume 通常是手，1手=100股
-            return max(amount * cls.DEFAULT_STOCK_FEE_RATE, cls.DEFAULT_STOCK_MIN_FEE)
+            # 股票: 1手 = 100股
+            notional = price * volume * 100
+            return max(notional * cls.DEFAULT_STOCK_FEE_RATE, cls.DEFAULT_STOCK_MIN_FEE)
             
         # 期货手续费计算
         rules = cls.get_rules(symbol)
-        if rules['fee_type'] == 'fixed':
+        multiplier = rules.get('multiplier', cls.DEFAULT_MULTIPLIER)
+        
+        # 名义价值 (Notional Value)
+        notional = price * volume * multiplier
+        
+        if rules.get('fee_type') == 'fixed':
+            # 虽然是固定金额/手，但逻辑上也是基于成交量的
+            # 某些品种如黄金(au)是按手收固定费用
             return rules['fee'] * volume
         else:
-            notional = price * volume * rules['multiplier']
-            return notional * rules['fee_rate']
+            # 基于名义价值的百分比收费 (如 ag, rb)
+            fee_rate = rules.get('fee_rate', 0.0001)
+            return notional * fee_rate
 
     @classmethod
     def calculate_margin(cls, symbol: str, volume: float, price: float) -> float:

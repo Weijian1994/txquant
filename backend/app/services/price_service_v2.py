@@ -274,13 +274,13 @@ class PriceServiceV2:
         from sqlalchemy import text
         db = SessionLocal()
         try:
-            positions = db.execute(text("SELECT id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee FROM positions")).fetchall()
+            positions = db.execute(text("SELECT id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee, created_at FROM positions")).fetchall()
             if not positions: return
             
             position_updates, user_pnl, user_positions = [], {}, {}
             
             for pos in positions:
-                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee = pos
+                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee, created_at = pos
                 symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
                 price_data = cache.get(f"price:{symbol_code}")
                 
@@ -303,7 +303,8 @@ class PriceServiceV2:
                     user_positions[user_id][str(id)] = {
                         "symbol": symbol_code, "direction": direction if isinstance(direction, str) else ("long" if direction == 1 else "short"),
                         "volume": volume, "entry_price": entry_price, "current_price": price, "unrealized_pnl": net_unrealized_pnl,
-                        "fee": fee or 0.0, "market": market or "future", "mode": mode or "sim"
+                        "fee": fee or 0.0, "market": market or "future", "mode": mode or "sim",
+                        "created_at": created_at.isoformat() if created_at else None
                     }
             
             if position_updates:
