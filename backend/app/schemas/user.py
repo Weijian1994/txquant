@@ -7,6 +7,5 @@ class UsernamePutRequest(BaseModel):
 
 
 class PasswordPutRequest(BaseModel):
-    old_pwd: str
-    new_pwd: str = Field(..., min_length=6, max_length=20)
-    password: str  # 当前登录密码验证
+    old_pwd: str = Field(..., description="原密码")
+    new_pwd: str = Field(..., min_length=6, max_length=20, description="新密码")

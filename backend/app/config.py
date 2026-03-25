@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     jwt_secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 24
+    allowed_origins: list[str] = ["*"]  # 跨域限制
     encryption_key: str = ""  # base64 32-byte key for Fernet; empty = no encrypt
     upload_dir: str = "./uploads"
     # 首次部署：users 表为空时，若设置则创建初始用户（生产建议必设）

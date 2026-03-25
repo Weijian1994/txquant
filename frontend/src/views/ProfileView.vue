@@ -619,7 +619,7 @@ async function submitPasswordChange() {
   
   try {
     await withLoading(async () => {
-      const r = await putAuthPassword(oldPwd.value, newPwd.value, oldPwd.value)
+      const r = await putAuthPassword(oldPwd.value, newPwd.value)
       if (r.data.code === 0) {
         showPasswordDialog.value = false
         showToast('密码已修改')

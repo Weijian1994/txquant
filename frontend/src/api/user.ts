@@ -144,8 +144,8 @@ export function putUsername(username: string, password: string) {
   return request.put<ApiResponse<unknown>>('/api/user/username', { username, password })
 }
 
-export function putAuthPassword(old_pwd: string, new_pwd: string, password: string) {
-  return request.put<ApiResponse<unknown>>('/api/auth/password', { old_pwd, new_pwd, password })
+export function putAuthPassword(old_pwd: string, new_pwd: string) {
+  return request.put<ApiResponse<unknown>>('/api/auth/password', { old_pwd, new_pwd })
 }
 
 export function getPositions() {
