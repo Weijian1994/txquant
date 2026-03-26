@@ -1386,6 +1386,21 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   gap: 10px;
   margin-bottom: 12px;
+  min-height: 251.2px;
+  flex-shrink: 0;
+}
+
+/* 响应式设计 - 不同屏幕尺寸的高度调整 */
+@media screen and (max-width: 480px) {
+  .position-card {
+    min-height: 250px;
+  }
+}
+
+@media screen and (max-width: 390px) {
+  .position-card {
+    min-height: 251.2px;
+  }
 }
 
 .position-card:hover {
@@ -1398,28 +1413,12 @@ function calculatePlPercent(pos: any): string {
   transform: translateY(-2px);
 }
 
-/* 持仓卡片自适应高度定义，用于空仓状态对齐 */
-:root {
-  --position-card-height: 251.2px; /* 默认/桌面端计算值 */
-}
-
-@media screen and (max-width: 480px) {
-  :root {
-    --position-card-height: 250px; /* 手机端通用值 */
-  }
-}
-
-@media screen and (max-width: 390px) {
-  :root {
-    --position-card-height: 251.2px; /* iPhone 13 (390px) 专用计算值 */
-  }
-}
-
 .position-empty {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: var(--position-card-height);
+  height: 251.2px;
+  min-height: 251.2px;
   margin-bottom: 12px; /* 与 .position-card 的 margin-bottom 一致 */
   background: white;
   border-radius: 16px;
@@ -1428,10 +1427,21 @@ function calculatePlPercent(pos: any): string {
   color: #8a99ae;
   font-size: 14px;
   box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+/* 响应式设计 - 不同屏幕尺寸的高度调整 */
+@media screen and (max-width: 480px) {
+  .position-empty {
+    height: 250px;
+    min-height: 250px;
+  }
 }
 
 @media screen and (max-width: 390px) {
   .position-empty {
+    height: 251.2px;
+    min-height: 251.2px;
     margin-bottom: 10px; /* 与 iPhone 13 下 card margin-bottom 一致 */
   }
 }
