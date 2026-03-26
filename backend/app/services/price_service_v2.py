@@ -109,21 +109,58 @@ class PriceServiceV2:
 
     def _run_sync(self):
         """同步运行循环（在独立线程中执行）"""
+        from app.api.ws_v2 import is_market_closed
+        
         try:
             while self._running:
-                # 1. 检查状态
+                # 1. 检查市场状态
+                market_closed = is_market_closed()
+                
+                # 2. 检查持仓状态
                 self._check_should_run_sync()
                 
-                # 2. 定期同步数据库到缓存 (无论 TQSDK 是否连接)
+                # 3. 定期同步数据库到缓存 (无论 TQSDK 是否连接)
                 # 这确保了 UI 至少能显示数据库中的基础数据
                 self._sync_to_db_if_needed_sync()
                 
+                # 如果收盘且无持仓，或者仅仅是收盘
+                if market_closed and not self._has_positions:
+                    # 获取当前时间，如果离 09:00 或 21:00 很近（例如 5 分钟内），缩短睡眠时间以“预热”
+                    from datetime import time as Time
+                    now = datetime.now().time()
+                    if (Time(8, 55) <= now <= Time(9, 0)) or (Time(20, 55) <= now <= Time(21, 0)):
+                        time.sleep(5)
+                    else:
+                        cache.set("service:status:tqsdk", "sleeping", expire=120)
+                        time.sleep(60)
+                    continue
+                elif market_closed:
+                    # 有持仓但已收盘
+                    from datetime import time as Time
+                    now = datetime.now().time()
+                    is_preheating = (Time(8, 55) <= now <= Time(9, 0)) or (Time(20, 55) <= now <= Time(21, 0))
+                    if is_preheating:
+                        time.sleep(5)
+                    else:
+                        cache.set("service:status:tqsdk", "market_closed", expire=60)
+                        time.sleep(30)
+                    
+                    # 如果 TQSDK 连着且不是预热阶段，关闭以节省资源
+                    if self._tqapi and not is_preheating:
+                        try:
+                            self._tqapi.close()
+                            self._tqapi = None
+                            logger.info("市场已收盘且非预热阶段，暂时关闭 TQSDK 连接")
+                        except Exception:
+                            pass
+                    continue
+
                 if not self._has_positions:
-                    # 无持仓，睡眠 5 秒
+                    # 交易时间内但无持仓，睡眠 5 秒
                     time.sleep(5)
                     continue
                 
-                # 3. 处理行情订阅
+                # 4. 处理行情订阅（仅在交易时间内且有持仓时）
                 if not self._tqapi:
                     if not self._init_tqsdk_sync():
                         # 初始化失败也继续循环，以便执行数据库同步

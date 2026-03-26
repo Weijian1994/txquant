@@ -5,6 +5,7 @@ from redis.connection import ConnectionPool
 from app.config import settings
 import time
 import logging
+import threading
 
 logger = logging.getLogger(__name__)
 
@@ -30,46 +31,70 @@ class RedisCache:
         self._memory_cache_access: dict = {}  # LRU 访问时间
         self._max_memory_cache_size = 5000  # 最大缓存条目数（优化：减少内存占用）
         self._initialized = False
+        self._last_retry_time = 0
+        self._retry_interval = 60  # 失败后 60 秒重试
+        self._lock = threading.Lock()
     
     def init(self):
         """初始化Redis连接池，失败时使用内存缓存"""
         global _alert_sent
-        if self._initialized:
+        
+        # 如果已经初始化成功，直接返回
+        if self._initialized and self.redis:
             return
             
-        try:
-            self.pool = ConnectionPool(
-                host=settings.redis_host,
-                port=settings.redis_port,
-                db=settings.redis_db,
-                password=settings.redis_password or None,
-                max_connections=settings.redis_max_connections,
-                decode_responses=True,
-                socket_connect_timeout=5,
-                socket_timeout=5,
-                health_check_interval=30
-            )
-            
-            self.redis = redis.Redis(connection_pool=self.pool)
-            self.redis.ping()
-            self._initialized = True
-            logger.info("Redis connection pool initialized successfully")
-            
-            if _alert_sent:
-                from app.core.alert import notifier
-                notifier.alert_redis_recovered()
-                _alert_sent = False
-        except Exception as e:
-            logger.error(f"Redis connection failed: {e}")
-            logger.info("Using memory cache as fallback")
-            self.redis = None
-            self.pool = None
-            self._initialized = True
-            
-            if not _alert_sent:
-                from app.core.alert import notifier
-                notifier.alert_redis_down()
-                _alert_sent = True
+        # 如果最近刚重试过且失败，暂不重试，避免性能开销
+        current_time = time.time()
+        if self._initialized and not self.redis and (current_time - self._last_retry_time < self._retry_interval):
+            return
+
+        with self._lock:
+            # 双重检查
+            if self._initialized and self.redis:
+                return
+            if self._initialized and not self.redis and (current_time - self._last_retry_time < self._retry_interval):
+                return
+                
+            self._last_retry_time = current_time
+            try:
+                self.pool = ConnectionPool(
+                    host=settings.redis_host,
+                    port=settings.redis_port,
+                    db=settings.redis_db,
+                    password=settings.redis_password or None,
+                    max_connections=settings.redis_max_connections,
+                    decode_responses=True,
+                    socket_connect_timeout=5,
+                    socket_timeout=5,
+                    health_check_interval=30
+                )
+                
+                self.redis = redis.Redis(connection_pool=self.pool)
+                self.redis.ping()
+                self._initialized = True
+                logger.info("Redis connection pool initialized successfully")
+                
+                if _alert_sent:
+                    try:
+                        from app.core.alert import notifier
+                        notifier.alert_redis_recovered()
+                    except Exception:
+                        pass
+                    _alert_sent = False
+            except Exception as e:
+                logger.error(f"Redis connection failed: {e}")
+                logger.info("Using memory cache as fallback")
+                self.redis = None
+                self.pool = None
+                self._initialized = True # 标记已尝试初始化
+                
+                if not _alert_sent:
+                    try:
+                        from app.core.alert import notifier
+                        notifier.alert_redis_down()
+                    except Exception:
+                        pass
+                    _alert_sent = True
     
     def close(self):
         """关闭Redis连接池"""
@@ -180,6 +205,9 @@ class RedisCache:
     
     def clear_pattern(self, pattern: str) -> bool:
         """清除匹配模式的所有缓存"""
+        if not self._initialized:
+            self.init()
+            
         cleared = False
         # 先尝试Redis
         if self.redis:
@@ -202,11 +230,16 @@ class RedisCache:
             del self._memory_cache[key]
             if key in self._memory_cache_expiry:
                 del self._memory_cache_expiry[key]
+            if key in self._memory_cache_access:
+                del self._memory_cache_access[key]
         
         return cleared or len(keys_to_delete) > 0
     
     def publish(self, channel: str, message: Any) -> bool:
         """发布消息到频道（Pub/Sub）"""
+        if not self._initialized:
+            self.init()
+            
         if self.redis:
             try:
                 self.redis.publish(channel, json.dumps(message))
@@ -217,6 +250,9 @@ class RedisCache:
     
     def subscribe(self, *channels: str):
         """订阅频道（Pub/Sub）"""
+        if not self._initialized:
+            self.init()
+            
         if self.redis:
             try:
                 pubsub = self.redis.pubsub()
@@ -228,6 +264,9 @@ class RedisCache:
     
     def hget(self, name: str, key: str) -> Optional[Any]:
         """获取Hash字段值"""
+        if not self._initialized:
+            self.init()
+            
         if self.redis:
             try:
                 value = self.redis.hget(name, key)
@@ -237,19 +276,37 @@ class RedisCache:
                     except (json.JSONDecodeError, TypeError):
                         return value
             except Exception as e:
-                logger.debug(f"获取Hash字段失败: {e}")
+                logger.debug(f"获取Redis Hash字段失败: {e}")
+        
+        # 降级到内存缓存
+        self._clean_expired_memory_cache()
+        if name in self._memory_cache and isinstance(self._memory_cache[name], dict):
+            return self._memory_cache[name].get(key)
         return None
     
     def hset(self, name: str, key: str, value: Any, expire: int = 3600) -> bool:
         """设置Hash字段值"""
+        if not self._initialized:
+            self.init()
+            
+        # 先尝试Redis
         if self.redis:
             try:
                 self.redis.hset(name, key, json.dumps(value))
                 self.redis.expire(name, expire)
                 return True
             except Exception as e:
-                logger.debug(f"设置Hash字段失败: {e}")
-        return False
+                logger.debug(f"设置Redis Hash字段失败: {e}")
+        
+        # 降级到内存缓存
+        self._evict_lru_if_needed()
+        if name not in self._memory_cache or not isinstance(self._memory_cache[name], dict):
+            self._memory_cache[name] = {}
+        
+        self._memory_cache[name][key] = value
+        self._memory_cache_expiry[name] = time.time() + expire
+        self._memory_cache_access[name] = time.time()
+        return True
     
     def hgetall(self, name: str) -> dict:
         """获取哈希表所有内容"""
@@ -267,11 +324,21 @@ class RedisCache:
                         result[k] = v
                 return result
             except Exception as e:
-                logger.debug(f"获取Hash所有字段失败: {e}")
+                logger.debug(f"获取Redis Hash所有字段失败: {e}")
+        
+        # 降级到内存缓存
+        self._clean_expired_memory_cache()
+        if name in self._memory_cache and isinstance(self._memory_cache[name], dict):
+            self._memory_cache_access[name] = time.time()
+            return self._memory_cache[name].copy()
         return {}
     
     def hsetall(self, name: str, mapping: dict, expire: int = 3600) -> bool:
         """批量设置Hash字段值"""
+        if not self._initialized:
+            self.init()
+            
+        # 先尝试Redis
         if self.redis:
             try:
                 # 将字典值转换为JSON字符串
@@ -280,8 +347,17 @@ class RedisCache:
                 self.redis.expire(name, expire)
                 return True
             except Exception as e:
-                logger.debug(f"批量设置Hash字段失败: {e}")
-        return False
+                logger.debug(f"批量设置Redis Hash字段失败: {e}")
+        
+        # 降级到内存缓存
+        self._evict_lru_if_needed()
+        if name not in self._memory_cache or not isinstance(self._memory_cache[name], dict):
+            self._memory_cache[name] = {}
+        
+        self._memory_cache[name].update(mapping)
+        self._memory_cache_expiry[name] = time.time() + expire
+        self._memory_cache_access[name] = time.time()
+        return True
     
     def expire(self, name: str, seconds: int) -> bool:
         """设置键的过期时间"""

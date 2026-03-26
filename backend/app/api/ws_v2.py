@@ -39,6 +39,20 @@ MIN_TOTAL_CONNECTIONS = 50  # 总最小连接数
 _update_task: Optional[asyncio.Task] = None
 
 
+async def stop_periodic_data_update():
+    """停止定期更新任务（用于优雅关闭）"""
+    global _update_task
+    if _update_task and not _update_task.done():
+        logger.info("正在停止 WebSocket 定期更新任务...")
+        _update_task.cancel()
+        try:
+            await _update_task
+        except asyncio.CancelledError:
+            pass
+        _update_task = None
+        logger.info("WebSocket 定期更新任务已停止")
+
+
 def get_user_id_from_token(token: str) -> int | None:
     """从 Token 解析用户 ID"""
     payload = decode_access_token(token)
@@ -51,37 +65,64 @@ def get_user_id_from_token(token: str) -> int | None:
 
 
 def is_market_closed() -> bool:
-    """判断当前是否处于收盘时间
+    """判断当前是否处于收盘时间（针对中国A股和期货市场优化）
     
-    返回 True 表示市场已收盘，False 表示市场未收盘
+    规则：
+    1. 周六、周日全天收盘（除非有夜盘延续到周六凌晨）
+    2. A股交易时间：9:30-11:30, 13:00-15:00
+    3. 期货交易时间：9:00-10:15, 10:30-11:30, 13:30-15:00
+    4. 期货夜盘：21:00-次日02:30 (不同品种结束时间不同，统一取最晚)
+    5. 节假日暂不处理（需外部API或维护列表）
     """
-    from datetime import datetime, time
+    from datetime import datetime, time, timedelta
     
     # 获取当前时间
     now = datetime.now()
+    weekday = now.weekday()  # 0-6, 0是周一, 5是周六, 6是周日
     current_time = now.time()
     
-    # 定义交易时间范围（这里使用默认的期货交易时间，实际应根据具体市场调整）
-    # 日盘：9:00-11:30, 13:30-15:00
-    # 夜盘：21:00-次日2:30
-    day_start1 = time(9, 0, 0)
-    day_end1 = time(11, 30, 0)
-    day_start2 = time(13, 30, 0)
-    day_end2 = time(15, 0, 0)
-    night_start = time(21, 0, 0)
-    night_end = time(2, 30, 0)
-    
-    # 检查是否在交易时间内
-    # 日盘时间判断
-    if (day_start1 <= current_time <= day_end1) or (day_start2 <= current_time <= day_end2):
+    # 1. 检查周六凌晨 (周五夜盘延续)
+    # 假设夜盘最晚到 02:30
+    if weekday == 5:  # 周六
+        if current_time <= time(2, 30, 0):
+            return False  # 周五夜盘还没结束
+        return True  # 周六白天
+        
+    # 2. 检查周日
+    if weekday == 6:  # 周日
+        # 周日晚上 21:00 之后有些品种可能有模拟盘或准备阶段，但正式交易通常周一才开始
+        # 统一视为收盘
+        return True
+        
+    # 3. 检查周一至周五
+    # 夜盘 (21:00 - 23:59:59)
+    if current_time >= time(21, 0, 0):
+        # 周五晚上有夜盘，周一到周四晚上也有夜盘
         return False
-    
-    # 夜盘时间判断（跨越午夜）
-    # 夜盘时间：21:00-24:00 或 00:00-02:30
-    if night_start <= current_time or current_time <= night_end:
+        
+    # 凌晨 (00:00 - 02:30)
+    if current_time <= time(2, 30, 0):
+        # 周一凌晨通常没有夜盘（除非上周五延续，但在weekday=0已经覆盖）
+        # 周二到周六凌晨有夜盘（weekday 1-5）
+        if weekday == 0: # 周一凌晨
+            return True
         return False
-    
-    # 其他时间都是收盘时间
+        
+    # 日盘 - 包含 A 股和期货的最广范围
+    # 09:00 - 15:00 之间基本都有交易，除了中午休市
+    # 早盘: 09:00 - 11:30
+    if time(9, 0, 0) <= current_time <= time(11, 30, 5): # 稍微多给5秒冗余
+        return False
+        
+    # 午间休市: 11:30 - 13:00 (A股13:00开始, 期货13:30开始)
+    if time(11, 30, 5) < current_time < time(13, 0, 0):
+        return True
+        
+    # 下午盘: 13:00 - 15:00 (A股15:00结束, 期货15:00结束)
+    if time(13, 0, 0) <= current_time <= time(15, 0, 5):
+        return False
+        
+    # 其他时间 (15:00 - 21:00) 均为收盘
     return True
 
 
@@ -170,7 +211,9 @@ async def broadcast_to_user(user_id: int, messages: List[dict]):
     # 清理失效连接
     failed_connections = [r for r in results if r is not None]
     for ws in failed_connections:
-        connections[user_id].discard(ws)
+        if ws in connections[user_id]:
+            connections[user_id].discard(ws)
+            websocket_monitor.remove_connection(user_id)
     
     # 如果用户没有连接了，删除该用户
     if not connections[user_id]:
@@ -224,6 +267,23 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         from datetime import datetime
         now = datetime.now()
         
+        # 批量获取价格数据以优化性能
+        symbols_to_fetch = set()
+        for pos_data in positions_data.values():
+            if isinstance(pos_data, dict):
+                symbol = pos_data.get("symbol", "")
+                if symbol:
+                    symbols_to_fetch.add(symbol)
+                    symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
+                    symbols_to_fetch.add(symbol_code)
+        
+        # 批量获取价格
+        price_map = {}
+        for s in symbols_to_fetch:
+            p_data = cache.get(f"price:{s}")
+            if p_data:
+                price_map[s] = p_data
+        
         for pos_id, pos_data in positions_data.items():
             if isinstance(pos_data, dict):
                 symbol = pos_data.get("symbol", "")
@@ -239,8 +299,8 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
                 key = f"{symbol_code}_{direction}_{mode}"
                 
-                # 从 Redis 获取最新价格 (优先尝试带前缀的完整符号，再尝试代码)
-                price_data = cache.get(f"price:{symbol}") or cache.get(f"price:{symbol_code}")
+                # 从预取的 price_map 获取最新价格
+                price_data = price_map.get(symbol) or price_map.get(symbol_code)
                 current_price = price_data.get("price") if price_data else pos_data.get("current_price")
                 
                 # 获取品种基本规则

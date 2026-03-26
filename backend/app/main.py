@@ -251,6 +251,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"价格服务停止失败: {e}")
     
+    # 停止 WebSocket 更新任务
+    try:
+        from app.api.ws_v2 import stop_periodic_data_update
+        await stop_periodic_data_update()
+    except Exception as e:
+        logger.error(f"WebSocket 停止失败: {e}")
+    
     # 系统关闭
     logger.info("系统正在关闭...")
     logger.info("系统已关闭")

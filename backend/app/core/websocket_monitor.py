@@ -95,18 +95,18 @@ class WebSocketMonitor:
                 self._message_times = self._message_times[-100:]
     
     def get_resource_metrics(self) -> Dict:
-        """获取系统资源指标"""
+        """获取系统资源指标（非阻塞模式）"""
         try:
-            # 获取 CPU 使用率
-            cpu_percent = psutil.cpu_percent(interval=0.1)
+            # 获取 CPU 使用率 - 使用非阻塞模式 (interval=None)
+            cpu_percent = psutil.cpu_percent(interval=None)
             
-            # 获取内存使用情况
+            # 内存使用情况
             memory = psutil.virtual_memory()
             memory_percent = memory.percent
             memory_used = memory.used / 1024 / 1024  # 转换为 MB
             memory_total = memory.total / 1024 / 1024  # 转换为 MB
             
-            # 获取网络使用情况
+            # 网络连接情况
             net_io = psutil.net_io_counters()
             net_sent = net_io.bytes_sent / 1024 / 1024  # 转换为 MB
             net_recv = net_io.bytes_recv / 1024 / 1024  # 转换为 MB
