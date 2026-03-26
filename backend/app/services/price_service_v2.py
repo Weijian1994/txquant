@@ -157,6 +157,10 @@ class PriceServiceV2:
 
                 if not self._has_positions:
                     # 交易时间内但无持仓，睡眠 5 秒
+                    # 即使无持仓，也每分钟更新一次状态，表明服务是“空闲待机”而不是“异常断开”
+                    current_time_for_status = time.time()
+                    if int(current_time_for_status) % 60 < 5:
+                        cache.set("service:status:tqsdk", "idle", expire=65)
                     time.sleep(5)
                     continue
                 

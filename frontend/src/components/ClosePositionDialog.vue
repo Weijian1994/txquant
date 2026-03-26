@@ -208,12 +208,12 @@ function formatPnl(val: number, percent: number) {
   border-radius: 20px;
 }
 .modal-direction.long {
-  background: #e6f7ec;
-  color: #2e7d32;
-}
-.modal-direction.short {
   background: #ffeaea;
   color: #e85d5d;
+}
+.modal-direction.short {
+  background: #e6f7ec;
+  color: #2e7d32;
 }
 
 .close-btn {

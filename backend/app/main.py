@@ -181,12 +181,12 @@ async def lifespan(app: FastAPI):
             # 获取当前 python 解释器路径
             python_exe = sys.executable
             # 启动引擎进程，设置为独立的进程组，避免随 API 重启而被杀掉
-            # 在 Windows 上使用 CREATE_NEW_CONSOLE 或 CREATE_NO_WINDOW
             subprocess.Popen(
                 [python_exe, "-m", "engine.runner"],
                 cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                 env={**os.environ, "PYTHONPATH": "."},
-                creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0,
+                # 在 Windows 上使用 CREATE_NO_WINDOW 隐藏控制台，在 Linux 上使用默认行为
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )

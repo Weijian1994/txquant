@@ -1167,13 +1167,13 @@ function calculatePlPercent(pos: any): string {
 }
 
 .direction.long {
-  background: #e6f7ec;
-  color: #2e7d32;
+  background: #ffeaea;
+  color: #e85d5d;
 }
 
 .direction.short {
-  background: #ffeaea;
-  color: #e85d5d;
+  background: #e6f7ec;
+  color: #2e7d32;
 }
 
 .sim-tag {

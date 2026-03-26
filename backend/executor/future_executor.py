@@ -317,7 +317,7 @@ class FutureExecutor:
         """获取持仓"""
         if not self.connected:
             logger.error("执行器未连接")
-            return {}
+            return None # 改为返回 None，表示获取失败
         
         try:
             # 获取所有持仓
@@ -327,6 +327,10 @@ class FutureExecutor:
             # TQSDK Position 对象属性: pos_long, pos_short, open_price_long, open_price_short等
             from types import SimpleNamespace
             active_positions = {}
+            
+            # 如果 positions 为空，TQSDK 可能返回空字典，这是正常的
+            if not positions:
+                return {}
             
             for symbol, pos in positions.items():
                 # 处理多头持仓
@@ -339,7 +343,7 @@ class FutureExecutor:
                         last_price=float(pos.last_price),
                         float_profit=float(pos.float_profit_long) if hasattr(pos, 'float_profit_long') else 0.0
                     )
-                # 处理空头持仓 (如果同时有多空，这里会覆盖，但在本系统中通常不会)
+                # 处理空头持仓
                 elif pos.pos_short > 0:
                     active_positions[symbol] = SimpleNamespace(
                         symbol=symbol,
@@ -356,7 +360,7 @@ class FutureExecutor:
             logger.error(f"获取持仓失败: {e}")
             import traceback
             logger.error(traceback.format_exc())
-            return {}
+            return None # 改为返回 None，表示获取失败
     
     def get_orders(self):
         """获取订单"""
@@ -434,6 +438,11 @@ class FutureExecutor:
             from datetime import datetime
             # 2. 获取持仓 (提前获取，供账户同步使用)
             active_positions = self.get_positions()
+            
+            # 如果获取持仓失败 (None)，则跳过本次同步，避免删除数据库记录
+            if active_positions is None:
+                logger.warning("获取持仓失败，跳过数据库同步，避免误删数据")
+                return False
             
             # 1. 同步账户资金
             account = self.get_account()
