@@ -1398,11 +1398,42 @@ function calculatePlPercent(pos: any): string {
   transform: translateY(-2px);
 }
 
+/* 持仓卡片自适应高度定义，用于空仓状态对齐 */
+:root {
+  --position-card-height: 251.2px; /* 默认/桌面端计算值 */
+}
+
+@media screen and (max-width: 480px) {
+  :root {
+    --position-card-height: 250px; /* 手机端通用值 */
+  }
+}
+
+@media screen and (max-width: 390px) {
+  :root {
+    --position-card-height: 251.2px; /* iPhone 13 (390px) 专用计算值 */
+  }
+}
+
 .position-empty {
-  text-align: center;
-  padding: 40px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--position-card-height);
+  margin-bottom: 12px; /* 与 .position-card 的 margin-bottom 一致 */
+  background: white;
+  border-radius: 16px;
+  border: 1px solid #edf2f7; /* 与 .position-card 边框一致 */
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); /* 与 .position-card 阴影一致 */
   color: #8a99ae;
   font-size: 14px;
+  box-sizing: border-box;
+}
+
+@media screen and (max-width: 390px) {
+  .position-empty {
+    margin-bottom: 10px; /* 与 iPhone 13 下 card margin-bottom 一致 */
+  }
 }
 
 /* 响应式设计 */
