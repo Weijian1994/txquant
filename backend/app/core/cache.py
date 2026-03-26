@@ -28,7 +28,7 @@ class RedisCache:
         self._memory_cache: dict = {}
         self._memory_cache_expiry: dict = {}
         self._memory_cache_access: dict = {}  # LRU 访问时间
-        self._max_memory_cache_size = 10000  # 最大缓存条目数
+        self._max_memory_cache_size = 5000  # 最大缓存条目数（优化：减少内存占用）
         self._initialized = False
     
     def init(self):
@@ -91,21 +91,26 @@ class RedisCache:
             self._memory_cache_access.pop(key, None)
     
     def _evict_lru_if_needed(self):
-        """LRU 淘汰：当缓存超过最大条目数时，淘汰最久未使用的条目"""
-        if len(self._memory_cache) >= self._max_memory_cache_size:
+        """LRU 淘汰：当缓存接近最大条目数时，淘汰最久未使用的条目"""
+        # 当缓存达到最大容量的80%时开始淘汰，避免内存使用过高
+        eviction_threshold = int(self._max_memory_cache_size * 0.8)
+        if len(self._memory_cache) >= eviction_threshold:
             self._clean_expired_memory_cache()
             
-            if len(self._memory_cache) >= self._max_memory_cache_size:
+            if len(self._memory_cache) >= eviction_threshold:
                 sorted_keys = sorted(
                     self._memory_cache_access.keys(),
                     key=lambda k: self._memory_cache_access.get(k, 0)
                 )
-                evict_count = len(self._memory_cache) - self._max_memory_cache_size + 100
-                for key in sorted_keys[:evict_count]:
-                    self._memory_cache.pop(key, None)
-                    self._memory_cache_expiry.pop(key, None)
-                    self._memory_cache_access.pop(key, None)
-                logger.debug(f"LRU 淘汰 {evict_count} 条缓存")
+                # 淘汰到最大容量的60%，为新数据留出空间
+                target_size = int(self._max_memory_cache_size * 0.6)
+                evict_count = len(self._memory_cache) - target_size
+                if evict_count > 0:
+                    for key in sorted_keys[:evict_count]:
+                        self._memory_cache.pop(key, None)
+                        self._memory_cache_expiry.pop(key, None)
+                        self._memory_cache_access.pop(key, None)
+                    logger.debug(f"LRU 淘汰 {evict_count} 条缓存，当前缓存大小: {len(self._memory_cache)}")
     
     def get(self, key: str) -> Optional[Any]:
         """获取缓存值"""

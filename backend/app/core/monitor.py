@@ -28,7 +28,9 @@ class SystemMonitor:
             "cpu_usage": 80,  # CPU使用率阈值
             "memory_usage": 80,  # 内存使用率阈值
             "disk_usage": 80,  # 磁盘使用率阈值
-            "trade_execution_error": 0.1  # 交易执行错误率阈值
+            "trade_execution_error": 0.1,  # 交易执行错误率阈值
+            "websocket_connections": 100,  # WebSocket连接数阈值
+            "websocket_message_delay": 500  # WebSocket消息延迟阈值（毫秒）
         }
         self.monitoring_thread = None
         self.running = False
@@ -114,6 +116,20 @@ class SystemMonitor:
                 self._add_alert("内存使用率过高", f"内存使用率: {system['memory_usage']}%")
             if system.get("disk_usage", 0) > self.alert_thresholds["disk_usage"]:
                 self._add_alert("磁盘使用率过高", f"磁盘使用率: {system['disk_usage']}%")
+        
+        # 检查WebSocket连接数和消息延迟
+        try:
+            from app.core.websocket_monitor import websocket_monitor
+            stats = websocket_monitor.get_stats()
+            connection_count = stats.get("connection_count", 0)
+            avg_message_time = stats.get("avg_message_time_ms", 0)
+            
+            if connection_count > self.alert_thresholds["websocket_connections"]:
+                self._add_alert("WebSocket连接数过高", f"连接数: {connection_count}")
+            if avg_message_time > self.alert_thresholds["websocket_message_delay"]:
+                self._add_alert("WebSocket消息延迟过高", f"平均延迟: {avg_message_time:.2f}ms")
+        except Exception as e:
+            logger.debug(f"检查WebSocket告警阈值失败: {e}")
     
     def _add_alert(self, title: str, message: str):
         """添加告警"""

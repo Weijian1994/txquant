@@ -139,24 +139,23 @@ async def get_websocket_status(
 ):
     """获取 WebSocket 连接状态"""
     try:
-        from app.api.ws_v2 import connections, MAX_CONNECTIONS_PER_USER
+        from app.api.ws_v2 import MAX_CONNECTIONS_PER_USER
+        from app.core.websocket_monitor import websocket_monitor
         
-        total_connections = sum(len(conns) for conns in connections.values())
-        user_count = len(connections)
-        
-        user_connections = [
-            {"user_id": uid, "connection_count": len(conns)}
-            for uid, conns in connections.items()
-        ]
+        # 使用 WebSocketMonitor 获取详细的监控数据
+        stats = websocket_monitor.get_stats()
         
         return ApiResponse(
             code=0,
             msg="success",
             data={
-                "total_connections": total_connections,
-                "unique_users": user_count,
+                "total_connections": stats["connection_count"],
+                "unique_users": stats["user_count"],
                 "max_connections_per_user": MAX_CONNECTIONS_PER_USER,
-                "user_connections": user_connections
+                "user_connections": stats["user_connections"],
+                "avg_message_time_ms": stats["avg_message_time_ms"],
+                "resource_metrics": stats["resource_metrics"],
+                "connection_history": stats["connection_history"]
             }
         )
     except Exception as e:

@@ -249,6 +249,36 @@ class PriceServiceV2:
     def _process_price_updates_sync(self):
         """同步版处理价格更新"""
         if not self._tqapi: return
+        
+        # 检查市场状态，调整缓存过期时间
+        from datetime import datetime, time as Time
+        now = datetime.now()
+        current_time = now.time()
+        
+        # 定义交易时间范围
+        day_start1 = Time(9, 0, 0)
+        day_end1 = Time(11, 30, 0)
+        day_start2 = Time(13, 30, 0)
+        day_end2 = Time(15, 0, 0)
+        night_start = Time(21, 0, 0)
+        night_end = Time(2, 30, 0)
+        
+        # 判断是否处于交易时间
+        market_open = False
+        # 日盘时间判断
+        if (day_start1 <= current_time <= day_end1) or (day_start2 <= current_time <= day_end2):
+            market_open = True
+        # 夜盘时间判断（跨越午夜）
+        # 夜盘时间：21:00-24:00 或 00:00-02:30
+        elif night_start <= current_time or current_time <= night_end:
+            market_open = True
+        
+        # 根据市场状态设置缓存过期时间
+        if market_open:
+            price_expire = 10  # 交易时间：10秒过期
+        else:
+            price_expire = 300  # 收盘后：5分钟过期
+        
         for symbol in self._subscribed_symbols:
             try:
                 tqsdk_symbol = self._format_tqsdk_symbol(symbol)
@@ -257,7 +287,7 @@ class PriceServiceV2:
                     price = float(quote.last_price)
                     if price == price: # 排除 NaN
                         price_data = {"price": price, "timestamp": time.time(), "source": "TQSDK", "symbol": symbol}
-                        cache.set(f"price:{symbol}", price_data, expire=10)
+                        cache.set(f"price:{symbol}", price_data, expire=price_expire)
                         cache.publish("price:updates", price_data)
             except Exception as e:
                 logger.debug(f"处理价格更新失败 {symbol}: {e}")
@@ -265,7 +295,37 @@ class PriceServiceV2:
     def _sync_to_db_if_needed_sync(self):
         """同步版定期同步数据库"""
         current_time = time.time()
-        if current_time - self._last_db_sync < self._db_sync_interval: return
+        
+        # 检查市场状态，调整同步频率
+        from datetime import datetime, time as Time
+        now = datetime.now()
+        current_time_obj = now.time()
+        
+        # 定义交易时间范围
+        day_start1 = Time(9, 0, 0)
+        day_end1 = Time(11, 30, 0)
+        day_start2 = Time(13, 30, 0)
+        day_end2 = Time(15, 0, 0)
+        night_start = Time(21, 0, 0)
+        night_end = Time(2, 30, 0)
+        
+        # 判断是否处于交易时间
+        market_open = False
+        # 日盘时间判断
+        if (day_start1 <= current_time_obj <= day_end1) or (day_start2 <= current_time_obj <= day_end2):
+            market_open = True
+        # 夜盘时间判断（跨越午夜）
+        # 夜盘时间：21:00-24:00 或 00:00-02:30
+        elif night_start <= current_time_obj or current_time_obj <= night_end:
+            market_open = True
+        
+        # 根据市场状态调整同步频率
+        if market_open:
+            sync_interval = 1.0  # 交易时间：1秒同步一次
+        else:
+            sync_interval = 30.0  # 收盘后：30秒同步一次
+        
+        if current_time - self._last_db_sync < sync_interval: return
         try:
             self._sync_positions_to_db_sync()
             self._last_db_sync = current_time
@@ -302,7 +362,12 @@ class PriceServiceV2:
                     
                     net_unrealized_pnl = new_unrealized_pnl - (fee or 0.0)
                     user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
-                    position_updates.append((price, net_unrealized_pnl, id))
+                    # 使用字典格式，便于SQLAlchemy批量执行
+                    position_updates.append({
+                        "price": price, 
+                        "unrealized_pnl": net_unrealized_pnl, 
+                        "id": id
+                    })
                     
                     # 格式化时间，处理 datetime 或 str 类型
                     formatted_created_at = None
@@ -339,10 +404,16 @@ class PriceServiceV2:
                     # 同时也要把这个持仓的盈亏加到 user_pnl，确保汇总不归零
                     user_pnl[user_id] = user_pnl.get(user_id, 0.0) + (unrealized_pnl or 0.0)
             
-            # 更新数据库持仓价格
+            # 批量更新数据库持仓价格
             if position_updates:
-                for price, unrealized_pnl, id in position_updates:
-                    db.execute(text("UPDATE positions SET current_price = :price, unrealized_pnl = :unrealized_pnl WHERE id = :id"), {"price": price, "unrealized_pnl": unrealized_pnl, "id": id})
+                # 使用批量更新语句，减少数据库交互次数
+                update_query = text("""
+                UPDATE positions 
+                SET current_price = :price, unrealized_pnl = :unrealized_pnl 
+                WHERE id = :id
+                """)
+                # 批量执行更新
+                db.execute(update_query, position_updates)
             
             # 更新账户汇总 (数据库 + 缓存)
             for user_id, floating_pnl in user_pnl.items():

@@ -4,6 +4,7 @@ const MIN_DELAY = 1000
 const MAX_DELAY = 30000
 const MAX_RECONNECT_ATTEMPTS = 10
 const HEARTBEAT_INTERVAL = 30000 // 30秒心跳
+const NETWORK_CHECK_INTERVAL = 5000 // 网络状态检查间隔
 
 /**
  * WebSocket 连接状态
@@ -22,11 +23,14 @@ export function useWebSocket(
 ) {
   const status = ref<WebSocketStatus>('disconnected')
   const connected = ref(false)
+  const isOnline = ref(typeof navigator !== 'undefined' ? navigator.onLine : true)
   let ws: WebSocket | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  let networkCheckTimer: ReturnType<typeof setInterval> | null = null
   let nextDelay = MIN_DELAY
   let reconnectAttempts = 0
+  let isReconnecting = false
 
   // 发送心跳
   function sendHeartbeat() {
@@ -54,12 +58,43 @@ export function useWebSocket(
     }
   }
 
+  // 停止网络状态检查
+  function stopNetworkCheck() {
+    if (networkCheckTimer) {
+      clearInterval(networkCheckTimer)
+      networkCheckTimer = null
+    }
+  }
+
   // 处理错误
   function handleError() {
     if (status.value !== 'error' && reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
       status.value = 'error'
       onStatusChange?.('error')
     }
+  }
+
+  // 检查网络状态
+  function checkNetworkStatus() {
+    // 检查navigator对象是否存在（避免在SSR环境中报错）
+    if (typeof navigator === 'undefined') return
+    
+    const online = navigator.onLine
+    if (online !== isOnline.value) {
+      isOnline.value = online
+      console.log(`网络状态变化: ${online ? '在线' : '离线'}`)
+      
+      if (online && status.value === 'disconnected' && !isReconnecting) {
+        console.log('网络恢复，尝试重新连接 WebSocket')
+        connect()
+      }
+    }
+  }
+
+  // 开始网络状态检查
+  function startNetworkCheck() {
+    stopNetworkCheck()
+    networkCheckTimer = setInterval(checkNetworkStatus, NETWORK_CHECK_INTERVAL)
   }
 
   // 检查是否为Too many connections错误
@@ -84,10 +119,19 @@ export function useWebSocket(
     // 避免重复连接
     if (ws?.readyState === WebSocket.OPEN || status.value === 'connecting') return
 
+    // 检查网络状态
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      console.warn('网络离线，等待网络恢复后再连接')
+      status.value = 'disconnected'
+      onStatusChange?.('disconnected')
+      return
+    }
+
     // 重置状态
     status.value = 'connecting'
     onStatusChange?.('connecting')
     connected.value = false
+    isReconnecting = true
 
     try {
       // 如果是相对路径，构建完整的WebSocket URL
@@ -107,7 +151,9 @@ export function useWebSocket(
         // 重置重连参数
         nextDelay = MIN_DELAY
         reconnectAttempts = 0
+        isReconnecting = false
         startHeartbeat()
+        startNetworkCheck()
       }
       
       ws.onmessage = (ev) => {
@@ -151,6 +197,7 @@ export function useWebSocket(
           }, nextDelay)
         } else {
           console.error('WebSocket 重连失败，已达到最大尝试次数')
+          isReconnecting = false
           handleError()
         }
       }
@@ -166,6 +213,7 @@ export function useWebSocket(
           onStatusChange?.('disconnected')
           ws = null
           stopHeartbeat()
+          isReconnecting = false
           return
         }
         handleError()
@@ -196,6 +244,8 @@ export function useWebSocket(
           connect()
           nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
         }, nextDelay)
+      } else {
+        isReconnecting = false
       }
     }
   }
@@ -208,6 +258,7 @@ export function useWebSocket(
       reconnectTimer = null
     }
     stopHeartbeat()
+    stopNetworkCheck()
     
     // 关闭连接
     if (ws) {
@@ -222,6 +273,7 @@ export function useWebSocket(
     // 重置状态
     status.value = 'disconnected'
     connected.value = false
+    isReconnecting = false
     onStatusChange?.('disconnected')
     reconnectAttempts = 0
   }

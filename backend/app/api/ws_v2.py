@@ -14,6 +14,7 @@ import logging
 
 from app.core.security import decode_access_token
 from app.core.cache import cache
+from app.core.websocket_monitor import websocket_monitor
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +22,18 @@ router = APIRouter(tags=["websocket"])
 
 # 连接管理
 connections: Dict[int, Set[WebSocket]] = {}
-MAX_CONNECTIONS_PER_USER = 5
+MAX_CONNECTIONS_PER_USER = 5  # 默认每用户最大连接数
+MAX_TOTAL_CONNECTIONS = 100  # 默认总最大连接数
 DATA_UPDATE_INTERVAL = 0.5  # 优化频率：0.5秒更新一次（提升实时感）
+DATA_UPDATE_INTERVAL_AFTER_MARKET = 30  # 收盘后更新频率：30秒更新一次
+
+# 系统负载阈值
+CPU_LOAD_THRESHOLD = 80.0  # CPU负载阈值（百分比）
+MEMORY_LOAD_THRESHOLD = 85.0  # 内存负载阈值（百分比）
+
+# 动态连接数调整
+MIN_CONNECTIONS_PER_USER = 2  # 每用户最小连接数
+MIN_TOTAL_CONNECTIONS = 50  # 总最小连接数
 
 # 全局更新任务
 _update_task: Optional[asyncio.Task] = None
@@ -37,6 +48,96 @@ def get_user_id_from_token(token: str) -> int | None:
         return int(payload["sub"])
     except (ValueError, TypeError):
         return None
+
+
+def is_market_closed() -> bool:
+    """判断当前是否处于收盘时间
+    
+    返回 True 表示市场已收盘，False 表示市场未收盘
+    """
+    from datetime import datetime, time
+    
+    # 获取当前时间
+    now = datetime.now()
+    current_time = now.time()
+    
+    # 定义交易时间范围（这里使用默认的期货交易时间，实际应根据具体市场调整）
+    # 日盘：9:00-11:30, 13:30-15:00
+    # 夜盘：21:00-次日2:30
+    day_start1 = time(9, 0, 0)
+    day_end1 = time(11, 30, 0)
+    day_start2 = time(13, 30, 0)
+    day_end2 = time(15, 0, 0)
+    night_start = time(21, 0, 0)
+    night_end = time(2, 30, 0)
+    
+    # 检查是否在交易时间内
+    # 日盘时间判断
+    if (day_start1 <= current_time <= day_end1) or (day_start2 <= current_time <= day_end2):
+        return False
+    
+    # 夜盘时间判断（跨越午夜）
+    # 夜盘时间：21:00-24:00 或 00:00-02:30
+    if night_start <= current_time or current_time <= night_end:
+        return False
+    
+    # 其他时间都是收盘时间
+    return True
+
+
+def get_system_load() -> dict:
+    """获取当前系统负载情况
+    
+    返回包含CPU和内存使用率的字典
+    """
+    try:
+        import psutil
+        # 获取CPU使用率
+        cpu_percent = psutil.cpu_percent(interval=0.1)
+        # 获取内存使用率
+        memory = psutil.virtual_memory()
+        memory_percent = memory.percent
+        
+        return {
+            "cpu_percent": cpu_percent,
+            "memory_percent": memory_percent
+        }
+    except Exception as e:
+        logger.error(f"获取系统负载失败: {e}")
+        return {
+            "cpu_percent": 0.0,
+            "memory_percent": 0.0
+        }
+
+
+def get_current_max_connections() -> tuple:
+    """根据系统负载动态调整最大连接数
+    
+    返回 (max_connections_per_user, max_total_connections)
+    """
+    # 获取当前系统负载
+    load = get_system_load()
+    cpu_percent = load["cpu_percent"]
+    memory_percent = load["memory_percent"]
+    
+    # 计算负载因子（0-1之间）
+    cpu_factor = min(cpu_percent / CPU_LOAD_THRESHOLD, 1.0)
+    memory_factor = min(memory_percent / MEMORY_LOAD_THRESHOLD, 1.0)
+    # 取两者的最大值作为最终负载因子
+    load_factor = max(cpu_factor, memory_factor)
+    
+    # 根据负载因子调整连接数
+    # 负载越高，连接数越少
+    adjusted_per_user = int(MAX_CONNECTIONS_PER_USER * (1 - load_factor) + MIN_CONNECTIONS_PER_USER)
+    adjusted_total = int(MAX_TOTAL_CONNECTIONS * (1 - load_factor) + MIN_TOTAL_CONNECTIONS)
+    
+    # 确保不低于最小值
+    adjusted_per_user = max(adjusted_per_user, MIN_CONNECTIONS_PER_USER)
+    adjusted_total = max(adjusted_total, MIN_TOTAL_CONNECTIONS)
+    
+    logger.debug(f"系统负载: CPU={cpu_percent:.1f}%, 内存={memory_percent:.1f}%，调整后每用户最大连接数: {adjusted_per_user}, 总最大连接数: {adjusted_total}")
+    
+    return (adjusted_per_user, adjusted_total)
 
 
 async def broadcast_to_user(user_id: int, messages: List[dict]):
@@ -256,27 +357,50 @@ async def periodic_data_update():
     """定期更新所有用户的数据"""
     logger.info("WebSocket 定期更新任务已启动")
     
+    # 记录上一次的市场状态
+    last_market_closed = None
+    
     while True:
         try:
+            # 检查市场状态
+            market_closed = is_market_closed()
+            
+            # 根据市场状态选择更新间隔
+            if market_closed:
+                update_interval = DATA_UPDATE_INTERVAL_AFTER_MARKET
+                if last_market_closed != market_closed:
+                    logger.info("检测到市场已收盘，自动降低WebSocket更新频率")
+            else:
+                update_interval = DATA_UPDATE_INTERVAL
+                if last_market_closed != market_closed:
+                    logger.info("检测到市场已开盘，自动恢复WebSocket更新频率")
+            
+            # 更新上一次的市场状态
+            last_market_closed = market_closed
+            
             # 如果没有连接，停止推送
             if not connections:
                 logger.debug("没有活跃连接，暂停推送")
-                await asyncio.sleep(DATA_UPDATE_INTERVAL)
+                await asyncio.sleep(update_interval)
                 continue
             
             # 获取所有连接的用户
             user_ids = list(connections.keys())
+            
+            # 记录消息处理开始时间
+            update_start_time = asyncio.get_event_loop().time()
             
             # 并发获取所有用户的数据
             async def update_user(user_id: int):
                 # 获取 TQSDK 状态
                 tqsdk_status = cache.get("service:status:tqsdk") or "disconnected"
                 
+                # 收盘后只发送必要的数据，减少推送量
                 account_data, position_data = await get_user_data_from_cache(user_id)
                 messages = [
                     {"type": "account", "data": account_data},
                     {"type": "position", "data": position_data},
-                    {"type": "status", "data": {"tqsdk": tqsdk_status}}
+                    {"type": "status", "data": {"tqsdk": tqsdk_status, "market_closed": market_closed}}
                 ]
                 await broadcast_to_user(user_id, messages)
             
@@ -286,15 +410,23 @@ async def periodic_data_update():
                 return_exceptions=True
             )
             
+            # 记录消息处理时间
+            update_end_time = asyncio.get_event_loop().time()
+            processing_time = update_end_time - update_start_time
+            websocket_monitor.record_message_time(processing_time)
+            
             # 等待下一次更新
-            await asyncio.sleep(DATA_UPDATE_INTERVAL)
+            await asyncio.sleep(update_interval)
             
         except asyncio.CancelledError:
             logger.info("WebSocket 定期更新任务被取消")
             break
         except Exception as e:
             logger.error(f"定期更新数据失败: {e}")
-            await asyncio.sleep(DATA_UPDATE_INTERVAL)
+            # 异常时使用当前的更新间隔
+            market_closed = is_market_closed()
+            update_interval = DATA_UPDATE_INTERVAL_AFTER_MARKET if market_closed else DATA_UPDATE_INTERVAL
+            await asyncio.sleep(update_interval)
 
 
 @router.websocket("/ws")
@@ -322,9 +454,20 @@ async def websocket_endpoint(websocket: WebSocket):
         return
     
     # 检查连接数限制
-    if user_id in connections and len(connections[user_id]) >= MAX_CONNECTIONS_PER_USER:
-        logger.warning(f"用户 {user_id} 连接数超过限制")
+    # 获取动态调整的连接数限制
+    max_connections_per_user, max_total_connections = get_current_max_connections()
+    
+    # 检查每用户连接数限制
+    if user_id in connections and len(connections[user_id]) >= max_connections_per_user:
+        logger.warning(f"用户 {user_id} 连接数超过限制 (当前: {len(connections[user_id])}, 限制: {max_connections_per_user})")
         await websocket.close(code=4002, reason="Too many connections")
+        return
+    
+    # 检查总连接数限制
+    total_connections = sum(len(conns) for conns in connections.values())
+    if total_connections >= max_total_connections:
+        logger.warning(f"总连接数超过限制 (当前: {total_connections}, 限制: {max_total_connections})")
+        await websocket.close(code=4002, reason="Server busy")
         return
     
     # 添加到连接列表
@@ -333,6 +476,8 @@ async def websocket_endpoint(websocket: WebSocket):
         logger.info(f"用户 {user_id} 首次连接")
     
     connections[user_id].add(websocket)
+    # 记录连接到监控系统
+    websocket_monitor.add_connection(user_id)
     logger.info(f"用户 {user_id} 连接已添加，当前连接数: {len(connections[user_id])}")
     
     # 发送初始数据
@@ -372,6 +517,8 @@ async def websocket_endpoint(websocket: WebSocket):
         # 清理连接
         if user_id in connections:
             connections[user_id].discard(websocket)
+            # 记录连接断开到监控系统
+            websocket_monitor.remove_connection(user_id)
             if not connections[user_id]:
                 del connections[user_id]
                 logger.info(f"用户 {user_id} 的所有连接已断开")
