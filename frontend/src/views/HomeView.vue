@@ -1386,20 +1386,26 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   gap: 10px;
   margin-bottom: 12px;
-  min-height: 251.2px;
+  min-height: 200px;
   flex-shrink: 0;
 }
 
 /* 响应式设计 - 不同屏幕尺寸的高度调整 */
 @media screen and (max-width: 480px) {
   .position-card {
-    min-height: 250px;
+    min-height: 190px;
   }
 }
 
 @media screen and (max-width: 390px) {
   .position-card {
-    min-height: 251.2px;
+    min-height: 180px;
+  }
+}
+
+@media screen and (max-width: 360px) {
+  .position-card {
+    min-height: 170px;
   }
 }
 
@@ -1417,8 +1423,8 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 251.2px;
-  min-height: 251.2px;
+  height: 200px;
+  min-height: 200px;
   margin-bottom: 12px; /* 与 .position-card 的 margin-bottom 一致 */
   background: white;
   border-radius: 16px;
@@ -1433,16 +1439,23 @@ function calculatePlPercent(pos: any): string {
 /* 响应式设计 - 不同屏幕尺寸的高度调整 */
 @media screen and (max-width: 480px) {
   .position-empty {
-    height: 250px;
-    min-height: 250px;
+    height: 190px;
+    min-height: 190px;
   }
 }
 
 @media screen and (max-width: 390px) {
   .position-empty {
-    height: 251.2px;
-    min-height: 251.2px;
+    height: 180px;
+    min-height: 180px;
     margin-bottom: 10px; /* 与 iPhone 13 下 card margin-bottom 一致 */
+  }
+}
+
+@media screen and (max-width: 360px) {
+  .position-empty {
+    height: 170px;
+    min-height: 170px;
   }
 }
 
