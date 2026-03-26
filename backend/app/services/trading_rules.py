@@ -169,6 +169,12 @@ class TradingRules:
         return price * volume * rules['multiplier'] * rules['margin_rate']
 
     @classmethod
+    def is_security(cls, symbol: str) -> bool:
+        """判断是否为证券 (股票、基金、债券)"""
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        return len(clean_symbol) == 6 and clean_symbol.isdigit()
+
+    @classmethod
     def get_multiplier(cls, symbol: str) -> int:
         """获取合约乘数"""
         # 处理 symbol

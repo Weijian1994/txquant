@@ -70,26 +70,19 @@ class RiskManager:
         Returns:
             bool: 是否通过风控检查
         """
+        from app.services.trading_rules import TradingRules
+        
         # 优先使用品种级别的风控参数
         if symbol_risk_config:
             # 品种级别的风控参数
             max_position = symbol_risk_config.get('max_position')
         else:
             # 全局风控参数
-            # 判断是否为股票（6位数字或带有交易所后缀的股票代码）
-            is_stock = False
-            if len(symbol) == 6 and symbol.isdigit():
-                is_stock = True
-            elif '.' in symbol:
-                base_symbol = symbol.split('.')[0]
-                if len(base_symbol) == 6 and base_symbol.isdigit():
-                    is_stock = True
-            
-            if is_stock:
+            if TradingRules.is_security(symbol):
                 # 股票最大持仓（手）
                 max_position = risk_config.get('max_position_stock', 10)
-                # 转换为股数（1手=100股）
-                max_position *= 100
+                # 转换为股数/份数 (1手=100股/份)
+                max_position *= TradingRules.get_multiplier(symbol)
             else:
                 # 期货最大持仓（手）
                 max_position = risk_config.get('max_position_future', 10)

@@ -20,92 +20,23 @@ except ImportError:
     # 兼容回测环境直接运行
     import sys
     import os
-    sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    # 尝试将项目根目录添加到路径中
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(current_dir)
+    if project_root not in sys.path:
+        sys.path.append(project_root)
+    
+    # 再次尝试导入后端服务目录中的 TradingRules
+    backend_path = os.path.join(project_root, 'backend')
+    if backend_path not in sys.path:
+        sys.path.append(backend_path)
+        
     try:
         from app.services.trading_rules import TradingRules
     except ImportError:
-        # 如果仍然无法导入，使用默认实现
-        class TradingRules:
-            """默认交易规则实现"""
-            
-            # 默认规则
-            DEFAULT_FUTURE_FEE = 5.0  # 默认 5 元/手
-            DEFAULT_STOCK_FEE_RATE = 0.0003  # 默认万分之 3
-            DEFAULT_STOCK_MIN_FEE = 5.0  # 默认最低 5 元
-            DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
-            DEFAULT_MULTIPLIER = 10  # 默认乘数 10
-
-            # 品种特定的规则配置
-            RULES = {
-                'au': {'fee_type': 'fixed', 'fee': 30.0, 'multiplier': 1000, 'margin_rate': 0.10},
-                'ag': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 15, 'margin_rate': 0.12},
-                'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13},
-                'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10},
-                'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12},
-            }
-
-            @classmethod
-            def get_rules(cls, symbol):
-                """获取品种对应的交易规则"""
-                # 处理可能的交易所前缀
-                clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
-                
-                # 提取品种前缀
-                import re
-                match = re.match(r'^([a-zA-Z]+)', clean_symbol)
-                prefix = match.group(1).lower() if match else clean_symbol.lower()
-                
-                # 优先匹配大写
-                if prefix.upper() in cls.RULES:
-                    return cls.RULES[prefix.upper()]
-                    
-                return cls.RULES.get(prefix, {
-                    'fee_type': 'fixed', 
-                    'fee': cls.DEFAULT_FUTURE_FEE, 
-                    'multiplier': cls.DEFAULT_MULTIPLIER, 
-                    'margin_rate': cls.DEFAULT_MARGIN_RATE
-                })
-
-            @classmethod
-            def calculate_fee(cls, symbol, volume, price, is_open=True):
-                """计算手续费"""
-                # 检查是否为股票
-                is_stock = False
-                if len(symbol) == 6 and symbol.isdigit():
-                    is_stock = True
-                elif '.' in symbol:
-                    parts = symbol.split('.')
-                    if any(len(p) == 6 and p.isdigit() for p in parts):
-                        is_stock = True
-                
-                if is_stock:
-                    # 股票: 1手 = 100股
-                    notional = price * volume * 100
-                    return max(notional * cls.DEFAULT_STOCK_FEE_RATE, cls.DEFAULT_STOCK_MIN_FEE)
-                    
-                # 期货手续费计算
-                rules = cls.get_rules(symbol)
-                multiplier = rules.get('multiplier', cls.DEFAULT_MULTIPLIER)
-                
-                # 名义价值
-                notional = price * volume * multiplier
-                
-                if rules.get('fee_type') == 'fixed':
-                    return rules['fee'] * volume
-                else:
-                    fee_rate = rules.get('fee_rate', 0.0001)
-                    return notional * fee_rate
-
-            @classmethod
-            def calculate_margin(cls, symbol, volume, price):
-                """计算保证金"""
-                rules = cls.get_rules(symbol)
-                return price * volume * rules['multiplier'] * rules['margin_rate']
-
-            @classmethod
-            def get_multiplier(cls, symbol):
-                """获取合约乘数"""
-                return cls.get_rules(symbol)['multiplier']
+        # 最后的保底，如果环境极其特殊，打印警告
+        print("警告: 无法导入 app.services.trading_rules，请确保 PYTHONPATH 包含 backend 目录")
+        raise
 
 warnings.filterwarnings('ignore')
 
