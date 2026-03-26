@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 策略引擎入口。
 设计：独立进程，每分钟轮询 DB 策略配置；若 status=running，遍历启用品种，
@@ -7,6 +8,12 @@ import time
 import sys
 import os
 import logging
+
+# 强制设置系统输出编码为 UTF-8，防止在部分终端乱码
+if sys.platform.startswith('win'):
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 # 添加项目根目录到 Python 路径
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -683,6 +690,13 @@ def main():
             # 检查连接健康状况并尝试重连（每轮循环都执行，频率由 sleep 决定）
             current_time = time.time()
             
+            # 策略执行逻辑：仅在分钟切换时执行（或间隔 > 55s）
+            should_run_strategy = (current_time - last_strategy_run_time >= 55)
+            
+            if should_run_strategy:
+                last_strategy_run_time = current_time
+                logger.info(f"开始执行周期性策略检查: {time.strftime('%Y-%m-%d %H:%M:%S')}")
+            
             strategies = db.query(Strategy).all()
             
             for strategy in strategies:
@@ -690,9 +704,6 @@ def main():
                     continue
                 
                 user_id = strategy.user_id
-                
-                # 策略执行逻辑：仅在分钟切换时执行（或间隔 > 55s）
-                should_run_strategy = (current_time - last_strategy_run_time >= 55)
                 
                 # 连接模拟盘期货账户
                 try:
@@ -723,10 +734,6 @@ def main():
                 # 如果没有到策略执行时间，且连接正常，则跳过耗时的策略计算
                 if not should_run_strategy and (future_executor_sim.connected or future_executor_real.connected):
                     continue
-                
-                if should_run_strategy:
-                    last_strategy_run_time = current_time
-                    logger.info(f"开始执行周期性策略检查: {time.strftime('%Y-%m-%d %H:%M:%S')}")
 
                 config = strategy.config or {}
                 symbols = config.get('symbols', [])
@@ -861,4 +868,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        import traceback
+        print("\n" + "="*50)
+        print("策略引擎发生严重错误并退出:")
+        print(str(e))
+        traceback.print_exc()
+        print("="*50)
+        input("\n按回车键关闭窗口...")

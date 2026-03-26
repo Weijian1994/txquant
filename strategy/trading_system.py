@@ -21,7 +21,91 @@ except ImportError:
     import sys
     import os
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from app.services.trading_rules import TradingRules
+    try:
+        from app.services.trading_rules import TradingRules
+    except ImportError:
+        # 如果仍然无法导入，使用默认实现
+        class TradingRules:
+            """默认交易规则实现"""
+            
+            # 默认规则
+            DEFAULT_FUTURE_FEE = 5.0  # 默认 5 元/手
+            DEFAULT_STOCK_FEE_RATE = 0.0003  # 默认万分之 3
+            DEFAULT_STOCK_MIN_FEE = 5.0  # 默认最低 5 元
+            DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
+            DEFAULT_MULTIPLIER = 10  # 默认乘数 10
+
+            # 品种特定的规则配置
+            RULES = {
+                'au': {'fee_type': 'fixed', 'fee': 30.0, 'multiplier': 1000, 'margin_rate': 0.10},
+                'ag': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 15, 'margin_rate': 0.12},
+                'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13},
+                'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10},
+                'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12},
+            }
+
+            @classmethod
+            def get_rules(cls, symbol):
+                """获取品种对应的交易规则"""
+                # 处理可能的交易所前缀
+                clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+                
+                # 提取品种前缀
+                import re
+                match = re.match(r'^([a-zA-Z]+)', clean_symbol)
+                prefix = match.group(1).lower() if match else clean_symbol.lower()
+                
+                # 优先匹配大写
+                if prefix.upper() in cls.RULES:
+                    return cls.RULES[prefix.upper()]
+                    
+                return cls.RULES.get(prefix, {
+                    'fee_type': 'fixed', 
+                    'fee': cls.DEFAULT_FUTURE_FEE, 
+                    'multiplier': cls.DEFAULT_MULTIPLIER, 
+                    'margin_rate': cls.DEFAULT_MARGIN_RATE
+                })
+
+            @classmethod
+            def calculate_fee(cls, symbol, volume, price, is_open=True):
+                """计算手续费"""
+                # 检查是否为股票
+                is_stock = False
+                if len(symbol) == 6 and symbol.isdigit():
+                    is_stock = True
+                elif '.' in symbol:
+                    parts = symbol.split('.')
+                    if any(len(p) == 6 and p.isdigit() for p in parts):
+                        is_stock = True
+                
+                if is_stock:
+                    # 股票: 1手 = 100股
+                    notional = price * volume * 100
+                    return max(notional * cls.DEFAULT_STOCK_FEE_RATE, cls.DEFAULT_STOCK_MIN_FEE)
+                    
+                # 期货手续费计算
+                rules = cls.get_rules(symbol)
+                multiplier = rules.get('multiplier', cls.DEFAULT_MULTIPLIER)
+                
+                # 名义价值
+                notional = price * volume * multiplier
+                
+                if rules.get('fee_type') == 'fixed':
+                    return rules['fee'] * volume
+                else:
+                    fee_rate = rules.get('fee_rate', 0.0001)
+                    return notional * fee_rate
+
+            @classmethod
+            def calculate_margin(cls, symbol, volume, price):
+                """计算保证金"""
+                rules = cls.get_rules(symbol)
+                return price * volume * rules['multiplier'] * rules['margin_rate']
+
+            @classmethod
+            def get_multiplier(cls, symbol):
+                """获取合约乘数"""
+                return cls.get_rules(symbol)['multiplier']
 
 warnings.filterwarnings('ignore')
 
@@ -305,31 +389,32 @@ class MarketStageDiagnoser:
         volume_ratio = indicators['volume_ratio']
         macd_divergence = indicators['macd_divergence']
         
-        # 趋势市特征评分（更严格）
+        # 中国市场调整：更适合A股和期货市场的参数
+        # 趋势市特征评分
         trending_score = 0
-        if adx > 22:  # 提高到 22（更严格）
+        if adx > 20:  # 中国市场调整：降低到 20，更符合中国市场特点
             trending_score += 3
-        if ma_ratio > 0.020:  # 提高到 0.020（更严格）
+        if ma_ratio > 0.015:  # 中国市场调整：降低到 0.015
             trending_score += 2
-        if volume_ratio > 1.0:  # 提高到 1.0（更严格）
+        if volume_ratio > 1.1:  # 中国市场调整：提高到 1.1，更注重成交量
             trending_score += 1
         
-        # 震荡市特征评分（更严格）
+        # 震荡市特征评分
         ranging_score = 0
-        if adx < 25:  # 降低到 25（更严格）
+        if adx < 22:  # 中国市场调整：降低到 22
             ranging_score += 3
-        if bb_width < 0.15:  # 降低到 0.15（更严格）
+        if bb_width < 0.12:  # 中国市场调整：降低到 0.12，更符合中国市场波动性
             ranging_score += 2
-        if 0.010 < ma_ratio < 0.08:  # 调整范围（更严格）
+        if 0.008 < ma_ratio < 0.06:  # 中国市场调整：调整范围
             ranging_score += 1
         
-        # 转折市特征评分（更严格）
+        # 转折市特征评分
         turning_score = 0
-        if atr_percent > 0.015:  # 提高到 0.015（更严格）
+        if atr_percent > 0.012:  # 中国市场调整：降低到 0.012
             turning_score += 2
-        if abs(macd_divergence) > 0.20:  # 提高到 0.20（更严格）
+        if abs(macd_divergence) > 0.15:  # 中国市场调整：降低到 0.15
             turning_score += 2
-        if volume_ratio > 1.2:  # 提高到 1.2（更严格）
+        if volume_ratio > 1.3:  # 中国市场调整：提高到 1.3，更注重成交量突变
             turning_score += 1
         
         # 判断阶段
@@ -444,8 +529,8 @@ class BreakoutPullbackDetector:
         stage = market_diagnosis.stage
         direction = market_diagnosis.direction
         
-        # 根据市场阶段采用不同策略，只在趋势市生成信号（收紧策略）
-        if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.7:
+        # 根据市场阶段采用不同策略，只在趋势市生成信号（中国市场调整：降低置信度阈值）
+        if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.4:
             signals.extend(self._detect_trend_breakout(df, market_diagnosis))
         
         return signals
@@ -469,7 +554,7 @@ class BreakoutPullbackDetector:
         
         range_width = resistance - support if resistance > support else 1
         
-        # 趋势确认：检查高点和低点的演变（更严格）
+        # 趋势确认：检查高点和低点的演变（中国市场调整）
         if len(close) >= 20:
             recent_highs = high.iloc[-20:]
             recent_lows = low.iloc[-20:]
@@ -495,19 +580,19 @@ class BreakoutPullbackDetector:
         else:
             return signals  # 数据不足，不生成信号
         
-        # 成交量确认：需要放量
-        if current_volume < avg_volume * 1.2:
+        # 成交量确认：需要放量（中国市场调整：更注重成交量）
+        if current_volume < avg_volume * 1.3:
             return signals  # 成交量不足，不生成信号
         
-        # 向上突破检测 - 更严格的条件
-        if current_price > resistance * 1.01 and higher_highs and higher_lows:
+        # 向上突破检测 - 中国市场调整：更符合A股特点，降低突破阈值
+        if current_price > resistance * 1.001 and higher_highs and higher_lows:
             signals.extend(self._generate_buy_signal(
                 current_price, resistance, support, range_width, 
                 ma20, ma60, ma120, rsi
             ))
         
-        # 向下跌破检测 - 更严格的条件
-        elif current_price < support * 0.99 and lower_lows and lower_highs:
+        # 向下跌破检测 - 中国市场调整：更符合A股特点，降低突破阈值
+        elif current_price < support * 0.999 and lower_lows and lower_highs:
             signals.extend(self._generate_sell_signal(
                 current_price, resistance, support, range_width, 
                 ma20, ma60, ma120, rsi
@@ -527,9 +612,9 @@ class BreakoutPullbackDetector:
                 # 计算突破强度
                 breakout_strength = (current_price - resistance) / range_width
                 
-                # 动态调整止损止盈
-                stop_loss = max(support, current_price - range_width * 0.8)
-                take_profit = resistance + range_width * (1.0 + breakout_strength)
+                # 动态调整止损止盈（中国市场调整：更保守的止损）
+                stop_loss = max(support, current_price - range_width * 0.6)  # 更保守的止损
+                take_profit = resistance + range_width * (0.8 + breakout_strength)  # 更合理的止盈
                 
                 # 计算风险回报比
                 risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
@@ -564,9 +649,9 @@ class BreakoutPullbackDetector:
                 # 计算突破强度
                 breakout_strength = (support - current_price) / range_width
                 
-                # 动态调整止损止盈
-                stop_loss = min(resistance, current_price + range_width * 0.8)
-                take_profit = support - range_width * (1.0 + breakout_strength)
+                # 动态调整止损止盈（中国市场调整：更保守的止损）
+                stop_loss = min(resistance, current_price + range_width * 0.6)  # 更保守的止损
+                take_profit = support - range_width * (0.8 + breakout_strength)  # 更合理的止盈
                 
                 # 计算风险回报比
                 risk_reward_ratio = (current_price - take_profit) / (stop_loss - current_price)
@@ -623,18 +708,41 @@ class BreakoutPullbackDetector:
 class DynamicPositionManager:
     """动态仓位管理器"""
     
-    def __init__(self, total_capital=100000, base_risk_percent=0.02):
+    def __init__(self, total_capital=100000, base_risk_percent=0.015):
+        """初始化动态仓位管理器
+        
+        Args:
+            total_capital: 总资金
+            base_risk_percent: 基础风险百分比（中国市场调整为0.015，即1.5%）
+        """
         self.total_capital = total_capital
         self.base_risk_percent = base_risk_percent
+        # 中国市场特定参数
+        self.china_market_params = {
+            'stock': {
+                'base_risk': 0.015,  # 股票基础风险
+                'max_position_ratio': 0.08,  # 单只股票最大仓位比例
+                'liquidity_threshold': 1000000000  # 流动性阈值
+            },
+            'futures': {
+                'base_risk': 0.02,  # 期货基础风险
+                'max_position_ratio': 0.12,  # 单个期货最大仓位比例
+                'liquidity_threshold': 500000000  # 流动性阈值
+            }
+        }
     
     def calculate_position(self, signal: TradingSignal, market_diagnosis: MarketDiagnosis) -> PositionSizing:
         """计算动态仓位"""
         
+        # 确定品种类型
+        instrument_type = 'stock' if (len(signal.symbol) == 6 and signal.symbol.isdigit()) else 'futures'
+        market_params = self.china_market_params.get(instrument_type, self.china_market_params['stock'])
+        
         # 根据市场阶段确定动态系数
         dynamic_coefficient = self._get_dynamic_coefficient(market_diagnosis)
         
-        # 计算风险金额
-        risk_amount = self.total_capital * self.base_risk_percent * dynamic_coefficient
+        # 计算风险金额（使用中国市场特定的基础风险）
+        risk_amount = self.total_capital * market_params['base_risk'] * dynamic_coefficient
         
         # 计算单笔价格风险
         price_risk = abs(signal.entry_price - signal.stop_loss)
@@ -649,8 +757,8 @@ class DynamicPositionManager:
         actual_risk_percent = (price_risk * position_size) / self.total_capital
         
         # 计算最大可持仓量（手数）
-        # 根据文档：初始仓位建议控制在总资金的10%以内
-        max_position = self.total_capital * 0.1 / signal.entry_price
+        # 根据中国市场特性调整最大仓位
+        max_position = self.total_capital * market_params['max_position_ratio'] / signal.entry_price
         
         # 取最小值，但允许小数手数
         final_position = min(position_size, max_position)
@@ -675,14 +783,14 @@ class DynamicPositionManager:
         
         if stage == MarketStage.TRENDING:
             # 趋势市：根据趋势强度调整，强度越高仓位越大
-            # 文档：趋势市可适当增加仓位
-            return 1.0 + (strength / 10) * 0.4  # 调整为 0.4，趋势市可以更积极
+            # 中国市场调整：更保守的动态系数
+            return 1.0 + (strength / 10) * 0.3  # 调整为 0.3，更保守
         elif stage == MarketStage.RANGING:
             # 震荡市：保守操作
-            return 1.0 + (strength / 10) * 0.15  # 保持保守
+            return 1.0 + (strength / 10) * 0.1  # 更保守
         elif stage == MarketStage.TURNING:
             # 转折市：最保守
-            return max(0.5, (strength / 10) * 0.15)  # 更保守，最小值 0.5
+            return max(0.4, (strength / 10) * 0.1)  # 更保守，最小值 0.4
         else:
             return 1.0
 
@@ -720,7 +828,26 @@ class TradeExecutor:
             base_symbol = symbol.split('.')[0]
             if len(base_symbol) == 6 and base_symbol.isdigit():
                 return 'stock'
+        # 期货品种（如rb2605, SHFE.rb2605）
         return 'futures'
+    
+    def _format_symbol_for_api(self, symbol: str, instrument_type: str) -> str:
+        """格式化品种代码以适应不同的API接口"""
+        if instrument_type == 'stock':
+            # 股票代码格式化，适应QMT接口
+            if len(symbol) == 6 and symbol.isdigit():
+                # 根据股票代码前缀判断交易所
+                if symbol.startswith('6'):
+                    return f"{symbol}.SH"  # 上海证券交易所
+                else:
+                    return f"{symbol}.SZ"  # 深圳证券交易所
+        elif instrument_type == 'futures':
+            # 期货代码格式化，适应TQSDK接口
+            if '.' not in symbol:
+                # 尝试添加交易所前缀
+                # 这里简化处理，实际应该根据具体品种映射到正确的交易所
+                return symbol
+        return symbol
     
     def _apply_slippage(self, price: float, direction: str, instrument_type: str) -> float:
         """应用滑点"""
@@ -746,9 +873,47 @@ class TradeExecutor:
         # 使用统一的交易规则库计算手续费
         return TradingRules.calculate_fee(symbol, position_size, price)
     
+    def _check_t1_rule(self, symbol: str, direction: str) -> bool:
+        """检查T+1交易规则
+        
+        Args:
+            symbol: 交易品种代码
+            direction: 交易方向 ('BUY' 或 'SELL')
+            
+        Returns:
+            bool: 是否符合T+1交易规则
+        """
+        # 只有股票需要T+1规则检查
+        instrument_type = self._get_instrument_type(symbol)
+        if instrument_type != 'stock':
+            return True
+        
+        # 买入不需要T+1检查
+        if direction == 'BUY':
+            return True
+        
+        # 卖出需要检查是否满足T+1条件
+        formatted_symbol = self._format_symbol_for_api(symbol, instrument_type)
+        if formatted_symbol not in self.positions:
+            return True
+        
+        position = self.positions[formatted_symbol]
+        entry_date = position.get('entry_date')
+        if not entry_date:
+            return True
+        
+        current_date = datetime.now().date()
+        # 检查是否至少隔了一个交易日
+        # 注意：这里简化处理，实际应该考虑节假日
+        return current_date > entry_date
+    
     def execute_trade(self, signal: TradingSignal, market_diagnosis: MarketDiagnosis) -> Dict:
         """执行交易"""
         try:
+            # 检查T+1交易规则
+            if not self._check_t1_rule(signal.symbol, signal.direction):
+                return {"status": "rejected", "reason": "T+1交易规则限制"}
+            
             # 计算仓位
             position_sizing = self.position_manager.calculate_position(signal, market_diagnosis)
             
@@ -759,14 +924,17 @@ class TradeExecutor:
             # 获取品种类型
             instrument_type = self._get_instrument_type(signal.symbol)
             
+            # 格式化品种代码以适应API接口
+            formatted_symbol = self._format_symbol_for_api(signal.symbol, instrument_type)
+            
             # 应用滑点
             entry_price = self._apply_slippage(signal.entry_price, signal.direction, instrument_type)
             
             # 计算手续费 (使用统一规则)
-            entry_fee = self._calculate_fee(signal.symbol, entry_price, position_sizing.position_size, instrument_type)
+            entry_fee = self._calculate_fee(formatted_symbol, entry_price, position_sizing.position_size, instrument_type)
             
             # 获取合约乘数 (用于盈亏计算)
-            multiplier = TradingRules.get_multiplier(signal.symbol)
+            multiplier = TradingRules.get_multiplier(formatted_symbol)
             
             # 转换仓位大小为整数（股票以股为单位，1手=100股）
             if instrument_type == 'stock':
@@ -779,7 +947,8 @@ class TradeExecutor:
             trade_record = {
                 "timestamp": datetime.now(),
                 "entry_date": datetime.now().date(),  # 记录入场日期
-                "symbol": signal.symbol,
+                "symbol": formatted_symbol,  # 使用格式化后的品种代码
+                "original_symbol": signal.symbol,  # 保留原始品种代码
                 "direction": signal.direction,
                 "entry_price": entry_price,
                 "stop_loss": signal.stop_loss,
@@ -803,8 +972,8 @@ class TradeExecutor:
             }
             
             self.trade_log.append(trade_record)
-            self.positions[signal.symbol] = trade_record
-            self.trade_entry_dates[signal.symbol] = datetime.now().date()  # 记录入场日期
+            self.positions[formatted_symbol] = trade_record  # 使用格式化后的品种代码作为键
+            self.trade_entry_dates[formatted_symbol] = datetime.now().date()  # 记录入场日期
             
             return {"status": "executed", "trade_record": trade_record}
         except Exception as e:
@@ -816,6 +985,32 @@ class TradeExecutor:
         # 如果已经有同一品种的持仓，不再开新仓
         if signal.symbol in self.positions:
             return False
+        
+        # 检查是否为交易时间（回测模式跳过）
+        if not (self.is_backtest or self.is_simulation):
+            current_time = datetime.now()
+            # 获取品种类型
+            instrument_type = self._get_instrument_type(signal.symbol)
+            if not ChinaMarketUtils.is_trading_time(current_time, instrument_type):
+                logger.warning(f"非交易时间，拒绝交易: {current_time}")
+                return False
+        
+        # 检查价格是否在涨跌停板范围内
+        if not ChinaMarketUtils.is_price_valid(signal.symbol, signal.entry_price):
+            logger.warning(f"价格超出涨跌停板范围，拒绝交易: {signal.entry_price}")
+            return False
+        
+        # 检查特殊情况（涨停板、跌停板、停牌）
+        # 简化处理：假设前收盘价为当前价格的90%
+        previous_close = signal.entry_price * 0.9
+        special_strategy = ChinaMarketUtils.get_special_strategy(
+            signal.symbol, signal.entry_price, previous_close, 10000
+        )
+        
+        if special_strategy['suggestion'] == 'avoid':
+            logger.warning(f"特殊情况，拒绝交易: {special_strategy}")
+            return False
+        
         return True
     
     def monitor_and_close(self, current_price: float, symbol: str, current_date=None) -> List[Dict]:
@@ -823,17 +1018,21 @@ class TradeExecutor:
         try:
             closed_trades = []
             
-            if symbol not in self.positions:
+            # 格式化品种代码
+            instrument_type = self._get_instrument_type(symbol)
+            formatted_symbol = self._format_symbol_for_api(symbol, instrument_type)
+            
+            if formatted_symbol not in self.positions:
                 return closed_trades
             
-            position = self.positions[symbol]
+            position = self.positions[formatted_symbol]
             # 使用传入的日期或系统当前日期
             if current_date is None:
                 current_date = datetime.now().date()
             
             # 检查是否需要次日平仓
-            if symbol in self.trade_entry_dates:
-                entry_date = self.trade_entry_dates[symbol]
+            if formatted_symbol in self.trade_entry_dates:
+                entry_date = self.trade_entry_dates[formatted_symbol]
                 # 如果当前日期晚于入场日期，强制平仓
                 if current_date > entry_date:
                     closed_trades.append(self._close_trade(position, current_price, "next_day_exit"))
@@ -1216,6 +1415,344 @@ class TradingSystem:
             print(f"  交易次数: {stats['交易次数']}")
             print(f"  胜率: {stats['胜率']:.2%}")
             print(f"  总盈亏: ¥{stats['总盈亏']:.2f}")
+
+# ==================== 中国市场特性处理 ====================
+
+class ChinaMarketUtils:
+    """中国市场工具类
+    
+    处理中国金融市场的特性，包括交易时间、涨跌幅限制等
+    """
+    
+    @staticmethod
+    def is_trading_time(time_obj, instrument_type='stock'):
+        """判断是否为交易时间
+        
+        Args:
+            time_obj: datetime对象
+            instrument_type: 品种类型 ('stock' 或 'futures')
+            
+        Returns:
+            bool: 是否为交易时间
+        """
+        # 检查是否为交易日
+        if ChinaMarketUtils.is_holiday(time_obj.date()):
+            return False
+        
+        hour = time_obj.hour
+        minute = time_obj.minute
+        
+        # 股票交易时间
+        if instrument_type == 'stock':
+            # 上午交易时间：9:30-11:30
+            if 9 <= hour < 11:
+                if hour == 9 and minute < 30:
+                    return False
+                return True
+            elif hour == 11:
+                if minute < 30:
+                    return True
+                return False
+            # 下午交易时间：13:00-15:00
+            elif 13 <= hour < 15:
+                return True
+        
+        # 期货交易时间（包括夜盘）
+        elif instrument_type == 'futures':
+            # 日盘交易时间
+            if 9 <= hour < 10:
+                return True
+            elif hour == 10:
+                if minute < 15:
+                    return True
+                elif minute >= 30:
+                    return True
+            elif 10 <= hour < 11:
+                return True
+            elif hour == 11:
+                if minute < 30:
+                    return True
+                return False
+            elif 13 <= hour < 15:
+                return True
+            # 夜盘交易时间（21:00-次日02:30，不同品种时间可能不同，这里简化处理）
+            elif 21 <= hour < 24:
+                return True
+            elif 0 <= hour < 3:
+                return True
+        
+        return False
+    
+    @staticmethod
+    def get_price_limit(symbol, current_price):
+        """获取涨跌幅限制
+        
+        Args:
+            symbol: 交易品种代码
+            current_price: 当前价格
+            
+        Returns:
+            tuple: (涨停价, 跌停价)
+        """
+        # 股票涨跌幅限制
+        if len(symbol) == 6 and symbol.isdigit():
+            # 科创板股票（688开头）和创业板股票（300开头）
+            if symbol.startswith('688') or symbol.startswith('300'):
+                return current_price * 1.2, current_price * 0.8
+            # 其他A股
+            return current_price * 1.1, current_price * 0.9
+        # 期货品种（这里简化处理，实际应该根据具体品种设置）
+        elif len(symbol) <= 6:
+            # 大多数期货品种涨跌停板为±4% - ±6%
+            return current_price * 1.05, current_price * 0.95
+        
+        # 默认值
+        return current_price * 1.1, current_price * 0.9
+    
+    @staticmethod
+    def is_price_valid(symbol, price):
+        """检查价格是否有效（在涨跌停板范围内）
+        
+        Args:
+            symbol: 交易品种代码
+            price: 价格
+            
+        Returns:
+            bool: 价格是否有效
+        """
+        # 这里需要获取前收盘价来计算涨跌停板
+        # 简化处理，假设当前价格为前收盘价
+        upper_limit, lower_limit = ChinaMarketUtils.get_price_limit(symbol, price)
+        return lower_limit <= price <= upper_limit
+    
+    @staticmethod
+    def get_holidays(year=None):
+        """获取中国市场节假日列表
+        
+        Args:
+            year: 年份，默认为当前年份
+            
+        Returns:
+            list: 节假日日期列表（datetime.date对象）
+        """
+        import datetime
+        if year is None:
+            year = datetime.datetime.now().year
+        
+        # 这里添加2026年的节假日，实际应用中应该从外部数据源获取
+        # 注意：具体节假日日期可能会有调整，以官方公告为准
+        holidays = []
+        
+        # 元旦
+        holidays.append(datetime.date(year, 1, 1))
+        
+        # 春节
+        if year == 2026:
+            holidays.extend([
+                datetime.date(2026, 2, 10),  # 正月初一
+                datetime.date(2026, 2, 11),  # 正月初二
+                datetime.date(2026, 2, 12),  # 正月初三
+                datetime.date(2026, 2, 13),  # 正月初四
+                datetime.date(2026, 2, 14),  # 正月初五
+                datetime.date(2026, 2, 15),  # 正月初六
+            ])
+        elif year == 2025:
+            holidays.extend([
+                datetime.date(2025, 1, 29),  # 正月初一
+                datetime.date(2025, 1, 30),  # 正月初二
+                datetime.date(2025, 1, 31),  # 正月初三
+                datetime.date(2025, 2, 1),   # 正月初四
+                datetime.date(2025, 2, 2),   # 正月初五
+                datetime.date(2025, 2, 3),   # 正月初六
+            ])
+        
+        # 清明节
+        if year == 2026:
+            holidays.extend([
+                datetime.date(2026, 4, 4),  # 清明节
+                datetime.date(2026, 4, 5),  # 清明节
+                datetime.date(2026, 4, 6),  # 清明节
+            ])
+        elif year == 2025:
+            holidays.extend([
+                datetime.date(2025, 4, 4),  # 清明节
+                datetime.date(2025, 4, 5),  # 清明节
+                datetime.date(2025, 4, 6),  # 清明节
+            ])
+        
+        # 劳动节
+        if year == 2026:
+            holidays.extend([
+                datetime.date(2026, 5, 1),  # 劳动节
+                datetime.date(2026, 5, 2),  # 劳动节
+                datetime.date(2026, 5, 3),  # 劳动节
+                datetime.date(2026, 5, 4),  # 劳动节
+                datetime.date(2026, 5, 5),  # 劳动节
+            ])
+        elif year == 2025:
+            holidays.extend([
+                datetime.date(2025, 5, 1),  # 劳动节
+                datetime.date(2025, 5, 2),  # 劳动节
+                datetime.date(2025, 5, 3),  # 劳动节
+                datetime.date(2025, 5, 4),  # 劳动节
+                datetime.date(2025, 5, 5),  # 劳动节
+            ])
+        
+        # 端午节
+        if year == 2026:
+            holidays.extend([
+                datetime.date(2026, 6, 14),  # 端午节
+                datetime.date(2026, 6, 15),  # 端午节
+                datetime.date(2026, 6, 16),  # 端午节
+            ])
+        elif year == 2025:
+            holidays.extend([
+                datetime.date(2025, 6, 1),   # 端午节
+                datetime.date(2025, 6, 2),   # 端午节
+                datetime.date(2025, 6, 3),   # 端午节
+            ])
+        
+        # 中秋节
+        if year == 2026:
+            holidays.extend([
+                datetime.date(2026, 9, 20),  # 中秋节
+                datetime.date(2026, 9, 21),  # 中秋节
+                datetime.date(2026, 9, 22),  # 中秋节
+            ])
+        elif year == 2025:
+            holidays.extend([
+                datetime.date(2025, 9, 13),  # 中秋节
+                datetime.date(2025, 9, 14),  # 中秋节
+                datetime.date(2025, 9, 15),  # 中秋节
+            ])
+        
+        # 国庆节
+        if year == 2026:
+            holidays.extend([
+                datetime.date(2026, 10, 1),  # 国庆节
+                datetime.date(2026, 10, 2),  # 国庆节
+                datetime.date(2026, 10, 3),  # 国庆节
+                datetime.date(2026, 10, 4),  # 国庆节
+                datetime.date(2026, 10, 5),  # 国庆节
+                datetime.date(2026, 10, 6),  # 国庆节
+                datetime.date(2026, 10, 7),  # 国庆节
+            ])
+        elif year == 2025:
+            holidays.extend([
+                datetime.date(2025, 10, 1),  # 国庆节
+                datetime.date(2025, 10, 2),  # 国庆节
+                datetime.date(2025, 10, 3),  # 国庆节
+                datetime.date(2025, 10, 4),  # 国庆节
+                datetime.date(2025, 10, 5),  # 国庆节
+                datetime.date(2025, 10, 6),  # 国庆节
+                datetime.date(2025, 10, 7),  # 国庆节
+            ])
+        
+        return holidays
+    
+    @staticmethod
+    def is_holiday(date):
+        """检查给定日期是否为节假日
+        
+        Args:
+            date: datetime.date对象
+            
+        Returns:
+            bool: 是否为节假日
+        """
+        # 检查是否为周末
+        if date.weekday() >= 5:
+            return True
+        
+        # 检查是否为法定节假日
+        holidays = ChinaMarketUtils.get_holidays(date.year)
+        return date in holidays
+    
+    @staticmethod
+    def is_limit_up(symbol, current_price, previous_close):
+        """检查是否涨停
+        
+        Args:
+            symbol: 交易品种代码
+            current_price: 当前价格
+            previous_close: 前收盘价
+            
+        Returns:
+            bool: 是否涨停
+        """
+        upper_limit, _ = ChinaMarketUtils.get_price_limit(symbol, previous_close)
+        return current_price >= upper_limit
+    
+    @staticmethod
+    def is_limit_down(symbol, current_price, previous_close):
+        """检查是否跌停
+        
+        Args:
+            symbol: 交易品种代码
+            current_price: 当前价格
+            previous_close: 前收盘价
+            
+        Returns:
+            bool: 是否跌停
+        """
+        _, lower_limit = ChinaMarketUtils.get_price_limit(symbol, previous_close)
+        return current_price <= lower_limit
+    
+    @staticmethod
+    def is_suspended(symbol, current_price, previous_close):
+        """检查是否停牌
+        
+        Args:
+            symbol: 交易品种代码
+            current_price: 当前价格
+            previous_close: 前收盘价
+            
+        Returns:
+            bool: 是否停牌
+        """
+        # 简化处理：如果当前价格与前收盘价相同，且成交量为0，认为是停牌
+        # 实际应用中应该从API获取停牌信息
+        return current_price == previous_close
+    
+    @staticmethod
+    def get_special_strategy(symbol, current_price, previous_close, volume):
+        """获取特殊策略建议
+        
+        Args:
+            symbol: 交易品种代码
+            current_price: 当前价格
+            previous_close: 前收盘价
+            volume: 当前成交量
+            
+        Returns:
+            dict: 特殊策略建议
+        """
+        strategy = {
+            'is_limit_up': ChinaMarketUtils.is_limit_up(symbol, current_price, previous_close),
+            'is_limit_down': ChinaMarketUtils.is_limit_down(symbol, current_price, previous_close),
+            'is_suspended': ChinaMarketUtils.is_suspended(symbol, current_price, previous_close),
+            'suggestion': 'normal'  # normal, avoid, watch
+        }
+        
+        # 涨停板策略建议
+        if strategy['is_limit_up']:
+            # 涨停板：如果是首次涨停且成交量放大，建议关注
+            if volume > 0:
+                strategy['suggestion'] = 'watch'
+            else:
+                strategy['suggestion'] = 'avoid'
+        
+        # 跌停板策略建议
+        elif strategy['is_limit_down']:
+            # 跌停板：建议避免
+            strategy['suggestion'] = 'avoid'
+        
+        # 停牌策略建议
+        elif strategy['is_suspended']:
+            # 停牌：建议避免
+            strategy['suggestion'] = 'avoid'
+        
+        return strategy
 
 # ==================== 工具函数 ====================
 

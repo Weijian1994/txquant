@@ -8,7 +8,7 @@ from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
 from app.config import settings
 
 # 日志目录
-LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
+LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "logs")
 os.makedirs(LOG_DIR, exist_ok=True)
 
 # 日志文件名

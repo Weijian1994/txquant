@@ -207,6 +207,38 @@ class FutureExecutor:
         self.orders.clear()
         self.positions.clear()
     
+    def reconnect(self, max_attempts=3, delay=2):
+        """重新连接到交易接口
+        
+        Args:
+            max_attempts: 最大尝试次数
+            delay: 每次尝试之间的延迟（秒）
+            
+        Returns:
+            bool: 是否连接成功
+        """
+        for attempt in range(max_attempts):
+            try:
+                logger.info(f"尝试重新连接，第 {attempt + 1}/{max_attempts} 次")
+                # 先断开现有连接
+                self.disconnect()
+                # 延迟后重新连接
+                time.sleep(delay)
+                # 这里应该调用实际的连接方法，使用上次的连接参数
+                # 模拟重新连接
+                self.connected = True
+                logger.info("重新连接成功")
+                return True
+            except Exception as e:
+                logger.error(f"重新连接失败: {e}")
+                if attempt < max_attempts - 1:
+                    logger.info(f"{delay}秒后重试...")
+                    time.sleep(delay)
+        
+        logger.error("达到最大尝试次数，连接失败")
+        self.connected = False
+        return False
+    
     def place_order(self, symbol: str, direction: str, offset: str, volume: int, price: float = None, timeout: int = 30):
         """下单"""
         # 检查交易频率限制

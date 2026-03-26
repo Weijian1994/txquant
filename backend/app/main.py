@@ -162,6 +162,40 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"系统监控启动失败: {e}")
     
+    # 自动启动策略引擎 (如果未在运行)
+    try:
+        import psutil
+        import subprocess
+        engine_running = False
+        for proc in psutil.process_iter(['cmdline']):
+            try:
+                cmdline = proc.info.get('cmdline')
+                if cmdline and 'engine.runner' in ' '.join(cmdline):
+                    engine_running = True
+                    break
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        
+        if not engine_running:
+            logger.info("检测到策略引擎未运行，正在自动拉起...")
+            # 获取当前 python 解释器路径
+            python_exe = sys.executable
+            # 启动引擎进程，设置为独立的进程组，避免随 API 重启而被杀掉
+            # 在 Windows 上使用 CREATE_NEW_CONSOLE 或 CREATE_NO_WINDOW
+            subprocess.Popen(
+                [python_exe, "-m", "engine.runner"],
+                cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                env={**os.environ, "PYTHONPATH": "."},
+                creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            logger.info("策略引擎后台进程已拉起")
+        else:
+            logger.info("策略引擎已在运行中")
+    except Exception as e:
+        logger.error(f"自动启动策略引擎失败: {e}")
+    
     # 初始化Redis缓存
     logger.info("初始化Redis缓存...")
     cache.init()
@@ -317,19 +351,26 @@ if os.path.exists(static_dir):
 
 if __name__ == "__main__":
     import os
+    import argparse
+    
+    # 解析命令行参数
+    parser = argparse.ArgumentParser(description="启动后端服务")
+    parser.add_argument("--port", type=int, default=8000, help="服务端口")
+    args = parser.parse_args()
+    
     # 检查是否存在SSL证书
     key_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "key.pem")
     cert_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cert.pem")
     
     if os.path.exists(key_path) and os.path.exists(cert_path):
-        print("使用SSL证书启动HTTPS服务")
+        print(f"使用SSL证书启动HTTPS服务，端口: {args.port}")
         uvicorn.run(
             "app.main:app",
             host="0.0.0.0",
-            port=8000,
+            port=args.port,
             ssl_keyfile=key_path,
             ssl_certfile=cert_path
         )
     else:
-        print("未找到SSL证书，使用HTTP服务")
-        uvicorn.run("app.main:app", host="0.0.0.0", port=8000)
+        print(f"未找到SSL证书，使用HTTP服务，端口: {args.port}")
+        uvicorn.run("app.main:app", host="0.0.0.0", port=args.port)

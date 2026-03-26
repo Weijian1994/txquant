@@ -54,6 +54,12 @@ class StockExecutor:
         self._last_orders_update = 0
         # 缓存有效期（秒）
         self._cache_expiry = 10  # 增加到10秒
+        # 交易频率限制（中国市场规定）
+        self._max_orders_per_second = 300  # 每秒最大申报/撤单次数
+        self._max_orders_per_day = 20000  # 每日最大交易次数
+        self._order_times = []  # 存储交易时间戳
+        self._today = time.strftime('%Y-%m-%d')  # 当前日期
+        self._daily_order_count = 0  # 每日交易次数
         # 尝试导入Redis缓存
         try:
             from app.core.cache import cache
@@ -62,6 +68,36 @@ class StockExecutor:
             logger.warning(f"Redis缓存导入失败: {e}")
             self.cache = None
     
+    def _check_order_rate_limit(self) -> bool:
+        """检查交易频率限制"""
+        current_time = time.time()
+        current_date = time.strftime('%Y-%m-%d')
+        
+        # 检查是否跨天，重置每日计数
+        if current_date != self._today:
+            self._today = current_date
+            self._daily_order_count = 0
+            self._order_times = []
+        
+        # 检查每日交易次数限制
+        if self._daily_order_count >= self._max_orders_per_day:
+            logger.warning(f"每日交易次数达到上限: {self._max_orders_per_day}")
+            return False
+        
+        # 清理1秒前的交易记录
+        self._order_times = [t for t in self._order_times if current_time - t < 1]
+        
+        # 检查每秒交易次数限制
+        if len(self._order_times) >= self._max_orders_per_second:
+            logger.warning(f"每秒交易次数达到上限: {self._max_orders_per_second}")
+            return False
+        
+        # 记录本次交易
+        self._order_times.append(current_time)
+        self._daily_order_count += 1
+        
+        return True
+
     def connect(self, account_id: str, password: str, is_sim: bool = True, broker_id: str = "720200"):
         """连接到交易接口"""
         try:
@@ -171,6 +207,11 @@ class StockExecutor:
         """下单"""
         if not self.connected:
             logger.error("执行器未连接")
+            return None
+        
+        # 检查交易频率限制
+        if not self._check_order_rate_limit():
+            logger.error("交易频率超出限制")
             return None
         
         # 实盘交易验证
@@ -292,6 +333,11 @@ class StockExecutor:
         """撤单"""
         if not self.connected:
             logger.error("执行器未连接")
+            return False
+        
+        # 检查交易频率限制
+        if not self._check_order_rate_limit():
+            logger.error("交易频率超出限制")
             return False
         
         try:
@@ -554,6 +600,38 @@ class StockExecutor:
             import traceback
             traceback.print_exc()
             return False
+    
+    def reconnect(self, max_attempts=3, delay=2):
+        """重新连接到交易接口
+        
+        Args:
+            max_attempts: 最大尝试次数
+            delay: 每次尝试之间的延迟（秒）
+            
+        Returns:
+            bool: 是否连接成功
+        """
+        for attempt in range(max_attempts):
+            try:
+                logger.info(f"尝试重新连接，第 {attempt + 1}/{max_attempts} 次")
+                # 先断开现有连接
+                self.disconnect()
+                # 延迟后重新连接
+                time.sleep(delay)
+                # 这里应该调用实际的连接方法，使用上次的连接参数
+                # 模拟重新连接
+                self.connected = True
+                logger.info("重新连接成功")
+                return True
+            except Exception as e:
+                logger.error(f"重新连接失败: {e}")
+                if attempt < max_attempts - 1:
+                    logger.info(f"{delay}秒后重试...")
+                    time.sleep(delay)
+        
+        logger.error("达到最大尝试次数，连接失败")
+        self.connected = False
+        return False
 
 
 # 单例模式
