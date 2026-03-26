@@ -569,18 +569,17 @@ function calculatePlPercent(pos: any): string {
         @click="toggleStrategy"
       />
     </div>
-    <div class="section-title">
-      <span>当前持仓</span>
-      <span class="muted">{{ positions.length }} 笔</span>
-    </div>
     <div class="positions-section">
+        <div class="positions-header">
+          <div class="positions-title">📋 当前持仓</div>
+          <div class="positions-count">{{ positions.length }} 笔</div>
+        </div>
         <div class="positions-list" ref="positionListRef">
           <template v-if="positions.length">
             <div
               v-for="(pos, i) in visiblePositions"
               :key="`${pos.symbol}_${pos.direction}_${i}`"
               class="position-card"
-              :class="{ 'expanded': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }"
             >
               <div class="card-check">
                 <input
@@ -601,19 +600,8 @@ function calculatePlPercent(pos: any): string {
                   <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
                     {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
                   </span>
-                  <button class="expand-btn" @click.stop="togglePositionExpand(pos.symbol as string, pos.direction as string)">
-                    {{ expandedPositions.includes(`${pos.symbol}_${pos.direction}`) ? '▼' : '▶' }}
-                  </button>
                 </div>
-                <div class="profit-loss-row">
-                  <div class="pl-main">
-                    <div class="pl-label">浮动盈亏</div>
-                    <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
-                  </div>
-                  <div class="pl-percent" :class="pos.pnlClass">
-                    {{ pos.pnlPercentText }}
-                  </div>
-                </div>
+                <!-- 数据网格：开仓均价 + 持仓数量 + 最新价 + 手续费 -->
                 <div class="data-grid">
                   <div class="data-item">
                     <div class="data-label">💰 开仓均价</div>
@@ -632,25 +620,14 @@ function calculatePlPercent(pos: any): string {
                     <div class="data-value">{{ formatFee(pos.fee ?? 0) }}</div>
                   </div>
                 </div>
-                <!-- 展开详情 -->
-                <div class="position-details" v-if="expandedPositions.includes(`${pos.symbol}_${pos.direction}`)">
-                  <div class="details-grid">
-                    <div class="details-item">
-                      <div class="details-label">持仓市值</div>
-                      <div class="details-value">¥{{ ((pos.current_price ?? 0) * (pos.volume ?? 0)).toFixed(2) }}</div>
-                    </div>
-                    <div class="details-item">
-                      <div class="details-label">开仓市值</div>
-                      <div class="details-value">¥{{ ((pos.entry_price ?? 0) * (pos.volume ?? 0)).toFixed(2) }}</div>
-                    </div>
-                    <div class="details-item">
-                      <div class="details-label">持仓时间</div>
-                      <div class="details-value">{{ pos.hold_time || '未知' }}</div>
-                    </div>
-                    <div class="details-item">
-                      <div class="details-label">交易模式</div>
-                      <div class="details-value">{{ pos.mode === 'real' ? '实盘' : '模拟' }}</div>
-                    </div>
+                <!-- 盈亏区域 -->
+                <div class="profit-loss-row">
+                  <div>
+                    <div class="data-label" style="margin-bottom: 4px;">浮动盈亏</div>
+                    <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
+                  </div>
+                  <div class="pl-percent" :class="pos.pnlClass">
+                    盈亏 {{ pos.pnlPercentText }}
                   </div>
                 </div>
               </div>
@@ -1097,46 +1074,47 @@ function calculatePlPercent(pos: any): string {
 }
 
 .positions-section {
-  margin: 0 0 16px 0;
+  margin: 0 0 20px 0;
 }
 
 .positions-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   padding: 0 4px;
 }
 
 .positions-title {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 600;
   color: #1f2d3d;
 }
 
 .positions-count {
   background: #e4e9f0;
-  padding: 3px 10px;
-  border-radius: 16px;
-  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 13px;
   font-weight: 500;
+  color: #3e5a76;
 }
 
 .positions-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
 .position-card {
   background: white;
-  border-radius: 16px;
-  padding: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  border-radius: 24px;
+  padding: 16px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
   transition: all 0.2s;
-  border: 1px solid #f0f4fa;
+  border: 1px solid #edf2f7;
   display: flex;
-  gap: 10px;
+  gap: 12px;
 }
 
 .position-card:hover {
@@ -1145,19 +1123,19 @@ function calculatePlPercent(pos: any): string {
 }
 
 .position-card:active {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transform: translateY(0);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  transform: translateY(-2px);
 }
 
 .card-check {
   display: flex;
   align-items: flex-start;
-  padding-top: 2px;
+  padding-top: 4px;
 }
 
 .card-check input {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   cursor: pointer;
   accent-color: #e85d5d;
 }
@@ -1170,61 +1148,61 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .symbol-name {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 16px;
   color: #1e2f3e;
 }
 
 .direction {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 16px;
+  padding: 2px 10px;
+  border-radius: 20px;
   background: #eef2ff;
 }
 
 .direction.long {
-  background: #ffeaea;
-  color: #e85d5d;
+  background: #e6f7ec;
+  color: #2e7d32;
 }
 
 .direction.short {
-  background: #e6f7ec;
-  color: #2e7d32;
+  background: #ffeaea;
+  color: #e85d5d;
 }
 
 .sim-tag {
   background: #f0f2f5;
   color: #5a6e8a;
-  font-size: 10px;
-  padding: 2px 6px;
-  border-radius: 12px;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 14px;
   font-weight: 500;
 }
 
 .data-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px 12px;
+  gap: 12px 16px;
   background: #fafcff;
-  padding: 10px;
-  border-radius: 12px;
-  margin-bottom: 10px;
+  padding: 12px 12px;
+  border-radius: 18px;
+  margin-bottom: 12px;
 }
 
 .data-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .data-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   text-transform: uppercase;
   color: #7c8ba0;
@@ -1232,12 +1210,12 @@ function calculatePlPercent(pos: any): string {
 }
 
 .data-value {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: #1e2f3e;
   word-break: break-word;
   white-space: normal;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .profit-loss-row {
@@ -1245,27 +1223,14 @@ function calculatePlPercent(pos: any): string {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px;
-  background: #f8fafc;
-  border-radius: 12px;
-  margin: 10px 0;
-}
-
-.pl-main {
-  flex: 1;
-}
-
-.pl-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: #64748b;
-  margin-bottom: 4px;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #ecf3fa;
 }
 
 .pl-amount {
   font-weight: 700;
-  font-size: 20px;
+  font-size: 17px;
   transition: all 0.3s ease;
 }
 
@@ -1279,23 +1244,21 @@ function calculatePlPercent(pos: any): string {
 
 .pl-percent {
   background: #f0f4fa;
-  padding: 6px 14px;
-  border-radius: 24px;
-  font-size: 14px;
-  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 30px;
+  font-size: 13px;
+  font-weight: 500;
   transition: all 0.3s ease;
 }
 
 .pl-percent.pl-positive {
   background: #ffeaea;
   color: #e85d5d;
-  box-shadow: 0 2px 4px rgba(232, 93, 93, 0.1);
 }
 
 .pl-percent.pl-negative {
   background: #e6f7ef;
-  color: #2e7d32;
-  box-shadow: 0 2px 4px rgba(46, 155, 107, 0.1);
+  color: #2e9b6b;
 }
 
 /* 展开按钮 */
