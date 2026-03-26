@@ -89,11 +89,11 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 pnl = (pos.entry_price - current_price) * pos.volume * multiplier
             
             # 计算开平双边手续费 (基于名义价值)
-            open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price)
-            close_fee = TradingRules.calculate_fee(symbol, pos.volume, current_price, is_open=False)
-            
             # 判断是否为今日开仓
             is_today_open = pos.created_at and pos.created_at.date() == now.date()
+            
+            open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price)
+            close_fee = TradingRules.calculate_fee(symbol, pos.volume, current_price, is_open=False, is_today=is_today_open)
             
             # 只有今日开仓的部分，盈亏和资产才需要扣除开平双边手续费
             total_fees = open_fee + close_fee if is_today_open else close_fee

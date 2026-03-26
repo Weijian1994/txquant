@@ -324,7 +324,7 @@ class FutureExecutor:
             positions = self.api.get_position()
             
             # 转换为统一的格式，方便外部调用
-            # TQSDK Position 对象属性: pos_long, pos_short, open_price_long, open_price_short等
+            # TQSDK Position 对象属性: pos_long, pos_short, pos_long_today, pos_short_today, open_price_long, open_price_short等
             from types import SimpleNamespace
             active_positions = {}
             
@@ -338,6 +338,7 @@ class FutureExecutor:
                     active_positions[symbol] = SimpleNamespace(
                         symbol=symbol,
                         volume=float(pos.pos_long),
+                        volume_today=float(pos.pos_long_today) if hasattr(pos, 'pos_long_today') else 0.0,
                         direction="BUY",
                         open_price=float(pos.open_price_long),
                         last_price=float(pos.last_price),
@@ -348,6 +349,7 @@ class FutureExecutor:
                     active_positions[symbol] = SimpleNamespace(
                         symbol=symbol,
                         volume=float(pos.pos_short),
+                        volume_today=float(pos.pos_short_today) if hasattr(pos, 'pos_short_today') else 0.0,
                         direction="SELL",
                         open_price=float(pos.open_price_short),
                         last_price=float(pos.last_price),
@@ -415,7 +417,14 @@ class FutureExecutor:
                 close_vol = pos.volume
             
             close_direction = "SELL" if pos.direction == "BUY" else "BUY"
+            
+            # 判断是否需要平今仓 (TQSDK 会自动处理平今/平昨，但明确指定更好)
+            # 对于上期所/能源中心，必须明确区分平今和平昨
+            # 这里简化处理：如果当前持仓全部是今天开的，或者平仓手数小于等于今天的手数，尝试用 CLOSETODAY
+            volume_today = getattr(pos, 'volume_today', 0.0)
             offset = "CLOSE"
+            if volume_today > 0 and close_vol <= volume_today:
+                offset = "CLOSETODAY"
             
             order = self.place_order(
                 symbol=symbol,

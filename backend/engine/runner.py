@@ -770,7 +770,7 @@ def main():
                             continue
                         
                         # 根据配置选择策略
-                        strategy_type = symbol_config.get('strategy_type', 'ma')
+                        strategy_type = symbol_config.get('strategy_type', 'trading_system')
                         
                         if strategy_type == 'trading_system' and TradingSystem is not None:
                             execute_strategy_with_trading_system(

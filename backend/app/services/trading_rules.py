@@ -6,27 +6,51 @@ from typing import Dict, Any, Optional
 class TradingRules:
     """集中管理各种品种的交易规则"""
     
-    # 默认规则
+    # 默认规则 (基于 2026 年最新标准)
     DEFAULT_FUTURE_FEE = 5.0  # 默认 5 元/手
-    DEFAULT_STOCK_FEE_RATE = 0.0003  # 默认万分之 3
-    DEFAULT_STOCK_MIN_FEE = 5.0  # 默认最低 5 元
     DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
     DEFAULT_MULTIPLIER = 10  # 默认乘数 10
 
-    # 品种特定的规则配置 (基于 2026 年最新交易所标准)
-    # 注意：模拟盘中，期货公司通常会在交易所标准基础上加收一部分
-    RULES = {
-        # 沪金 (au)：1000克/手，交易所标准约 10-30元/手 (2025/2026 调整后)
-        'au': {'fee_type': 'fixed', 'fee': 30.0, 'multiplier': 1000, 'margin_rate': 0.10}, 
-        # 沪银 (ag)：15千克/手，成交金额的万分之 0.1 - 0.5
-        'ag': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 15, 'margin_rate': 0.12},
-        # 螺纹钢 (rb)：10吨/手，成交金额的万分之一左右
-        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13},
-        # 铜 (cu)：5吨/手
-        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10},
-        # 沪深300 (IF)：300元/点
-        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12},
+    # 股票交易费率 (以国金证券 2026 示例)
+    STOCK_CONFIG = {
+        'commission_rate': 0.0001,  # 券商全佣 (万1，含规费)
+        'min_commission': 5.0,      # 佣金最低 5 元 (免五除外)
+        'stamp_duty_rate': 0.0005,  # 印花税 (卖出单边万5，2026最新)
+        'transfer_fee_rate': 0.00001 # 过户费 (买卖双边万0.1)
     }
+
+    # 品种特定的规则配置 (基于 2026 年最新交易所标准 + 中银期货示例)
+    # fee_type: 'fixed' (元/手) 或 'percent' (成交金额比例)
+    # tick_size: 最小变动价位 (用于计算滑点)
+    # slippage_ticks: 默认成交滑点 (跳数)
+    RULES = {
+        # 沪金 (au)：1000克/手，最小变动 0.02
+        'au': {'fee_type': 'fixed', 'fee': 30.0, 'close_today_fee': 0.0, 'multiplier': 1000, 'margin_rate': 0.10, 'tick_size': 0.02, 'slippage_ticks': 1}, 
+        # 沪银 (ag)：15千克/手，最小变动 1
+        'ag': {'fee_type': 'percent', 'fee_rate': 0.0001, 'close_today_fee_rate': 0.0005, 'multiplier': 15, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
+        # 螺纹钢 (rb)：10吨/手，最小变动 1
+        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'close_today_fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13, 'tick_size': 1, 'slippage_ticks': 1},
+        # 铜 (cu)：5吨/手，最小变动 10
+        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 10, 'slippage_ticks': 1},
+        # 沪深300 (IF)：300元/点，最小变动 0.2
+        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'close_today_fee_rate': 0.00023, 'multiplier': 300, 'margin_rate': 0.12, 'tick_size': 0.2, 'slippage_ticks': 1},
+        # 锡 (sn)：最小变动 10
+        'sn': {'fee_type': 'fixed', 'fee': 3.0, 'close_today_fee': 60.0, 'multiplier': 1, 'margin_rate': 0.14, 'tick_size': 10, 'slippage_ticks': 1},
+    }
+
+    @classmethod
+    def get_slippage(cls, symbol: str, price: float) -> float:
+        """获取品种对应的成交滑点金额"""
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        
+        # 股票/基金滑点计算 (默认 万分之 1)
+        if len(clean_symbol) == 6 and clean_symbol.isdigit():
+            return round(price * 0.0001, 3)
+            
+        rules = cls.get_rules(clean_symbol)
+        tick_size = rules.get('tick_size', 1.0)
+        slippage_ticks = rules.get('slippage_ticks', 1)
+        return tick_size * slippage_ticks
 
     @classmethod
     def get_rules(cls, symbol: str) -> Dict[str, Any]:
@@ -46,57 +70,117 @@ class TradingRules:
         return cls.RULES.get(prefix, {
             'fee_type': 'fixed', 
             'fee': cls.DEFAULT_FUTURE_FEE, 
+            'close_today_fee': None,
             'multiplier': cls.DEFAULT_MULTIPLIER, 
             'margin_rate': cls.DEFAULT_MARGIN_RATE
         })
 
     @classmethod
-    def calculate_fee(cls, symbol: str, volume: float, price: float, is_open: bool = True) -> float:
+    def calculate_fee(cls, symbol: str, volume: float, price: float, is_open: bool = True, is_today: bool = False) -> float:
         """计算手续费 (基于名义价值)
         
-        名义价值 (Notional Value) = 合约价格 * 合约乘数 * 手数
+        is_open: 是否为开仓
+        is_today: 是否为平今仓 (仅在 is_open=False 时有效)
         """
-        # 检查是否为股票
-        is_stock = False
-        if len(symbol) == 6 and symbol.isdigit():
-            is_stock = True
-        elif '.' in symbol:
-            parts = symbol.split('.')
-            # 处理 SH.600519 或 600519.SH
-            if any(len(p) == 6 and p.isdigit() for p in parts):
-                is_stock = True
+        # 处理 symbol
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
         
-        if is_stock:
-            # 股票: 1手 = 100股
-            notional = price * volume * 100
-            return max(notional * cls.DEFAULT_STOCK_FEE_RATE, cls.DEFAULT_STOCK_MIN_FEE)
+        # 1. 检查是否为证券 (股票、基金、债券)
+        is_security = False
+        is_etf = False
+        is_bond = False
+        
+        if len(clean_symbol) == 6 and clean_symbol.isdigit():
+            is_security = True
+            # ETF/基金: 5xxxxx (沪), 1xxxxx (深)
+            if clean_symbol.startswith(('5', '15', '16', '18')):
+                is_etf = True
+            # 可转债: 11xxxx (沪), 12xxxx (深)
+            elif clean_symbol.startswith(('11', '12')):
+                is_bond = True
+        
+        if is_security:
+            # 证券交易费用计算
+            # 股票: 1手 = 100股; ETF: 1手 = 100份; 债券: 1手 = 10张 (面值通常100)
+            multiplier = 100
+            if is_bond:
+                multiplier = 10
+                
+            notional = price * volume * multiplier
             
-        # 期货手续费计算
-        rules = cls.get_rules(symbol)
+            # 1. 券商佣金 (全佣)
+            comm_rate = cls.STOCK_CONFIG['commission_rate']
+            min_comm = cls.STOCK_CONFIG['min_commission']
+            
+            # ETF/可转债通常佣金更低且无最低5元限制 (免五)
+            if is_etf or is_bond:
+                comm_rate = min(comm_rate, 0.00005) # ETF 常用万0.5
+                min_comm = 0.0 # 免五
+                
+            commission = max(notional * comm_rate, min_comm)
+            
+            # 2. 过户费 (买卖双边)
+            # ETF/债券通常免过户费
+            transfer_fee = 0.0
+            if not (is_etf or is_bond):
+                transfer_fee = notional * cls.STOCK_CONFIG['transfer_fee_rate']
+            
+            # 3. 印花税 (卖出单边)
+            # ETF/债券免印花税
+            stamp_duty = 0.0
+            if not is_open and not (is_etf or is_bond):
+                stamp_duty = notional * cls.STOCK_CONFIG['stamp_duty_rate']
+                
+            return round(commission + transfer_fee + stamp_duty, 2)
+            
+        # 2. 期货手续费计算
+        rules = cls.get_rules(clean_symbol)
         multiplier = rules.get('multiplier', cls.DEFAULT_MULTIPLIER)
-        
-        # 名义价值 (Notional Value)
         notional = price * volume * multiplier
         
         if rules.get('fee_type') == 'fixed':
-            # 虽然是固定金额/手，但逻辑上也是基于成交量的
-            # 某些品种如黄金(au)是按手收固定费用
-            return rules['fee'] * volume
+            # 固定金额/手
+            fee = rules['fee']
+            if not is_open and is_today:
+                # 如果配置了平今费率，则使用它，否则默认与开仓一致
+                fee = rules.get('close_today_fee', fee) if rules.get('close_today_fee') is not None else fee
+            return round(fee * volume, 2)
         else:
-            # 基于名义价值的百分比收费 (如 ag, rb)
+            # 百分比收费
             fee_rate = rules.get('fee_rate', 0.0001)
-            return notional * fee_rate
+            if not is_open and is_today:
+                fee_rate = rules.get('close_today_fee_rate', fee_rate) if rules.get('close_today_fee_rate') is not None else fee_rate
+            return round(notional * fee_rate, 2)
 
     @classmethod
     def calculate_margin(cls, symbol: str, volume: float, price: float) -> float:
         """计算保证金"""
-        rules = cls.get_rules(symbol)
+        # 处理 symbol
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        
+        # 证券 (股票、基金、债券) 保证金通常为 100%
+        if len(clean_symbol) == 6 and clean_symbol.isdigit():
+            multiplier = 100
+            if clean_symbol.startswith(('11', '12')): # 可转债
+                multiplier = 10
+            return price * volume * multiplier
+            
+        rules = cls.get_rules(clean_symbol)
         return price * volume * rules['multiplier'] * rules['margin_rate']
 
     @classmethod
     def get_multiplier(cls, symbol: str) -> int:
         """获取合约乘数"""
-        return cls.get_rules(symbol)['multiplier']
+        # 处理 symbol
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        
+        # 证券 (股票、基金、债券)
+        if len(clean_symbol) == 6 and clean_symbol.isdigit():
+            if clean_symbol.startswith(('11', '12')): # 可转债
+                return 10
+            return 100 # 股票/基金 1手=100股/份
+            
+        return cls.get_rules(clean_symbol)['multiplier']
 
     @classmethod
     def is_trading_time(cls, symbol: str) -> bool:

@@ -287,16 +287,16 @@ def close_positions(
                             
                             # 1. 计算平仓价格（考虑滑点）
                             current_price = pos.current_price or 0.0
-                            slippage = 0.0
-                            if market == "stock":
-                                slippage = current_price * 0.0001
-                            else:
-                                slippage = 1.0 if close_symbol.lower().split('.')[-1].startswith('rb') else 0.2
-                                
+                            # 判断是否为今日持仓
+                            from datetime import datetime
+                            is_today = pos.created_at and pos.created_at.date() == datetime.now().date()
+                            
+                            slippage = TradingRules.get_slippage(close_symbol, current_price)
+                            
                             exit_price = current_price - slippage if pos.direction == "long" else current_price + slippage
                             
-                            # 2. 计算手续费 (基于本次平仓的手数)
-                            exit_fee = TradingRules.calculate_fee(close_symbol, close_vol, exit_price)
+                            # 2. 计算手续费 (基于本次平仓的手数，考虑平今)
+                            exit_fee = TradingRules.calculate_fee(close_symbol, close_vol, exit_price, is_open=False, is_today=is_today)
                             
                             # 3. 计算实际盈亏 (基于本次平仓的手数)
                             multiplier = TradingRules.get_multiplier(close_symbol)
@@ -457,13 +457,10 @@ async def get_close_preview(symbol: str, db: Session = Depends(get_db), user: Us
     market = ref_pos.market
     current_price = ref_pos.current_price or 0.0
     
-    # 1. 获取当前价格与滑点
-    slippage = 0.0
-    if market == "stock":
-        slippage = current_price * 0.0001
-    else:
-        slippage = 1.0 if symbol.lower().split('.')[-1].startswith('rb') else 0.2
-        
+    # 1. 计算预计成交价格 (考虑滑点)
+    from app.services.trading_rules import TradingRules
+    slippage = TradingRules.get_slippage(symbol, current_price)
+    
     # 平多头用卖价（减滑点），平空头用买价（加滑点）
     estimated_exit_price = current_price - slippage if direction == "long" else current_price + slippage
     

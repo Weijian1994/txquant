@@ -303,24 +303,16 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 price_data = price_map.get(symbol) or price_map.get(symbol_code)
                 current_price = price_data.get("price") if price_data else pos_data.get("current_price")
                 
-                # 获取品种基本规则
-                rules = TradingRules.get_rules(symbol_code)
-                multiplier = rules.get('multiplier', 10)
+                # 判断资产类型
+                is_stock = False
+                if len(symbol_code) == 6 and symbol_code.isdigit():
+                    is_stock = True
                 
-                # 计算开仓手续费 (基于名义价值)
-                open_fee = TradingRules.calculate_fee(symbol_code, volume, entry_price)
-                
-                # 计算平仓手续费 (预估，基于当前价格)
-                close_fee = TradingRules.calculate_fee(symbol_code, volume, current_price or entry_price, is_open=False)
-                
-                # 计算最新盈亏
-                unrealized_pnl = 0.0
-                if current_price and entry_price:
-                    if direction == "long" or direction == 1:
-                        unrealized_pnl = (current_price - entry_price) * volume * multiplier
-                    else:
-                        unrealized_pnl = (entry_price - current_price) * volume * multiplier
-                
+                # 期货市场标记
+                market = pos_data.get("market", "future")
+                if is_stock:
+                    market = "stock"
+
                 # 判断是否为今日开仓
                 is_today_open = False
                 if created_at_str:
@@ -336,6 +328,23 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 else:
                     created_at = None
 
+                # 计算乘数
+                multiplier = TradingRules.get_multiplier(symbol_code)
+                
+                # 计算开仓手续费 (基于名义价值)
+                open_fee = TradingRules.calculate_fee(symbol_code, volume, entry_price, is_open=True)
+                
+                # 计算平仓手续费 (预估，基于当前价格，考虑平今)
+                close_fee = TradingRules.calculate_fee(symbol_code, volume, current_price or entry_price, is_open=False, is_today=is_today_open)
+                
+                # 计算最新盈亏
+                unrealized_pnl = 0.0
+                if current_price and entry_price:
+                    if direction == "long" or direction == 1:
+                        unrealized_pnl = (current_price - entry_price) * volume * multiplier
+                    else:
+                        unrealized_pnl = (entry_price - current_price) * volume * multiplier
+
                 total_fees = open_fee + close_fee if is_today_open else close_fee
                 net_unrealized_pnl = unrealized_pnl - total_fees
                 
@@ -348,9 +357,10 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         "current_price": current_price,
                         "unrealized_pnl": net_unrealized_pnl,
                         "fee": open_fee,
-                        "market": pos_data.get("market", "future"),
+                        "market": market,
                         "mode": mode,
                         "created_at": created_at,
+                        "is_today": is_today_open,
                         "merged_ids": [pos_id],
                         "margin_sum": TradingRules.calculate_margin(symbol_code, volume, entry_price)
                     }
@@ -362,6 +372,8 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     item["fee"] += open_fee
                     item["merged_ids"].append(pos_id)
                     item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                    if is_today_open:
+                        item["is_today"] = True # 如果有多个持仓且其中一个是今天开的，整体标记为包含今日仓
                     if created_at and (not item["created_at"] or created_at < item["created_at"]):
                         item["created_at"] = created_at
 
@@ -392,6 +404,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 "market": item["market"],
                 "mode": item["mode"],
                 "created_at": created_at_str,
+                "is_today": item.get("is_today", False),
                 "hold_time": _calculate_hold_time(created_at_str),
                 "merged_ids": item["merged_ids"]
             })

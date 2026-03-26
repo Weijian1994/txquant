@@ -580,15 +580,18 @@ function calculatePlPercent(pos: any): string {
               v-for="(pos, i) in visiblePositions"
               :key="`${pos.symbol}_${pos.direction}_${i}`"
               class="position-card"
+              :class="{ 't1-locked': pos.market === 'stock' && pos.is_today }"
             >
               <div class="card-check">
                 <input
+                  v-if="!(pos.market === 'stock' && pos.is_today)"
                   type="checkbox"
                   class="position-checkbox"
                   :checked="selectedKeys.includes(`${pos.symbol}_${pos.direction}`)"
                   @change="togglePositionSelect(pos.symbol as string, pos.direction as string)"
                   @click.stop
                 />
+                <div v-else class="t1-lock-icon" title="今日买入，T+1 锁定中">🔒</div>
               </div>
               <div class="card-info">
                 <div class="row-symbol">
@@ -617,7 +620,10 @@ function calculatePlPercent(pos: any): string {
                   </div>
                   <div class="data-item">
                     <div class="data-label">💸 手续费</div>
-                    <div class="data-value">{{ formatFee(pos.fee ?? 0) }}</div>
+                    <div class="data-value">
+                      {{ formatFee(pos.fee ?? 0) }}
+                      <span v-if="pos.is_today" class="today-fee-badge" title="当前包含平今仓手续费预估">平今</span>
+                    </div>
                   </div>
                 </div>
                 <!-- 盈亏区域 -->
@@ -1179,10 +1185,22 @@ function calculatePlPercent(pos: any): string {
 .sim-tag {
   background: #f0f2f5;
   color: #5a6e8a;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 14px;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 12px;
   font-weight: 500;
+}
+
+.today-fee-badge {
+  background: #fff1f0;
+  color: #ff4d4f;
+  font-size: 9px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid #ffccc7;
+  margin-left: 4px;
+  font-weight: 500;
+  vertical-align: middle;
 }
 
 .data-grid {
@@ -1351,6 +1369,39 @@ function calculatePlPercent(pos: any): string {
   margin-bottom: 12px;
   min-height: 200px;
   flex-shrink: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.position-card.t1-locked {
+  background: #fcfcfc;
+  border-color: #e2e8f0;
+  opacity: 0.85;
+}
+
+.position-card.t1-locked::after {
+  content: 'T+1 锁定';
+  position: absolute;
+  top: 10px;
+  right: -25px;
+  background: #94a3b8;
+  color: white;
+  font-size: 9px;
+  padding: 2px 30px;
+  transform: rotate(45deg);
+  font-weight: 600;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+.t1-lock-icon {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: #94a3b8;
+  cursor: help;
 }
 
 /* 响应式设计 - 不同屏幕尺寸的高度调整 */
