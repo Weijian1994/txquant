@@ -71,17 +71,18 @@ def get_positions(
         # 唯一键：品种 + 方向 + 模式
         key = f"{symbol}_{direction}_{r.mode}"
         
-        # 实时价格获取 (优先尝试完整符号，再尝试代码)
+        # 获取实时行情和乘数
+        multiplier = TradingRules.get_multiplier(symbol)
         price_data = cache.get(f"price:{r_symbol}") or cache.get(f"price:{symbol}")
         current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else (r.current_price or 0.0)
         
-        # 基础计算数据
-        multiplier = TradingRules.get_multiplier(symbol)
-        
-        # 计算该笔持仓的各项费用和盈亏
-        open_fee = TradingRules.calculate_fee(symbol, r.volume, r.entry_price or 0.0)
-        close_fee = TradingRules.calculate_fee(symbol, r.volume, current_price, is_open=False)
+        # 判断是否为今日开仓
         is_today_open = r.created_at and r.created_at.date() == now.date()
+
+        # 计算开平双边手续费 (基于名义价值)
+        open_fee = TradingRules.calculate_fee(symbol, r.volume, r.entry_price or 0.0, is_open=True)
+        close_fee = TradingRules.calculate_fee(symbol, r.volume, current_price, is_open=False, is_today=is_today_open)
+        
         total_fees_to_deduct = (open_fee + close_fee) if is_today_open else close_fee
         
         raw_pnl = 0.0

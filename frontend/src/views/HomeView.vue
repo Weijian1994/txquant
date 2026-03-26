@@ -281,8 +281,25 @@ async function openClosePwd() {
     showToast('请先选择要平仓的品种')
     return
   }
+
+  // 1. 安全校验：过滤 T+1 锁定的股票
+  const lockedPositions = positions.value.filter(p => 
+    selectedKeys.value.includes(`${p.symbol}_${p.direction}`) && 
+    p.market === 'stock' && 
+    p.is_today
+  )
+
+  if (lockedPositions.length > 0) {
+    const symbols = lockedPositions.map(p => p.symbol).join(', ')
+    showToast(`包含 T+1 锁定品种 (${symbols})，无法平仓`)
+    // 自动取消选中锁定的品种
+    selectedKeys.value = selectedKeys.value.filter(k => 
+      !lockedPositions.some(p => `${p.symbol}_${p.direction}` === k)
+    )
+    return
+  }
   
-  // 如果只选择了一个品种方向，显示设计稿风格的平仓弹窗
+  // 2. 如果只选择了一个品种方向，显示设计稿风格的平仓弹窗
   if (selectedKeys.value.length === 1) {
     const key = selectedKeys.value[0]
     const underscoreIndex = key.lastIndexOf('_')

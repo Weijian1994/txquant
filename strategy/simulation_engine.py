@@ -122,9 +122,13 @@ class SimulatedBroker:
 
         order.status = 'SUBMITTED'
         
+        from app.services.trading_rules import TradingRules
+        
         # 2. 计算撮合价格 (考虑滑点)
         if order.order_type == 'MARKET':
-            filled_price = current_market_price * (1 + self.slippage_pct if order.direction == 'BUY' else 1 - self.slippage_pct)
+            # 使用 TradingRules 计算成交滑点
+            slippage = TradingRules.get_slippage(order.symbol, current_market_price)
+            filled_price = current_market_price + slippage if order.direction == 'BUY' else current_market_price - slippage
         else: # LIMIT ORDER
             if order.direction == 'BUY' and current_market_price <= order.price:
                 filled_price = order.price
@@ -135,9 +139,13 @@ class SimulatedBroker:
                 self.orders.append(order)
                 return {"status": "pending", "order": order}
         
-        # 3. 计算手续费 (考虑乘数)
+        # 3. 计算手续费 (使用 TradingRules 统一逻辑)
+        is_open = order.offset == 'OPEN'
+        commission = TradingRules.calculate_fee(order.symbol, order.size, filled_price, is_open=is_open, is_today=True)
+        
+        # 计算成交金额 (统一使用 TradingRules 获取乘数)
+        multiplier = TradingRules.get_multiplier(order.symbol)
         notional_value = filled_price * order.size * multiplier
-        commission = notional_value * self.commission_rate
         
         # 4. 更新持仓和资金 (支持 OPEN/CLOSE)
         pnl = 0

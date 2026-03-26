@@ -78,8 +78,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         current_price = price_data.get("price") if price_data else pos.current_price
         
         if current_price and pos.entry_price:
-            rules = TradingRules.get_rules(symbol)
-            multiplier = rules.get('multiplier', 10)
+            multiplier = TradingRules.get_multiplier(symbol)
             direction = pos.direction or "long"
             
             pnl = 0.0
@@ -92,7 +91,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             # 判断是否为今日开仓
             is_today_open = pos.created_at and pos.created_at.date() == now.date()
             
-            open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price)
+            open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price, is_open=True)
             close_fee = TradingRules.calculate_fee(symbol, pos.volume, current_price, is_open=False, is_today=is_today_open)
             
             # 只有今日开仓的部分，盈亏和资产才需要扣除开平双边手续费
