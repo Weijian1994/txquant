@@ -124,7 +124,6 @@ async function refreshPositions() {
   try {
     const r = await getPositions()
     // 检查响应结构
-    console.log('getPositions response:', r)
     if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
       accountStore.positions = r.data.data
     } else {
@@ -243,7 +242,6 @@ function handleScroll() {
 }
 
 async function openClosePwd() {
-  console.log('Open close pwd called, selectedKeys:', selectedKeys.value)
   if (selectedKeys.value.length === 0) {
     showToast('请先选择要平仓的品种')
     return

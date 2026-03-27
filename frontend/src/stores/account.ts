@@ -19,14 +19,21 @@ export const useAccountStore = defineStore('account', () => {
   const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
 
   function connect() {
+    // 幂等检查：如果已经连接或正在连接，则不再重复操作
+    if (wsInstance && (wsStatus.value === 'connected' || wsStatus.value === 'connecting')) {
+      console.log('AccountStore: WebSocket is already connected or connecting, skipping...')
+      return
+    }
+
     if (wsInstance) {
+      console.log('AccountStore: Disconnecting old instance...')
       wsInstance.disconnect()
       wsInstance = null
     }
     
     if (!userStore.token) return
     
-    console.log('AccountStore: Connecting WebSocket...')
+    console.log('AccountStore: Establishing new WebSocket connection...')
     wsInstance = useWebSocket(
       wsUrl.value,
       (msg: any) => {
@@ -57,10 +64,19 @@ export const useAccountStore = defineStore('account', () => {
 
   function updateFromApi(summary: any) {
     const now = Date.now()
-    // 如果 WS 不在线或者 WS 数据太老，才使用 API 数据
-    if (wsStatus.value !== 'connected' || (now - lastUpdateTs.value > 5000)) {
-      if (typeof summary.total_asset === 'number') totalAsset.value = summary.total_asset
+    // 保护逻辑：
+    // 1. 如果 WS 已经在线且数据更新时间在 10 秒内，绝对不使用 API 数据覆盖（防止缓存导致的跳变）
+    // 2. 如果 WS 不在线或数据太老，才接受 API 数据
+    const isWsHealthy = wsStatus.value === 'connected' && (now - lastUpdateTs.value < 10000)
+    
+    if (!isWsHealthy) {
+      if (typeof summary.total_asset === 'number') {
+        totalAsset.value = summary.total_asset
+        console.log('AccountStore: Updated asset from API fallback')
+      }
       if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
+    } else {
+      console.log('AccountStore: Skipped API update to protect live WS data')
     }
   }
 
