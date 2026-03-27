@@ -189,6 +189,63 @@ class TradingRules:
         return cls.get_rules(clean_symbol)['multiplier']
 
     @classmethod
+    def is_market_closed(cls) -> bool:
+        """判断当前是否处于收盘时间（针对中国A股和期货市场优化）
+        
+        规则：
+        1. 周六、周日全天收盘（除非有夜盘延续到周六凌晨）
+        2. A股交易时间：9:30-11:30, 13:00-15:00
+        3. 期货交易时间：9:00-10:15, 10:30-11:30, 13:30-15:00
+        4. 期货夜盘：21:00-次日02:30 (不同品种结束时间不同，统一取最晚)
+        5. 节假日暂不处理（需外部API或维护列表）
+        """
+        from datetime import datetime, time
+        
+        # 获取当前时间
+        now = datetime.now()
+        weekday = now.weekday()  # 0-6, 0是周一, 5是周六, 6是周日
+        current_time = now.time()
+        
+        # 1. 检查周六凌晨 (周五夜盘延续)
+        # 假设夜盘最晚到 02:30
+        if weekday == 5:  # 周六
+            if current_time <= time(2, 30, 0):
+                return False  # 周五夜盘还没结束
+            return True  # 周六白天
+            
+        # 2. 检查周日
+        if weekday == 6:  # 周日
+            # 周日晚上 21:00 之后有些品种可能有模拟盘或准备阶段，但正式交易通常周一才开始
+            # 统一视为收盘
+            return True
+            
+        # 3. 检查周一至周五
+        # 夜盘 (21:00 - 23:59:59)
+        if current_time >= time(21, 0, 0):
+            return False
+            
+        # 凌晨 (00:00 - 02:30)
+        if current_time <= time(2, 30, 0):
+            # 周一凌晨通常没有夜盘（除非上周五延续，但在weekday=5已经处理）
+            # 周二到周六凌晨有夜盘（其中周六由weekday=5覆盖）
+            if weekday == 0: # 周一凌晨
+                return True
+            return False
+            
+        # 交易日日盘
+        # 期货：9:00-11:30, 13:30-15:00 (中间有15分钟休息暂忽略)
+        if (time(9, 0, 0) <= current_time <= time(11, 30, 0)) or \
+           (time(13, 30, 0) <= current_time <= time(15, 0, 0)):
+            return False
+            
+        # A股：9:30-11:30, 13:00-15:00
+        if (time(9, 30, 0) <= current_time <= time(11, 30, 0)) or \
+           (time(13, 0, 0) <= current_time <= time(15, 0, 0)):
+            return False
+            
+        return True
+
+    @classmethod
     def is_trading_time(cls, symbol: str) -> bool:
         """判断是否处于交易时间
         
