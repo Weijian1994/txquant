@@ -527,7 +527,7 @@ function toggleAssetVisibility() {
       <div class="asset-row">
         <span class="asset-label">总资产</span>
         <transition name="fade" mode="out-in">
-          <span key="total" class="asset-value">{{ showAsset ? formatMoney(totalAsset) : '***' }}</span>
+          <span key="total" class="asset-value total-value">{{ showAsset ? formatMoney(totalAsset) : '***' }}</span>
         </transition>
       </div>
       <div class="asset-row">
@@ -870,9 +870,16 @@ function toggleAssetVisibility() {
   font-weight: 500;
 }
 
+.asset-value,
+.asset-value.total-value,
+.asset-value.profit-positive,
+.asset-value.profit-negative {
+  font-weight: 700 !important;
+  line-height: 1.2;
+}
+
 .asset-value {
   font-size: 22px;
-  font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.5px;
   transition: all var(--transition-normal);
@@ -1657,6 +1664,7 @@ function toggleAssetVisibility() {
   font-size: 14px;
   box-sizing: border-box;
   flex-shrink: 0;
+  min-height: 180px;
 }
 
 /* 响应式设计 */
@@ -1901,8 +1909,11 @@ function toggleAssetVisibility() {
     margin-bottom: 10px;
   }
   
-  .asset-value {
-    font-size: 18px;
+  .asset-value,
+  .asset-value.total-value,
+  .asset-value.profit-positive,
+  .asset-value.profit-negative {
+    font-size: 18px !important;
   }
   
   .card {
