@@ -43,44 +43,44 @@ function closeGuide() {
 <template>
   <div v-if="showGuide" class="add-to-home-screen-guide">
     <div class="guide-content">
-      <div class="guide-icon">📱</div>
-      <h3>将「天行量化」添加到主屏幕</h3>
-      <p>为了及时接收交易通知和获得最佳使用体验，请将应用添加到主屏幕。</p>
+      <div class="guide-icon">🔔</div>
+      <h3>开启实时交易推送</h3>
+      <p>为了确保您能及时收到成交、盈亏预警等重要通知，建议将应用添加到主屏幕。</p>
       <div class="guide-steps">
         <div class="step">
           <span class="step-number">1</span>
           <div class="step-content">
-            <span class="step-text">点击底部的分享按钮</span>
+            <span class="step-text">点击底部的“分享”按钮</span>
             <span class="step-hint">📤</span>
           </div>
         </div>
         <div class="step">
           <span class="step-number">2</span>
           <div class="step-content">
-            <span class="step-text">滑动找到并选择「添加到主屏幕」</span>
+            <span class="step-text">选择“添加到主屏幕”</span>
             <span class="step-hint">➕</span>
           </div>
         </div>
         <div class="step">
           <span class="step-number">3</span>
           <div class="step-content">
-            <span class="step-text">点击右上角「添加」完成</span>
+            <span class="step-text">点击右上角的“添加”</span>
             <span class="step-hint">✅</span>
           </div>
         </div>
       </div>
       <div class="benefits">
         <div class="benefit-item">
-          <span class="benefit-icon">🔔</span>
-          <span class="benefit-text">接收推送通知</span>
+          <span class="benefit-icon">🚀</span>
+          <span class="benefit-text">毫秒级成交通知</span>
         </div>
         <div class="benefit-item">
-          <span class="benefit-icon">⚡</span>
-          <span class="benefit-text">启动速度更快</span>
+          <span class="benefit-icon">📈</span>
+          <span class="benefit-text">盈亏实时预警</span>
         </div>
         <div class="benefit-item">
-          <span class="benefit-icon">📱</span>
-          <span class="benefit-text">像原生应用一样使用</span>
+          <span class="benefit-icon">🔋</span>
+          <span class="benefit-text">低功耗后台运行</span>
         </div>
       </div>
       <button class="close-button" @click="closeGuide">我知道了</button>

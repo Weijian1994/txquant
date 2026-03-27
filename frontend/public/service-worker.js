@@ -150,19 +150,19 @@ self.addEventListener('push', (event) => {
     const body = data.body || data.notification?.body || '您有新的消息';
     const url = data.url || data.notification?.data?.url || '/';
     
-    // iOS Safari 特定配置
+    // Android 和 iOS Safari 通用配置
     const options = {
       body: body,
-      icon: '/favicon.ico',
-      badge: '/favicon.ico',
+      icon: '/favicon.png',
+      badge: '/favicon.png',
       data: {
         url: url
       },
       // iOS Safari 需要 requireInteraction 来保持通知显示
       requireInteraction: false,
-      // iOS Safari 不支持 vibrate，会忽略此选项
+      // Android 支持震动模式
       vibrate: [200, 100, 200],
-      // iOS Safari 支持的额外选项
+      // 声音设置
       sound: 'default'
     };
 

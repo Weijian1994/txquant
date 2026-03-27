@@ -122,23 +122,42 @@ async function loadNotificationSettings() {
 // 保存通知设置
 async function saveNotificationSettings(showToastOnSuccess = false) {
   try {
-    // 只有在 PWA 模式下才能开启推送
+    // 检查是否是iOS设备
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream
+    // 检查是否是Safari浏览器
+    const isSafari = /^((?!chrome|android|CriOS|FxiOS|EdgiOS).)*safari/i.test(navigator.userAgent)
+    // 检查是否是独立模式（PWA安装后）
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone
-    if (pushNotificationsEnabled.value && !isStandalone) {
-      showToast('请先将应用“添加到主屏幕”以开启推送')
+
+    // 只有在 iOS 设备上，Web Push 才强制要求 PWA 模式（添加到主屏幕）
+    // PC 端和其他移动端浏览器通常不需要独立模式即可使用 Web Push
+    if (pushNotificationsEnabled.value && isIOS && !isStandalone) {
+      if (!isSafari) {
+        showToast('iPhone 用户请使用 Safari 浏览器打开并“添加到主屏幕”以开启推送')
+      } else {
+        showToast('请先点击分享按钮并选择“添加到主屏幕”以开启推送')
+      }
       pushNotificationsEnabled.value = false
       return
     }
 
-    if (pushNotificationsEnabled.value && Notification.permission !== 'granted') {
-      const permission = await Notification.requestPermission()
-      notificationPermissionStatus.value = permission
-      if (permission !== 'granted') {
+    if (pushNotificationsEnabled.value) {
+      if (!('Notification' in window)) {
+        showToast('当前浏览器不支持通知推送')
         pushNotificationsEnabled.value = false
-        if (permission === 'denied') {
-          showToast('权限被拒绝，请在 iPhone 系统设置中手动开启')
-        }
         return
+      }
+
+      if (Notification.permission !== 'granted') {
+        const permission = await Notification.requestPermission()
+        notificationPermissionStatus.value = permission
+        if (permission !== 'granted') {
+          pushNotificationsEnabled.value = false
+          if (permission === 'denied') {
+            showToast(isIOS ? '权限被拒绝，请在 iPhone 系统设置中手动开启' : '通知权限被拒绝')
+          }
+          return
+        }
       }
     }
     
@@ -149,7 +168,8 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
         
         // 从后端动态获取 VAPID 公钥
         const keyRes = await request.get('/api/push/vapid-public-key')
-        const publicKey = keyRes.data?.publicKey || keyRes.data?.data?.publicKey
+        // 统一从 data.data.publicKey 获取
+        const publicKey = keyRes.data?.data?.publicKey || keyRes.data?.publicKey
         
         if (publicKey) {
           const subscription = await registration.pushManager.subscribe({
@@ -164,6 +184,7 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
         }
       } catch (subErr) {
         console.error('推送订阅失败:', subErr)
+        // 不要因为订阅失败就完全阻止设置保存，但在控制台记录
       }
     }
     
@@ -174,9 +195,15 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
     }
     
     localStorage.setItem('notificationSettings', JSON.stringify(settings))
-    await request.post('/api/push/notification-settings', settings)
+    const response = await request.post('/api/push/notification-settings', settings)
     
-    if (showToastOnSuccess) showToast('设置已保存')
+    if (showToastOnSuccess) {
+      if (response.data?.code === 0 || response.data?.status === 'success') {
+        showToast('设置已保存')
+      } else {
+        showToast(response.data?.msg || '保存失败')
+      }
+    }
   } catch (error) {
     console.error('保存通知设置失败:', error)
     if (showToastOnSuccess) showToast('保存失败')

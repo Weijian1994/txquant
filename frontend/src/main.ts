@@ -118,11 +118,14 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
       // 从后端获取VAPID公钥
       try {
         const vapidResponse = await getVapidPublicKey();
-        if (!vapidResponse.data || !vapidResponse.data.publicKey) {
+        // 适配新的 ApiResponse 格式
+        const data = vapidResponse.data;
+        const publicKey = data?.code === 0 ? data.data?.publicKey : (data as any)?.publicKey;
+        
+        if (!publicKey) {
           console.log('获取VAPID公钥失败');
           return;
         }
-        const publicKey = vapidResponse.data.publicKey;
         
         // 获取推送订阅
         try {
@@ -135,10 +138,12 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
           try {
             const response = await subscribePush(subscription);
             
-            if (response.data?.code === 0) {
+            // 适配新的 ApiResponse 格式
+            const resData = response.data;
+            if (resData?.code === 0 || (resData as any)?.status === 'success') {
               console.log('推送订阅成功');
             } else {
-              console.log('推送订阅失败:', response.data?.msg);
+              console.log('推送订阅失败:', resData?.msg || (resData as any)?.message);
             }
           } catch (error) {
             console.error('发送订阅信息失败:', error);

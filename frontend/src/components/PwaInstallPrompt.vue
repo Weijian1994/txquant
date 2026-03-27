@@ -65,12 +65,12 @@ onUnmounted(() => {
     <div class="pwa-install-content">
       <div class="pwa-install-icon">📱</div>
       <div class="pwa-install-text">
-        <h3>添加到主屏幕</h3>
-        <p>点击下方按钮，将天行量化添加到主屏幕，方便快速访问</p>
+        <h3>安装天行量化</h3>
+        <p>将应用安装到桌面或主屏幕，获得更稳定的交易通知和更佳的使用体验。</p>
       </div>
       <div class="pwa-install-buttons">
-        <button class="pwa-install-button" @click="handleInstall">添加到主屏幕</button>
-        <button class="pwa-install-close" @click="handleClose">稍后再说</button>
+        <button class="pwa-install-button" @click="handleInstall">立即安装</button>
+        <button class="pwa-install-close" @click="handleClose">以后再说</button>
       </div>
     </div>
   </div>

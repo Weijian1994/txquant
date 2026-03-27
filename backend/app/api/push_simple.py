@@ -8,6 +8,7 @@ import os
 import base64
 import time
 from datetime import datetime, timedelta
+from app.schemas.common import ApiResponse
 
 # 频率限制存储
 rate_limits: Dict[str, Dict[str, Any]] = {}
@@ -114,7 +115,7 @@ def save_notification_settings():
 load_notification_settings()
 
 
-@router.post("/subscribe")
+@router.post("/subscribe", response_model=ApiResponse)
 def subscribe_to_push(request_data: SubscriptionRequest, request: Request, rate_limit=Depends(check_rate_limit)):
     """订阅推送通知"""
     try:
@@ -127,42 +128,42 @@ def subscribe_to_push(request_data: SubscriptionRequest, request: Request, rate_
         subscriptions[subscription_id] = request_data.subscription.dict()
         
         logger.info(f"订阅成功: {subscription_id}")
-        return {"message": "订阅成功", "status": "success", "id": subscription_id}
+        return ApiResponse(code=0, msg="订阅成功", data={"id": subscription_id})
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"订阅失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"订阅失败: {str(e)}")
+        return ApiResponse(code=500, msg=f"订阅失败: {str(e)}")
 
 
-@router.post("/unsubscribe")
+@router.post("/unsubscribe", response_model=ApiResponse)
 def unsubscribe_from_push(request: Request, rate_limit=Depends(check_rate_limit)):
     """取消订阅推送通知"""
     try:
         # 清除所有订阅信息
         subscriptions.clear()
         logger.info("所有订阅已取消")
-        return {"message": "取消订阅成功", "status": "success"}
+        return ApiResponse(code=0, msg="取消订阅成功")
     except Exception as e:
         logger.error(f"取消订阅失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"取消订阅失败: {str(e)}")
+        return ApiResponse(code=500, msg=f"取消订阅失败: {str(e)}")
 
 
-@router.get("/status")
+@router.get("/status", response_model=ApiResponse)
 def get_subscription_status():
     """获取推送订阅状态"""
     try:
-        return {
+        return ApiResponse(code=0, msg="success", data={
             "isSubscribed": len(subscriptions) > 0,
             "subscriptionCount": len(subscriptions),
             "notification_settings": notification_settings
-        }
+        })
     except Exception as e:
         logger.error(f"获取状态失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"获取状态失败: {str(e)}")
+        return ApiResponse(code=500, msg=f"获取状态失败: {str(e)}")
 
 
-@router.post("/notification-settings")
+@router.post("/notification-settings", response_model=ApiResponse)
 def update_notification_settings(settings: NotificationSettings, request: Request, rate_limit=Depends(check_rate_limit)):
     """更新通知设置"""
     try:
@@ -176,13 +177,13 @@ def update_notification_settings(settings: NotificationSettings, request: Reques
         # 保存到文件
         save_notification_settings()
         logger.info(f"通知设置已更新: {notification_settings}")
-        return {"message": "设置已更新", "status": "success", **notification_settings}
+        return ApiResponse(code=0, msg="设置已更新", data=notification_settings)
     except Exception as e:
         logger.error(f"更新设置失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+        return ApiResponse(code=500, msg=f"更新失败: {str(e)}")
 
 
-@router.get("/vapid-public-key")
+@router.get("/vapid-public-key", response_model=ApiResponse)
 def get_vapid_public_key():
     """获取VAPID公钥 - 返回Base64URL格式"""
     try:
@@ -226,18 +227,21 @@ def get_vapid_public_key():
         
         with open(vapid_file, "r") as f:
             content = f.read()
+            
             private_key_start = content.find("-----BEGIN EC PRIVATE KEY-----")
-            private_key_end = content.find("-----END EC PRIVATE KEY-----")
+            end_tag = "-----END EC PRIVATE KEY-----"
+            private_key_end = content.find(end_tag)
             
             # 如果没找到EC私钥，尝试查找普通私钥格式
             if private_key_start == -1 or private_key_end == -1:
                 private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
-                private_key_end = content.find("-----END PRIVATE KEY-----")
+                end_tag = "-----END PRIVATE KEY-----"
+                private_key_end = content.find(end_tag)
             
             if private_key_start == -1 or private_key_end == -1:
-                raise HTTPException(status_code=500, detail="未找到VAPID私钥")
+                return ApiResponse(code=500, msg="未找到VAPID私钥")
             
-            private_key_pem = content[private_key_start:private_key_end + 26]
+            private_key_pem = content[private_key_start : private_key_end + len(end_tag)]
             
             # 加载私钥以获取公钥
             from cryptography.hazmat.primitives import serialization
@@ -260,13 +264,13 @@ def get_vapid_public_key():
             # 转换为Base64URL格式（Web Push标准）
             public_key_base64url = base64.urlsafe_b64encode(public_bytes).decode('utf-8').rstrip('=')
             
-            return {"publicKey": public_key_base64url}
+            return ApiResponse(code=0, msg="success", data={"publicKey": public_key_base64url})
             
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"获取VAPID公钥失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"获取公钥失败: {str(e)}")
+        return ApiResponse(code=500, msg=f"获取公钥失败: {str(e)}")
 
 
 class PushNotification(BaseModel):
@@ -276,33 +280,36 @@ class PushNotification(BaseModel):
     url: str = "/"
 
 
-@router.post("/send")
+@router.post("/send", response_model=ApiResponse)
 async def send_push_notification(notification: PushNotification, request: Request, rate_limit=Depends(check_rate_limit)):
     """发送推送通知"""
     try:
         if not subscriptions:
-            return {"message": "没有活跃的订阅", "status": "error"}
+            return ApiResponse(code=1, msg="没有活跃的订阅", data=None)
         
         # 从文件读取VAPID私钥
         vapid_file = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "vapid_keys.txt")
         
         if not os.path.exists(vapid_file):
-            raise HTTPException(status_code=500, detail="VAPID密钥文件不存在")
+            return ApiResponse(code=500, msg="VAPID密钥文件不存在")
         
         with open(vapid_file, "r") as f:
             content = f.read()
+            
             private_key_start = content.find("-----BEGIN EC PRIVATE KEY-----")
-            private_key_end = content.find("-----END EC PRIVATE KEY-----")
+            end_tag = "-----END EC PRIVATE KEY-----"
+            private_key_end = content.find(end_tag)
             
             # 如果没找到EC私钥，尝试查找普通私钥格式
             if private_key_start == -1 or private_key_end == -1:
                 private_key_start = content.find("-----BEGIN PRIVATE KEY-----")
-                private_key_end = content.find("-----END PRIVATE KEY-----")
+                end_tag = "-----END PRIVATE KEY-----"
+                private_key_end = content.find(end_tag)
             
             if private_key_start == -1 or private_key_end == -1:
-                raise HTTPException(status_code=500, detail="未找到VAPID私钥")
+                return ApiResponse(code=500, msg="未找到VAPID私钥")
             
-            private_key_pem = content[private_key_start:private_key_end + 26]
+            private_key_pem = content[private_key_start : private_key_end + len(end_tag)]
         
         # 构建通知payload，适配iOS Safari
         # iOS Safari 16.4+ 支持Web Push API，但需要特定的payload格式
@@ -339,18 +346,16 @@ async def send_push_notification(notification: PushNotification, request: Reques
                 error_count += 1
                 logger.error(f"通知发送失败到订阅 {subscription_id}: {str(e)}")
         
-        return {
-            "message": "通知发送完成",
-            "status": "success",
+        return ApiResponse(code=0, msg="通知发送完成", data={
             "success_count": success_count,
             "error_count": error_count
-        }
+        })
         
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"发送通知失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"发送通知失败: {str(e)}")
+        return ApiResponse(code=500, msg=f"发送通知失败: {str(e)}")
 
 
 # 导入json模块
