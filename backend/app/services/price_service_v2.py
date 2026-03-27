@@ -133,14 +133,31 @@ class PriceServiceV2:
                 # 这样即使 TQSDK 连不上，UI 至少能显示最后一次记录的价格，且公式是正确的
                 self._sync_to_db_if_needed_sync()
                 
-                # 4. 如果收盘且无持仓，或者仅仅是收盘
-                if market_closed and not self._has_positions:
-                    # ... (睡眠逻辑)
-                    time.sleep(60)
-                    continue
-                elif market_closed:
-                    # 有持仓但已收盘，睡眠一段时间，但继续循环以维持同步
-                    time.sleep(30)
+                # 4. 处理收盘逻辑
+                if market_closed:
+                    # 如果有持仓，我们依然希望运行价格处理，以获取 K 线兜底价格（解决休市期间价格不准的问题）
+                    if self._has_positions:
+                        if not self._tqapi:
+                            self._init_tqsdk_sync()
+                        
+                        if self._tqapi:
+                            self._update_subscriptions_sync()
+                            # 即使在休市期间，也调用 wait_update 以确保 TQSDK 内部状态同步
+                            try:
+                                self._tqapi.wait_update(deadline=time.time() + 0.5)
+                                self._process_price_updates_sync()
+                            except Exception:
+                                pass
+                        
+                        # 有持仓时，收盘期间每 30 秒更新一次（主要为了维持同步和兜底价）
+                        time.sleep(30)
+                    else:
+                        # 无持仓且收盘，彻底进入睡眠
+                        if self._tqapi:
+                            try: self._tqapi.close()
+                            except: pass
+                            self._tqapi = None
+                        time.sleep(60)
                     continue
 
                 if not self._has_positions:
@@ -252,8 +269,11 @@ class PriceServiceV2:
             for symbol in symbols - self._subscribed_symbols:
                 try:
                     tqsdk_symbol = self._format_tqsdk_symbol(symbol)
+                    # 订阅实时报价
                     self._tqapi.get_quote(tqsdk_symbol)
-                    logger.info(f"订阅行情: {symbol} -> {tqsdk_symbol}")
+                    # 预先订阅 1 分钟 K 线，以便在休市期间或实时报价无效时快速获取最后成交价
+                    self._tqapi.get_kline_serial(tqsdk_symbol, 60, data_length=1)
+                    logger.info(f"订阅行情和K线: {symbol} -> {tqsdk_symbol}")
                 except Exception as e:
                     logger.error(f"订阅行情失败 {symbol}: {e}")
             
@@ -319,19 +339,27 @@ class PriceServiceV2:
                 tqsdk_symbol = self._format_tqsdk_symbol(symbol)
                 quote = self._tqapi.get_quote(tqsdk_symbol)
                 price = 0.0
+                source = "none"
                 
                 # 1. 优先尝试实时最新价
                 if quote and hasattr(quote, 'last_price'):
                     price = float(quote.last_price)
+                    if price == price and price > 0:
+                        source = "TQSDK_QUOTE"
                 
-                # 2. 如果实时价无效 (NaN/0)，尝试 K 线数据 (解决休市重连后的 NaN 问题)
+                # 2. 如果实时价无效 (NaN/0)，尝试从预订阅的 K 线中提取
                 if not (price == price and price > 0):
                     try:
-                        # 获取最后 1 条 1 分钟 K 线
+                        # 尝试获取最近的 1 分钟收盘价
                         klines = self._tqapi.get_kline_serial(tqsdk_symbol, 60, data_length=1)
                         if klines is not None and len(klines) > 0:
-                            price = float(klines.close.iloc[-1])
-                            logger.info(f"合约 {symbol} 通过 K 线获取最后成交价: {price}")
+                            # 只有当 close 字段有效时才使用
+                            k_price = float(klines.close.iloc[-1])
+                            if k_price == k_price and k_price > 0:
+                                price = k_price
+                                source = "TQSDK_KLINE"
+                                # 只有在日志等级为 INFO 时才打印，避免刷屏
+                                logger.info(f"合约 {symbol} 最新价通过 K 线获取成功: {price}")
                     except Exception as e:
                         logger.debug(f"通过 K 线获取 {symbol} 价格失败: {e}")
 
@@ -343,11 +371,12 @@ class PriceServiceV2:
                     
                     if alt_price == alt_price and alt_price > 0:
                         price = alt_price
-                        logger.info(f"合约 {symbol} 使用昨收/昨结作为兜底: {price}")
+                        source = "TQSDK_SETTLEMENT"
+                        logger.info(f"合约 {symbol} 实时/K线均无效，使用昨收/昨结作为兜底: {price}")
 
                 # 4. 写入缓存并发布更新
                 if price == price and price > 0:
-                    price_data = {"price": price, "timestamp": time.time(), "source": "TQSDK", "symbol": symbol}
+                    price_data = {"price": price, "timestamp": time.time(), "source": source, "symbol": symbol}
                     cache.set(f"price:{symbol}", price_data, expire=price_expire)
                     
                     # 同时存一份简洁代码的 Key，确保兼容性
@@ -357,7 +386,7 @@ class PriceServiceV2:
                         
                     cache.publish("price:updates", price_data)
                 else:
-                    logger.debug(f"合约 {symbol} 暂无可用价格数据 (last_price={quote.last_price if quote else 'N/A'})")
+                    logger.debug(f"合约 {symbol} 暂无任何有效价格数据 (last_price={quote.last_price if quote else 'N/A'})")
             except Exception as e:
                 logger.debug(f"处理价格更新失败 {symbol}: {e}")
 
