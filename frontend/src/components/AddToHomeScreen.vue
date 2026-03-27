@@ -2,10 +2,17 @@
 import { ref, onMounted } from 'vue'
 
 const showGuide = ref(false)
+let nativePromptSupported = false
+
+// 监听原生安装事件，如果支持则不显示手动引导
+window.addEventListener('beforeinstallprompt', () => {
+  nativePromptSupported = true
+  showGuide.value = false
+})
 
 onMounted(() => {
   // 检查是否是iOS设备
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream
   
   // 检查是否已经添加到主屏幕 (适配 iOS 和 Android)
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone
@@ -18,17 +25,21 @@ onMounted(() => {
   // 检查是否已经在展示过引导
   const hasShownGuide = localStorage.getItem('addToHomeScreenShown')
   
-  // 检查是否是Safari浏览器（iOS上唯一支持 PWA 的浏览器环境）
+  // 检查是否是Safari浏览器
   const isSafari = /^((?!chrome|android|CriOS|FxiOS|EdgiOS).)*safari/i.test(navigator.userAgent)
   
-  // 检查是否在微信或其他 WebView 中（这些环境不支持 PWA 安装）
+  // 检查是否在微信或其他 WebView 中
   const isWebView = /MicroMessenger|QQ|Alipay/i.test(navigator.userAgent)
   
-  // 只有在iOS设备上，且是Safari环境，且未添加到主屏幕，且未在WebView中，且未显示过引导时才显示
-  if (isIOS && isSafari && !isWebView && !isStandalone && !hasShownGuide) {
-    // 延迟显示，让用户先看到首页内容
+  // 只有在满足以下所有条件时才显示：
+  // 1. iOS设备 2. Safari浏览器 3. 非WebView 4. 未安装 5. 未显示过引导 6. 浏览器不支持原生安装提示
+  if (isIOS && isSafari && !isWebView && !isStandalone && !hasShownGuide && !nativePromptSupported) {
+    // 延迟显示，避开页面初次渲染
     setTimeout(() => {
-      showGuide.value = true
+      // 再次检查原生安装支持情况
+      if (!nativePromptSupported) {
+        showGuide.value = true
+      }
     }, 5000)
   }
 })
