@@ -857,7 +857,7 @@ function toggleAssetVisibility() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .asset-row:last-child {
@@ -865,7 +865,7 @@ function toggleAssetVisibility() {
 }
 
 .asset-label {
-  font-size: 14px;
+  font-size: 15px;
   color: var(--color-text-muted);
   font-weight: 500;
 }
@@ -879,7 +879,7 @@ function toggleAssetVisibility() {
 }
 
 .asset-value {
-  font-size: 22px;
+  font-size: 24px;
   color: var(--color-text-primary);
   letter-spacing: -0.5px;
   transition: all var(--transition-normal);
@@ -898,8 +898,8 @@ function toggleAssetVisibility() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
-  padding-bottom: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
   border-bottom: 1px solid rgba(37, 99, 235, 0.1);
 }
 
@@ -1253,6 +1253,7 @@ function toggleAssetVisibility() {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-height: 240px;
   /* 在大屏幕上使用双列布局 */
   @media (min-width: 768px) {
     display: grid;
@@ -1901,19 +1902,23 @@ function toggleAssetVisibility() {
   .mode-tag {
     padding: 6px 14px;
     font-size: 13px;
-    margin-bottom: 16px;
+    margin-bottom: 6px;
   }
   
   .asset-card {
     padding: 14px;
     margin-bottom: 10px;
   }
-  
+
+  .asset-title {
+    font-size: 16px;
+  }
+
   .asset-value,
   .asset-value.total-value,
   .asset-value.profit-positive,
   .asset-value.profit-negative {
-    font-size: 18px !important;
+    font-size: 20px !important;
   }
   
   .card {

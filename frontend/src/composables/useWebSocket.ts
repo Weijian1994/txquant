@@ -71,6 +71,7 @@ export function useWebSocket(
     if (status.value !== 'error' && reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
       status.value = 'error'
       onStatusChange?.('error')
+      isReconnecting = false
     }
   }
 
@@ -84,8 +85,12 @@ export function useWebSocket(
       isOnline.value = online
       console.log(`网络状态变化: ${online ? '在线' : '离线'}`)
       
-      if (online && status.value === 'disconnected' && !isReconnecting) {
+      if (online) {
         console.log('网络恢复，尝试重新连接 WebSocket')
+        // 无论当前状态如何，网络恢复时都尝试重新连接
+        // 重置重连参数，避免之前的失败影响
+        nextDelay = MIN_DELAY
+        reconnectAttempts = 0
         connect()
       }
     }
@@ -124,6 +129,7 @@ export function useWebSocket(
       console.warn('网络离线，等待网络恢复后再连接')
       status.value = 'disconnected'
       onStatusChange?.('disconnected')
+      isReconnecting = false
       return
     }
 
@@ -214,6 +220,18 @@ export function useWebSocket(
           ws = null
           stopHeartbeat()
           isReconnecting = false
+          
+          // 尝试重连
+          if (reconnectTimer != null) return
+          if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+            reconnectAttempts++
+            console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms`)
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null
+              connect()
+              nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
+            }, nextDelay)
+          }
           return
         }
         handleError()

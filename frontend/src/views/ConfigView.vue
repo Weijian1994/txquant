@@ -104,6 +104,28 @@ function handleFocusOut() {
   activeInput.value = null
 }
 
+// 滚动元素到可见区域
+function scrollToVisible(event: FocusEvent) {
+  const target = event.target as HTMLElement
+  if (!target) return
+  
+  // iOS 需要更长的延迟等待键盘完全弹出
+  setTimeout(() => {
+    const rect = target.getBoundingClientRect()
+    const keyboardHeight = 300 // 预估键盘高度
+    const viewportHeight = window.innerHeight
+    
+    // 如果输入框被键盘遮挡，手动滚动
+    if (rect.bottom > viewportHeight - keyboardHeight) {
+      const scrollTop = window.pageYOffset + rect.top - (viewportHeight - keyboardHeight) + 100
+      window.scrollTo({
+        top: scrollTop,
+        behavior: 'smooth'
+      })
+    }
+  }, 300)
+}
+
 function step(value: number, delta: number, min: number, max: number) {
   const v = value + delta
   return Math.min(max, Math.max(min, Math.round(v * 10) / 10))
@@ -636,27 +658,27 @@ watch([showPassword, showAddModal], (values) => {
     <button class="btn-secondary" @click="openAdd">+ 添加品种</button>
 
     <div class="card risk-card">
-      <div class="risk-header">⚡ 风控设置</div>
+      <div class="risk-header">
+        ⚡ 风控设置
+        <span class="risk-tip-icon" title="风险等级计算说明" @touchstart="showRiskTip($event)" @touchend="hideRiskTip($event)">
+          ?
+          <div class="risk-tip-content">
+            <div class="risk-tip-title">风险等级计算说明</div>
+            <div class="risk-tip-item">• 股票最大持仓：最高30分，持仓越大风险越高</div>
+            <div class="risk-tip-item">• 期货最大持仓：最高40分，持仓越大风险越高</div>
+            <div class="risk-tip-item">• 每日亏损限额：最高30分，限额越小风险越高</div>
+            <div class="risk-tip-item">• 品种数量：最多10分，超过5个品种后风险增加</div>
+            <div class="risk-tip-title mt-2">风险等级含义</div>
+            <div class="risk-tip-item">• 低风险：<30分，建议保守型投资者</div>
+            <div class="risk-tip-item">• 中风险：30-60分，建议稳健型投资者</div>
+            <div class="risk-tip-item">• 高风险：60-80分，建议激进型投资者</div>
+            <div class="risk-tip-item">• 极高风险：>80分，不建议普通投资者</div>
+          </div>
+        </span>
+      </div>
       <!-- 风险等级指示 -->
       <div class="risk-level-indicator">
-        <div class="risk-level-label">
-          风险等级:
-          <span class="risk-tip-icon" title="风险等级计算说明" @touchstart="showRiskTip($event)" @touchend="hideRiskTip($event)">
-            ?
-            <div class="risk-tip-content">
-              <div class="risk-tip-title">风险等级计算说明</div>
-              <div class="risk-tip-item">• 股票最大持仓：最高30分，持仓越大风险越高</div>
-              <div class="risk-tip-item">• 期货最大持仓：最高40分，持仓越大风险越高</div>
-              <div class="risk-tip-item">• 每日亏损限额：最高30分，限额越小风险越高</div>
-              <div class="risk-tip-item">• 品种数量：最多10分，超过5个品种后风险增加</div>
-              <div class="risk-tip-title mt-2">风险等级含义</div>
-              <div class="risk-tip-item">• 低风险：<30分，建议保守型投资者</div>
-              <div class="risk-tip-item">• 中风险：30-60分，建议稳健型投资者</div>
-              <div class="risk-tip-item">• 高风险：60-80分，建议激进型投资者</div>
-              <div class="risk-tip-item">• 极高风险：>80分，不建议普通投资者</div>
-            </div>
-          </span>
-        </div>
+        <div class="risk-level-label">风险等级</div>
         <div class="risk-level-content">
           <div class="risk-level-bars">
             <div 
@@ -677,6 +699,7 @@ watch([showPassword, showAddModal], (values) => {
           min="1"
           max="100"
           class="risk-input"
+          @focus="scrollToVisible"
         />
         <div class="risk-preview" v-if="riskConfig.max_position_stock">
           约 {{ riskConfig.max_position_stock * 100 }} 股
@@ -690,6 +713,7 @@ watch([showPassword, showAddModal], (values) => {
           min="1"
           max="100"
           class="risk-input"
+          @focus="scrollToVisible"
         />
         <div class="risk-preview" v-if="riskConfig.max_position_future">
           {{ riskConfig.max_position_future }} 张合约
@@ -703,6 +727,7 @@ watch([showPassword, showAddModal], (values) => {
           min="0"
           step="100"
           class="risk-input"
+          @focus="scrollToVisible"
         />
         <div class="risk-preview" v-if="riskConfig.daily_loss_limit">
           停止交易
@@ -1302,15 +1327,16 @@ watch([showPassword, showAddModal], (values) => {
   font-weight: 500;
   white-space: nowrap;
   flex: 0 0 auto;
-  min-width: 90px;
+  min-width: 60px;
 }
 
 .risk-level-content {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+  margin-left: -4px;
 }
 
 .risk-level-bars {
@@ -1319,7 +1345,7 @@ watch([showPassword, showAddModal], (values) => {
   background: #f3f4f6;
   border-radius: 4px;
   overflow: hidden;
-  min-width: 150px;
+  min-width: 140px;
 }
 
 .risk-level-bar {
@@ -1341,12 +1367,12 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .risk-level-text {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: #6b7280;
   white-space: nowrap;
   flex: 0 0 auto;
-  min-width: 70px;
+  min-width: 50px;
   text-align: right;
 }
 
@@ -1369,22 +1395,25 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .risk-tip-content {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  margin-top: 8px;
-  width: 280px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 300px;
+  max-width: 90vw;
+  max-height: 70vh;
+  overflow-y: auto;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
-  padding: 12px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  z-index: 1000;
+  padding: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  z-index: 10000;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.2s ease, visibility 0.2s ease;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 1.5;
   text-align: left;
 }
 
@@ -1714,7 +1743,7 @@ select.modal-input:hover {
 
 /* 键盘唤起时的样式 */
 .page.keyboard-active {
-  padding-bottom: 16px;
+  padding-bottom: 300px;
 }
 
 /* 优化输入框样式 */
@@ -1861,7 +1890,7 @@ select {
   }
   
   .risk-input {
-    padding: 8px 10px;
+    padding: 6px 10px;
     font-size: 14px;
   }
   

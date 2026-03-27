@@ -530,7 +530,7 @@
   border: 1px solid var(--color-border);
   border-radius: 10px;
   font-size: 14px;
-  background: var(--color-bg-light);
+  background: #ffffff;
   transition: all var(--transition-normal);
   -webkit-appearance: none;
   -moz-appearance: none;

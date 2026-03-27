@@ -50,6 +50,16 @@ async function syncSymbols() {
   }
 }
 
+// 切换品种选择
+function toggleSymbol(code: string) {
+  const index = selectedSymbols.value.indexOf(code)
+  if (index > -1) {
+    selectedSymbols.value.splice(index, 1)
+  } else {
+    selectedSymbols.value.push(code)
+  }
+}
+
 function validateDates() {
   if (!startDate.value) {
     dateError.value = true
@@ -208,17 +218,20 @@ async function onDownloadCsv() {
       <div class="modal-field">
         <div class="modal-label" style="display: flex; justify-content: space-between;">
           <span>选择品种</span>
-          <span style="color:#2563eb; font-size:13px; cursor:pointer;" @click="syncSymbols">↻ 从品种配置同步</span>
+          <span style="color:#2563eb; font-size:14px; cursor:pointer; display: flex; align-items: center; gap: 4px;" @click="syncSymbols"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: flex; align-items: center; justify-content: center;"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg> 从品种配置同步</span>
         </div>
-        <select v-model="selectedSymbols" multiple class="modal-select" style="height: 120px;">
-          <option
+        <div class="symbol-select-container">
+          <div
             v-for="s in strategyStore.config.symbols"
             :key="s.code"
-            :value="s.code"
+            class="symbol-option"
+            :class="{ 'symbol-option-selected': selectedSymbols.includes(s.code) }"
+            @click="toggleSymbol(s.code)"
           >
-            {{ s.code }}
-          </option>
-        </select>
+            <span class="symbol-checkbox"></span>
+            <span class="symbol-label">{{ s.code }}</span>
+          </div>
+        </div>
         <div style="font-size:12px; color:#64748b; margin-top:4px; line-height:1.4;">已从品种配置同步 <span id="symbolCount">{{ strategyStore.config.symbols.length }}</span> 个品种</div>
       </div>
       <div class="modal-field">
@@ -370,7 +383,7 @@ async function onDownloadCsv() {
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   font-size: 14px;
-  background: #f8fafc;
+  background: #ffffff;
   transition: all 0.2s ease;
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -396,31 +409,86 @@ async function onDownloadCsv() {
 
 /* 日期输入框样式 */
 input[type="date"] {
-  background: #f8fafc;
+  background: #ffffff;
   padding-right: 14px;
+}
+
+/* iOS 日期输入框文字左对齐 */
+input::-webkit-date-and-time-value {
   text-align: left;
 }
 
-/* 选择框 */
-.modal-select {
+/* 品种选择容器 */
+.symbol-select-container {
   width: 100%;
-  padding: 12px 14px;
+  height: 140px;
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  font-size: 14px;
-  background: #f8fafc;
-  transition: all 0.2s ease;
-  -webkit-appearance: none;
-  -moz-appearance: none;
-  appearance: none;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  height: 120px;
+  border-radius: 10px;
+  background: #ffffff;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02);
-  position: relative;
-  z-index: 1;
+}
+
+/* 品种选项 */
+.symbol-option {
+  display: flex;
+  align-items: center;
+  padding: 7px 14px;
   cursor: pointer;
+  transition: all 0.15s ease;
+  border-bottom: 1px solid #f8fafc;
+}
+
+.symbol-option:last-child {
+  border-bottom: none;
+}
+
+.symbol-option:active {
+  background-color: #f1f5f9;
+}
+
+.symbol-option-selected {
+  background-color: #eff6ff;
+}
+
+.symbol-checkbox {
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #cbd5e1;
+  border-radius: 4px;
+  background: #ffffff;
+  transition: all 0.15s ease;
+}
+
+.symbol-option-selected .symbol-checkbox {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.symbol-checkbox::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.symbol-option-selected .symbol-checkbox::after {
+  opacity: 1;
+}
+
+.symbol-label {
+  font-size: 15px;
+  color: #334155;
+  font-weight: 500;
 }
 
 .modal-select:focus {

@@ -429,7 +429,7 @@ async function onPwdConfirm(login_pwd: string) {
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   font-size: 14px;
-  background: #f8fafc;
+  background: #ffffff;
   transition: all 0.2s ease;
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -493,7 +493,7 @@ async function onPwdConfirm(login_pwd: string) {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   font-size: var(--font-size-md);
-  background: var(--color-bg-lighter);
+  background: #ffffff;
   transition: all var(--transition-normal);
   -webkit-appearance: none;
   -moz-appearance: none;

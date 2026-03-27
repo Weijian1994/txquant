@@ -224,13 +224,40 @@ function urlBase64ToUint8Array(base64String: string) {
   return outputArray
 }
 
+// 防抖定时器
+let saveNotificationTimer: ReturnType<typeof setTimeout> | null = null
+let isSavingNotification = false
+
 // 只有在手动点击时才触发保存并显示 Toast
 function handlePushToggle() {
-  saveNotificationSettings(true)
+  debounceSaveNotificationSettings(true)
 }
 
 function handleSettingChange() {
-  saveNotificationSettings(true)
+  debounceSaveNotificationSettings(true)
+}
+
+// 防抖保存通知设置
+function debounceSaveNotificationSettings(showToastOnSuccess = false) {
+  // 清除之前的定时器
+  if (saveNotificationTimer) {
+    clearTimeout(saveNotificationTimer)
+  }
+  
+  // 设置新的定时器，延迟 500ms 执行保存
+  saveNotificationTimer = setTimeout(async () => {
+    // 如果正在保存中，跳过本次请求
+    if (isSavingNotification) {
+      return
+    }
+    
+    isSavingNotification = true
+    try {
+      await saveNotificationSettings(showToastOnSuccess)
+    } finally {
+      isSavingNotification = false
+    }
+  }, 500)
 }
 
 // 缓存计算结果
@@ -1778,6 +1805,11 @@ input:checked + .slider:before {
     -webkit-appearance: none;
   }
   
+  /* iOS 日期输入框文字左对齐 */
+  input::-webkit-date-and-time-value {
+    text-align: left;
+  }
+  
   /* Improve button tap area */
   .menu-item,
   .compliance-tab,
@@ -1947,7 +1979,7 @@ input:checked + .slider:before {
   }
   
   .btn-secondary {
-    padding: var(--space-sm);
+    padding: 8px;
     font-size: var(--font-size-sm);
     margin-top: var(--space-sm);
   }

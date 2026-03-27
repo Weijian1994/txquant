@@ -556,7 +556,8 @@ html {
   padding: var(--space-md) var(--space-lg);
   font-size: var(--font-size-md);
   min-width: 120px;
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(0, 0, 0, 0.85) !important;
+  color: white !important;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow: var(--shadow-lg);
@@ -564,23 +565,27 @@ html {
 }
 
 .van-toast--text {
-  background: rgba(0, 0, 0, 0.85);
-  color: white;
+  background: rgba(0, 0, 0, 0.85) !important;
+  color: white !important;
 }
 
 .van-toast--success {
-  background: rgba(56, 161, 105, 0.9);
-  color: white;
+  background: rgba(56, 161, 105, 0.9) !important;
+  color: white !important;
 }
 
 .van-toast--fail {
-  background: rgba(229, 62, 62, 0.9);
-  color: white;
+  background: rgba(229, 62, 62, 0.9) !important;
+  color: white !important;
 }
 
 .van-toast--loading {
-  background: rgba(0, 0, 0, 0.85);
-  color: white;
+  background: rgba(0, 0, 0, 0.85) !important;
+  color: white !important;
+}
+
+.van-toast__text {
+  color: white !important;
 }
 
 .van-toast__icon {
@@ -759,7 +764,7 @@ select {
   height: 50px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  background: var(--color-bg-lighter);
+  background: #ffffff;
   transition: all var(--transition-normal);
   box-sizing: border-box;
   -webkit-appearance: none;
