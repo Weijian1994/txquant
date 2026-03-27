@@ -82,12 +82,12 @@ function closeGuide() {
       </div>
       <div class="benefits">
         <div class="benefit-item">
-          <span class="benefit-icon">🚀</span>
-          <span class="benefit-text">毫秒级成交通知</span>
-        </div>
-        <div class="benefit-item">
           <span class="benefit-icon">📈</span>
           <span class="benefit-text">盈亏实时预警</span>
+        </div>
+        <div class="benefit-item">
+          <span class="benefit-icon">🚀</span>
+          <span class="benefit-text">实时成交通知</span>
         </div>
         <div class="benefit-item">
           <span class="benefit-icon">🔋</span>

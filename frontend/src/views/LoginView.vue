@@ -49,14 +49,7 @@ async function handleLogin() {
     await userStore.login(username.value, password.value)
     showToast('登录成功')
     
-    // 异步请求推送通知权限，不阻塞跳转
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.ready.then(registration => {
-        requestNotificationPermission(registration)
-      }).catch(err => {
-        console.error('ServiceWorker ready error:', err)
-      })
-    }
+    // 移除自动请求通知权限，改为在用户手动开启推送时请求
     
     router.replace('/home')
   } catch (e: unknown) {
