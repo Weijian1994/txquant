@@ -209,9 +209,6 @@ class PriceServiceV2:
                 
         except Exception as e:
             logger.error(f"价格服务 V2 线程运行错误: {e}")
-                
-        except Exception as e:
-            logger.error(f"价格服务 V2 线程运行错误: {e}")
 
     def _check_should_run_sync(self):
         """同步版检查是否应该运行"""
