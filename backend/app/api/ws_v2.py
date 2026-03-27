@@ -291,8 +291,12 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 symbol = pos_data.get("symbol", "")
                 if symbol:
                     symbols_to_fetch.add(symbol)
-                    symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
-                    symbols_to_fetch.add(symbol_code)
+                    # 添加可能的变体 Key
+                    if '.' in symbol:
+                        symbols_to_fetch.add(symbol.split('.')[1])
+                        symbols_to_fetch.add(symbol.split('.')[-1])
+                    else:
+                        symbols_to_fetch.add(symbol)
         
         # 批量获取价格
         price_map = {}
@@ -317,8 +321,9 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 key = f"{symbol_code}_{direction}_{mode}"
                 
                 # 从预取的 price_map 获取最新价格
-                price_data = price_map.get(symbol) or price_map.get(symbol_code)
-                current_price = price_data.get("price") if price_data else pos_data.get("current_price")
+                # 兼容多种 Key 格式：全代码、简洁代码、以及 symbol_code
+                price_data = price_map.get(symbol) or price_map.get(symbol_code) or price_map.get(symbol.split('.')[-1])
+                current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else pos_data.get("current_price")
                 
                 # 判断资产类型
                 is_stock = False
