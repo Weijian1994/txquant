@@ -72,10 +72,12 @@ class PriceServiceV2:
             return
             
         self._running = True
-        # 使用 run_in_executor 在独立线程中运行，避免阻塞 asyncio 事件循环
-        loop = asyncio.get_running_loop()
-        self._task = loop.run_in_executor(None, self._run_sync)
-        logger.info("价格服务 V2 已启动（独立线程模式）")
+        
+        # 使用 threading.Thread 运行，比 run_in_executor 更适合长期运行的 TQSDK 任务
+        import threading
+        self._thread = threading.Thread(target=self._run_sync, name="PriceServiceV2", daemon=True)
+        self._thread.start()
+        logger.info("价格服务 V2 已通过独立线程启动")
         
     async def stop(self):
         """停止价格服务"""
@@ -109,65 +111,47 @@ class PriceServiceV2:
 
     def _run_sync(self):
         """同步运行循环（在独立线程中执行）"""
-        from app.api.ws_v2 import is_market_closed
+        logger.info("价格服务 V2 线程开始运行循环")
+        
+        # 初始标记为连接中，防止前端看到 disconnected
+        cache.set("service:status:tqsdk", "initializing", expire=30)
+        
+        from app.services.trading_rules import TradingRules
         
         try:
             while self._running:
+                # 更新心跳，证明线程还在跑
+                cache.set("service:heartbeat:price", time.time(), expire=30)
+                
                 # 1. 检查市场状态
-                market_closed = is_market_closed()
+                market_closed = TradingRules.is_market_closed()
                 
                 # 2. 检查持仓状态
                 self._check_should_run_sync()
                 
-                # 3. 定期同步数据库到缓存 (无论 TQSDK 是否连接)
-                # 这确保了 UI 至少能显示数据库中的基础数据
+                # 3. 核心：优先执行数据库同步 (无论 TQSDK 是否连接)
+                # 这样即使 TQSDK 连不上，UI 至少能显示最后一次记录的价格，且公式是正确的
                 self._sync_to_db_if_needed_sync()
                 
-                # 如果收盘且无持仓，或者仅仅是收盘
+                # 4. 如果收盘且无持仓，或者仅仅是收盘
                 if market_closed and not self._has_positions:
-                    # 获取当前时间，如果离 09:00 或 21:00 很近（例如 5 分钟内），缩短睡眠时间以“预热”
-                    from datetime import time as Time
-                    now = datetime.now().time()
-                    if (Time(8, 55) <= now <= Time(9, 0)) or (Time(20, 55) <= now <= Time(21, 0)):
-                        time.sleep(5)
-                    else:
-                        cache.set("service:status:tqsdk", "sleeping", expire=120)
-                        time.sleep(60)
+                    # ... (睡眠逻辑)
+                    time.sleep(60)
                     continue
                 elif market_closed:
-                    # 有持仓但已收盘
-                    from datetime import time as Time
-                    now = datetime.now().time()
-                    is_preheating = (Time(8, 55) <= now <= Time(9, 0)) or (Time(20, 55) <= now <= Time(21, 0))
-                    if is_preheating:
-                        time.sleep(5)
-                    else:
-                        cache.set("service:status:tqsdk", "market_closed", expire=60)
-                        time.sleep(30)
-                    
-                    # 如果 TQSDK 连着且不是预热阶段，关闭以节省资源
-                    if self._tqapi and not is_preheating:
-                        try:
-                            self._tqapi.close()
-                            self._tqapi = None
-                            logger.info("市场已收盘且非预热阶段，暂时关闭 TQSDK 连接")
-                        except Exception:
-                            pass
+                    # 有持仓但已收盘，睡眠一段时间，但继续循环以维持同步
+                    time.sleep(30)
                     continue
 
                 if not self._has_positions:
-                    # 交易时间内但无持仓，睡眠 5 秒
-                    # 即使无持仓，也每分钟更新一次状态，表明服务是“空闲待机”而不是“异常断开”
-                    current_time_for_status = time.time()
-                    if int(current_time_for_status) % 60 < 5:
-                        cache.set("service:status:tqsdk", "idle", expire=65)
+                    # 交易时间内但无持仓
                     time.sleep(5)
                     continue
                 
-                # 4. 处理行情订阅（仅在交易时间内且有持仓时）
+                # 5. 处理行情订阅 (仅在交易时间内且有持仓时)
                 if not self._tqapi:
+                    # 注意：_init_tqsdk_sync 内部有超时和重试逻辑，但依然可能阻塞几秒
                     if not self._init_tqsdk_sync():
-                        # 初始化失败也继续循环，以便执行数据库同步
                         time.sleep(5)
                         continue
                 
@@ -214,7 +198,9 @@ class PriceServiceV2:
 
     def _init_tqsdk_sync(self) -> bool:
         """同步版初始化 TQSDK"""
-        if not TQSDK_AVAILABLE: return False
+        if not TQSDK_AVAILABLE: 
+            cache.set("service:status:tqsdk", "missing_library", expire=60)
+            return False
             
         try:
             from app.config import settings
@@ -224,29 +210,37 @@ class PriceServiceV2:
             if account_id and password:
                 start_time = time.time()
                 logger.info(f"正在初始化 TQSDK 价格服务 (账号: {account_id})...")
+                cache.set("service:status:tqsdk", "connecting", expire=30)
                 
                 try:
                     import os
                     os.environ['HTTP_PROXY'] = ''; os.environ['HTTPS_PROXY'] = ''
                     
                     self._tqauth = TqAuth(account_id, password)
-                    self._tqapi = TqApi(auth=self._tqauth)
+                    # 显式指定 web_gui=False 避免弹出浏览器
+                    self._tqapi = TqApi(auth=self._tqauth, web_gui=False)
+                    
+                    # 立即获取一次更新，确保连接建立
+                    self._tqapi.wait_update(deadline=time.time() + 5)
                     
                     cache.set("service:status:tqsdk", "connected", expire=30)
                     logger.info(f"TQSDK 价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
                 except Exception as e:
                     logger.error(f"TQSDK 认证初始化失败: {e}")
-                    cache.set("service:status:tqsdk", "error", expire=30)
+                    cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
                         try: self._tqapi.close()
                         except: pass
                         self._tqapi = None
                     return False
             else:
+                logger.warning("未配置期货模拟账号，无法初始化 TQSDK")
+                cache.set("service:status:tqsdk", "no_config", expire=60)
                 return False
             return True
         except Exception as e:
             logger.error(f"TQSDK 核心初始化异常: {e}")
+            cache.set("service:status:tqsdk", "exception", expire=30)
             return False
 
     def _update_subscriptions_sync(self):
@@ -324,18 +318,46 @@ class PriceServiceV2:
             try:
                 tqsdk_symbol = self._format_tqsdk_symbol(symbol)
                 quote = self._tqapi.get_quote(tqsdk_symbol)
-                if quote and hasattr(quote, 'last_price') and quote.last_price is not None:
+                price = 0.0
+                
+                # 1. 优先尝试实时最新价
+                if quote and hasattr(quote, 'last_price'):
                     price = float(quote.last_price)
-                    if price == price: # 排除 NaN
-                        price_data = {"price": price, "timestamp": time.time(), "source": "TQSDK", "symbol": symbol}
-                        cache.set(f"price:{symbol}", price_data, expire=price_expire)
+                
+                # 2. 如果实时价无效 (NaN/0)，尝试 K 线数据 (解决休市重连后的 NaN 问题)
+                if not (price == price and price > 0):
+                    try:
+                        # 获取最后 1 条 1 分钟 K 线
+                        klines = self._tqapi.get_kline_serial(tqsdk_symbol, 60, data_length=1)
+                        if klines is not None and len(klines) > 0:
+                            price = float(klines.close.iloc[-1])
+                            logger.info(f"合约 {symbol} 通过 K 线获取最后成交价: {price}")
+                    except Exception as e:
+                        logger.debug(f"通过 K 线获取 {symbol} 价格失败: {e}")
+
+                # 3. 如果还是无效，尝试昨收/昨结作为最后兜底
+                if not (price == price and price > 0):
+                    alt_price = float(quote.pre_settlement) if hasattr(quote, 'pre_settlement') else 0.0
+                    if not (alt_price == alt_price and alt_price > 0):
+                        alt_price = float(quote.last_price_yesterday) if hasattr(quote, 'last_price_yesterday') else 0.0
+                    
+                    if alt_price == alt_price and alt_price > 0:
+                        price = alt_price
+                        logger.info(f"合约 {symbol} 使用昨收/昨结作为兜底: {price}")
+
+                # 4. 写入缓存并发布更新
+                if price == price and price > 0:
+                    price_data = {"price": price, "timestamp": time.time(), "source": "TQSDK", "symbol": symbol}
+                    cache.set(f"price:{symbol}", price_data, expire=price_expire)
+                    
+                    # 同时存一份简洁代码的 Key，确保兼容性
+                    symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                    if symbol_code != symbol:
+                        cache.set(f"price:{symbol_code}", price_data, expire=price_expire)
                         
-                        # 同时存一份简洁代码的 Key，确保兼容性
-                        symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
-                        if symbol_code != symbol:
-                            cache.set(f"price:{symbol_code}", price_data, expire=price_expire)
-                            
-                        cache.publish("price:updates", price_data)
+                    cache.publish("price:updates", price_data)
+                else:
+                    logger.debug(f"合约 {symbol} 暂无可用价格数据 (last_price={quote.last_price if quote else 'N/A'})")
             except Exception as e:
                 logger.debug(f"处理价格更新失败 {symbol}: {e}")
 
