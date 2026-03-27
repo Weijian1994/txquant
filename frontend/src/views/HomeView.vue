@@ -1,24 +1,19 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { showToast, Collapse, CollapseItem } from 'vant'
+import { showToast } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
 import { getPositions, closePositions, getDashboardData } from '../api/user'
-import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/strategy'
+import { startAllStrategies, pauseAllStrategies } from '../api/strategy'
 import { useLoading } from '../composables/useLoading'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useUserStore } from '../stores/user'
 import { useAccountStore } from '../stores/account'
-
-// 路由实例
-const router = useRouter()
 
 // 使用 store
 const userStore = useUserStore()
 const accountStore = useAccountStore()
 
 // 状态变量
-const modeLabel = ref('期货模拟') // 交易模式标签
 const totalAsset = computed(() => accountStore.totalAsset) // 总资产
 const todayPnl = computed(() => accountStore.todayPnl) // 今日盈亏
 const strategyStatus = ref<'running' | 'paused'>('paused') // 策略状态
@@ -34,18 +29,16 @@ const error = ref('') // 错误信息
 const wsStatus = computed(() => accountStore.wsStatus) // WebSocket连接状态
 const positionListRef = ref<HTMLElement | null>(null) // 持仓列表引用
 // 从localStorage读取用户偏好，默认显示密文
-const showAsset = ref(() => {
-  const saved = localStorage.getItem('showAsset')
-  return saved ? JSON.parse(saved) : false
-})
+const saved = localStorage.getItem('showAsset')
+const showAsset = ref<boolean>(saved ? JSON.parse(saved) : false)
 
 // 虚拟滚动相关
-const itemsPerPage = ref(10) // 每页显示的持仓数量
+const itemsPerPage = ref(12) // 每页显示的持仓数量，增加一些缓冲区
 const startIndex = ref(0) // 开始索引
 const endIndex = ref(itemsPerPage.value) // 结束索引
 
 // 加载状态管理
-const { isLoading: loading, showLoading, hideLoading, withLoading } = useLoading()
+const { isLoading: loading, withLoading } = useLoading()
 
 // 交易模式映射
 const modeMap: Record<string, string> = {
@@ -113,18 +106,6 @@ watch(() => userStore.token, (newToken) => {
   }
 })
 
-async function refreshStrategyStatus() {
-  try {
-    const r = await getStrategies()
-    if (r.data?.code === 0 && r.data?.data?.status) {
-      strategyStatus.value = r.data.data.status === 'running' ? 'running' : 'paused'
-    }
-  } catch (error) {
-    console.error('刷新策略状态失败:', error)
-  }
-  return strategyStatus.value
-}
-
 async function refreshPositions() {
   try {
     const r = await getPositions()
@@ -190,6 +171,10 @@ function togglePositionSelect(symbol: string, direction: string) {
 // 展开/折叠状态
 const expandedPositions = ref<string[]>([])
 
+// 排序相关
+const sortBy = ref<'pnl' | 'symbol' | 'none'>('none') // 排序方式
+const sortOrder = ref<'asc' | 'desc'>('desc') // 排序顺序
+
 // 切换展开/折叠状态
 function togglePositionExpand(symbol: string, direction: string) {
   const key = `${symbol}_${direction}`
@@ -201,9 +186,21 @@ function togglePositionExpand(symbol: string, direction: string) {
   }
 }
 
+// 切换排序方式
+function toggleSort(by: 'pnl' | 'symbol' | 'none') {
+  if (sortBy.value === by) {
+    // 切换排序顺序
+    sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    // 切换排序方式，默认降序
+    sortBy.value = by
+    sortOrder.value = 'desc'
+  }
+}
+
 // 使用计算属性缓存持仓盈亏信息
 const positionData = computed(() => {
-  return positions.value.map(pos => {
+  const mappedData = positions.value.map(pos => {
     const pnl = pos.unrealized_pnl
     const pnlPercent = pos.pnl_percent
     
@@ -220,6 +217,23 @@ const positionData = computed(() => {
       pnlPercentText
     }
   })
+
+  // 排序逻辑
+  if (sortBy.value === 'pnl') {
+    return [...mappedData].sort((a, b) => {
+      const pnlA = a.unrealized_pnl || 0
+      const pnlB = b.unrealized_pnl || 0
+      return sortOrder.value === 'asc' ? pnlA - pnlB : pnlB - pnlA
+    })
+  } else if (sortBy.value === 'symbol') {
+    return [...mappedData].sort((a, b) => {
+      const symbolA = a.symbol || ''
+      const symbolB = b.symbol || ''
+      return sortOrder.value === 'asc' ? symbolA.localeCompare(symbolB) : symbolB.localeCompare(symbolA)
+    })
+  }
+
+  return mappedData
 })
 
 // 虚拟滚动 - 可见持仓列表
@@ -234,14 +248,14 @@ function handleScroll() {
   const { scrollTop, clientHeight, scrollHeight } = positionListRef.value
   const scrollRatio = scrollTop / (scrollHeight - clientHeight)
   
-  // 当滚动到20%时加载更多
-  if (scrollRatio > 0.2 && endIndex.value < positionData.value.length) {
-    startIndex.value = Math.max(0, endIndex.value - Math.floor(itemsPerPage.value / 2))
-    endIndex.value = Math.min(positionData.value.length, endIndex.value + itemsPerPage.value)
+  // 当滚动到30%时加载更多，增加缓冲区
+  if (scrollRatio > 0.3 && endIndex.value < positionData.value.length) {
+    startIndex.value = Math.max(0, endIndex.value - Math.floor(itemsPerPage.value / 3))
+    endIndex.value = Math.min(positionData.value.length, endIndex.value + Math.floor(itemsPerPage.value / 2))
   }
   // 当滚动到顶部时减少显示数量
   if (scrollRatio < 0.1 && startIndex.value > 0) {
-    startIndex.value = Math.max(0, startIndex.value - itemsPerPage.value)
+    startIndex.value = Math.max(0, startIndex.value - Math.floor(itemsPerPage.value / 2))
     endIndex.value = Math.min(positionData.value.length, startIndex.value + itemsPerPage.value)
   }
 }
@@ -462,42 +476,6 @@ function toggleAssetVisibility() {
   // 持久化到localStorage
   localStorage.setItem('showAsset', JSON.stringify(showAsset.value))
 }
-
-// 计算盈亏百分比
-function calculatePlPercent(pos: any): string {
-  const pl = pos.unrealized_pnl || 0
-  
-  // 获取品种规则
-  const symbol = pos.symbol || ''
-  
-  // 提取品种前缀 (如 ag2606 -> ag)
-  let prefix = symbol.toLowerCase()
-  const match = symbol.match(/^([a-zA-Z]+)/)
-  if (match) prefix = match[1].toLowerCase()
-  
-  // 特殊处理股票 (6位数字)
-  const isStock = symbol.length === 6 && /^\d+$/.test(symbol)
-  
-  // 计算占用保证金 (或开仓市值)
-  let margin = 0
-  if (isStock) {
-    margin = (pos.entry_price || 0) * (pos.volume || 0) * 100 // 股票按全额市值计算收益率
-  } else {
-    // 期货按保证金计算收益率，更符合杠杆交易直觉
-    // 默认保证金率 10%-15%，这里取平均 12% 或从规则库获取
-    const multiplierMap: Record<string, number> = { 'au': 1000, 'ag': 15, 'rb': 10, 'cu': 5 }
-    const marginRateMap: Record<string, number> = { 'au': 0.10, 'ag': 0.12, 'rb': 0.13, 'cu': 0.10 }
-    
-    const multiplier = multiplierMap[prefix] || 10
-    const marginRate = marginRateMap[prefix] || 0.15
-    margin = (pos.entry_price || 0) * (pos.volume || 0) * multiplier * marginRate
-  }
-  
-  if (margin === 0) return '0.00%'
-  
-  const percent = (pl / margin) * 100
-  return percent >= 0 ? `+${percent.toFixed(2)}%` : `${percent.toFixed(2)}%`
-}
 </script>
 
 <template>
@@ -572,7 +550,27 @@ function calculatePlPercent(pos: any): string {
     <div class="positions-section">
         <div class="positions-header">
           <div class="positions-title">📋 当前持仓</div>
-          <div class="positions-count">{{ positions.length }} 笔</div>
+          <div class="positions-controls">
+            <div class="positions-count">{{ positions.length }} 笔</div>
+            <div class="sort-controls">
+              <button 
+                class="sort-btn" 
+                :class="{ active: sortBy === 'pnl' }"
+                @click="toggleSort('pnl')"
+              >
+                <span>盈亏</span>
+                <span v-if="sortBy === 'pnl'" class="arrow">{{ sortOrder === 'asc' ? '↑' : '↓' }}</span>
+              </button>
+              <button 
+                class="sort-btn" 
+                :class="{ active: sortBy === 'symbol' }"
+                @click="toggleSort('symbol')"
+              >
+                <span>名称</span>
+                <span v-if="sortBy === 'symbol'" class="arrow">{{ sortOrder === 'asc' ? '↑' : '↓' }}</span>
+              </button>
+            </div>
+          </div>
         </div>
         <div class="positions-list" ref="positionListRef">
           <template v-if="positions.length">
@@ -580,7 +578,8 @@ function calculatePlPercent(pos: any): string {
               v-for="(pos, i) in visiblePositions"
               :key="`${pos.symbol}_${pos.direction}_${i}`"
               class="position-card"
-              :class="{ 't1-locked': pos.market === 'stock' && pos.is_today }"
+              :class="{ 't1-locked': pos.market === 'stock' && pos.is_today, 'expanded': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }"
+              @click="togglePositionExpand(pos.symbol as string, pos.direction as string)"
             >
               <div class="card-check">
                 <input
@@ -603,37 +602,41 @@ function calculatePlPercent(pos: any): string {
                   <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
                     {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
                   </span>
+                  <span class="expand-icon" :class="{ 'rotated': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }">▼</span>
                 </div>
-                <!-- 数据网格：开仓均价 + 持仓数量 + 最新价 + 手续费 -->
-                <div class="data-grid">
-                  <div class="data-item">
-                    <div class="data-label">💰 开仓均价</div>
-                    <div class="data-value">¥{{ (pos.entry_price ?? 0).toFixed(2) }}</div>
-                  </div>
-                  <div class="data-item">
-                    <div class="data-label">📦 持仓数量</div>
-                    <div class="data-value">{{ (pos.volume ?? 0).toLocaleString() }}{{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '股' : '手' }}</div>
-                  </div>
-                  <div class="data-item">
-                    <div class="data-label">📊 最新价</div>
-                    <div class="data-value">¥{{ (pos.current_price ?? 0).toFixed(2) }}</div>
-                  </div>
-                  <div class="data-item">
-                    <div class="data-label">💸 手续费</div>
-                    <div class="data-value">
-                      {{ formatFee(pos.fee ?? 0) }}
-                      <span v-if="pos.is_today" class="today-fee-badge" title="当前包含平今仓手续费预估">平今</span>
-                    </div>
-                  </div>
-                </div>
-                <!-- 盈亏区域 -->
+                <!-- 核心信息：盈亏 -->
                 <div class="profit-loss-row">
                   <div>
                     <div class="data-label" style="margin-bottom: 4px;">浮动盈亏</div>
-                    <div class="pl-amount" :class="pos.pnlClass">{{ formatPL(pos.unrealized_pnl ?? 0) }}</div>
+                    <div class="pl-amount" :class="pos.pnlClass">{{ showAsset ? formatPL(pos.unrealized_pnl ?? 0) : '***' }}</div>
                   </div>
                   <div class="pl-percent" :class="pos.pnlClass">
-                    盈亏 {{ pos.pnlPercentText }}
+                    盈亏 {{ showAsset ? pos.pnlPercentText : '***' }}
+                  </div>
+                </div>
+                <!-- 详细信息：默认隐藏 -->
+                <div class="position-details" v-if="expandedPositions.includes(`${pos.symbol}_${pos.direction}`)">
+                  <!-- 数据网格：开仓均价 + 持仓数量 + 最新价 + 手续费 -->
+                  <div class="data-grid">
+                    <div class="data-item">
+                      <div class="data-label">💰 开仓均价</div>
+                      <div class="data-value">{{ showAsset ? '¥' + (pos.entry_price ?? 0).toFixed(2) : '***' }}</div>
+                    </div>
+                    <div class="data-item">
+                      <div class="data-label">📦 持仓数量</div>
+                      <div class="data-value">{{ (pos.volume ?? 0).toLocaleString() }}{{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '股' : '手' }}</div>
+                    </div>
+                    <div class="data-item">
+                      <div class="data-label">📊 最新价</div>
+                      <div class="data-value">{{ showAsset ? '¥' + (pos.current_price ?? 0).toFixed(2) : '***' }}</div>
+                    </div>
+                    <div class="data-item">
+                      <div class="data-label">💸 手续费</div>
+                      <div class="data-value">
+                        {{ showAsset ? formatFee(pos.fee ?? 0) : '***' }}
+                        <span v-if="pos.is_today && showAsset" class="today-fee-badge" title="当前包含平今仓手续费预估">平今</span>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1153,40 +1156,125 @@ function calculatePlPercent(pos: any): string {
 .positions-header {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   margin-bottom: 6px;
   padding: 0 4px;
+  flex-wrap: nowrap;
+  gap: 8px;
 }
 
 .positions-title {
   font-size: 17px;
   font-weight: 600;
   color: #1f2d3d;
+  white-space: nowrap;
+}
+
+.positions-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .positions-count {
   background: #e4e9f0;
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-size: 13px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  font-size: 12px;
   font-weight: 500;
   color: #3e5a76;
+  white-space: nowrap;
+}
+
+.sort-controls {
+  display: flex;
+  gap: 2px;
+}
+
+.sort-btn {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  white-space: nowrap;
+  position: relative;
+}
+
+.sort-btn span {
+  display: inline-block;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.sort-btn .arrow {
+  font-size: 10px;
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 4px;
+  line-height: 1;
+  position: relative;
+  top: -1px;
+}
+
+.sort-btn:hover {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.sort-btn.active {
+  background: #3b82f6;
+  color: white;
+  border-color: #3b82f6;
+}
+
+.sort-btn:active {
+  transform: scale(0.95);
 }
 
 .positions-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  /* 在大屏幕上使用双列布局 */
+  @media (min-width: 768px) {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  /* 在更大屏幕上使用三列布局 */
+  @media (min-width: 1024px) {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 .position-card {
   background: white;
-  border-radius: 24px;
-  padding: 16px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
-  transition: all 0.2s;
-  border: 1px solid #edf2f7;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
+  transition: all 0.3s ease;
+  border: 1px solid #f0f4f8;
   position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  /* 自适应高度，根据内容调整 */
+  display: flex;
+  flex-direction: column;
+  /* 确保卡片在网格布局中正常显示 */
+  flex-shrink: 0;
+  /* 设置最小高度，确保卡片外观整齐 */
+  min-height: 100px;
 }
 
 .position-card:hover {
@@ -1197,6 +1285,28 @@ function calculatePlPercent(pos: any): string {
 .position-card:active {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   transform: translateY(-2px);
+}
+
+.position-card.expanded {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+}
+
+.position-details {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #ecf3fa;
+  animation: slideDown 0.3s ease;
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .card-check {
@@ -1224,9 +1334,33 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 6px;
+  margin-bottom: 8px;
   padding-right: 24px; /* 为右上角的复选框留出空间 */
+  /* 在小屏幕上调整间距 */
+  @media (max-width: 480px) {
+    gap: 4px;
+  }
+}
+
+.expand-icon {
+  font-size: 12px;
+  color: #64748b;
+  transition: transform 0.3s ease;
+  margin-left: 8px;
+  cursor: pointer;
+  padding: 2px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+}
+
+.expand-icon:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.expand-icon.rotated {
+  transform: rotate(180deg);
 }
 
 .symbol-name {
@@ -1280,17 +1414,18 @@ function calculatePlPercent(pos: any): string {
 .data-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 8px 12px;
-  background: #fafcff;
-  padding: 10px 10px;
-  border-radius: 16px;
-  margin-bottom: 10px;
+  gap: 8px;
+  background: #f8fafc;
+  padding: 8px;
+  border-radius: 8px;
+  margin-top: 8px;
+  border: 1px solid #e2e8f0;
 }
 
 .data-item {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .data-label {
@@ -1315,14 +1450,13 @@ function calculatePlPercent(pos: any): string {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid #ecf3fa;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .pl-amount {
   font-weight: 700;
-  font-size: 19px;
+  font-size: 18px;
   transition: all 0.3s ease;
 }
 
@@ -1335,22 +1469,25 @@ function calculatePlPercent(pos: any): string {
 }
 
 .pl-percent {
-  background: #f0f4fa;
-  padding: 6px 14px;
-  border-radius: 30px;
-  font-size: 14px;
+  background: #f1f5f9;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 13px;
   font-weight: 500;
   transition: all 0.3s ease;
+  border: 1px solid #e2e8f0;
 }
 
 .pl-percent.pl-positive {
   background: #ffeaea;
   color: #e85d5d;
+  border-color: #fecaca;
 }
 
 .pl-percent.pl-negative {
   background: #e6f7ef;
   color: #2e9b6b;
+  border-color: #bbf7d0;
 }
 
 /* 展开按钮 */
@@ -1486,13 +1623,13 @@ function calculatePlPercent(pos: any): string {
 
 @media screen and (max-width: 390px) {
   .position-card {
-    min-height: 180px;
+    min-height: 120px;
   }
 }
 
 @media screen and (max-width: 360px) {
   .position-card {
-    min-height: 170px;
+    min-height: 110px;
   }
 }
 
@@ -1510,40 +1647,16 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 200px;
-  min-height: 200px;
-  margin-bottom: 12px; /* 与 .position-card 的 margin-bottom 一致 */
+  padding: 40px 20px;
+  margin-bottom: 6px; /* 与 .position-card 的 margin-bottom 一致 */
   background: white;
-  border-radius: 16px;
-  border: 1px solid #edf2f7; /* 与 .position-card 边框一致 */
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); /* 与 .position-card 阴影一致 */
+  border-radius: 12px;
+  border: 1px solid #f0f4f8; /* 与 .position-card 边框一致 */
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05); /* 与 .position-card 阴影一致 */
   color: #8a99ae;
   font-size: 14px;
   box-sizing: border-box;
   flex-shrink: 0;
-}
-
-/* 响应式设计 - 不同屏幕尺寸的高度调整 */
-@media screen and (max-width: 480px) {
-  .position-empty {
-    height: 190px;
-    min-height: 190px;
-  }
-}
-
-@media screen and (max-width: 390px) {
-  .position-empty {
-    height: 180px;
-    min-height: 180px;
-    margin-bottom: 10px; /* 与 iPhone 13 下 card margin-bottom 一致 */
-  }
-}
-
-@media screen and (max-width: 360px) {
-  .position-empty {
-    height: 170px;
-    min-height: 170px;
-  }
 }
 
 /* 响应式设计 */
