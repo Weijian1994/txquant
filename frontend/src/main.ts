@@ -57,15 +57,7 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/service-worker.js')
       .then((registration) => {
         console.log('Service Worker 注册成功:', registration.scope);
-        // 检查是否已登录，如果已登录则请求推送通知权限
-        const token = localStorage.getItem('token');
-        if (token) {
-          // 异步请求通知权限，避免阻塞主线程
-          requestNotificationPermission(registration).catch((error) => {
-            console.error('请求通知权限失败:', error);
-            // 权限请求失败不影响应用正常运行
-          });
-        }
+        // 移除自动请求通知权限，改为在用户手动开启推送时请求
       })
       .catch((error) => {
         console.log('Service Worker 注册失败:', error);
