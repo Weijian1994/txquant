@@ -1664,7 +1664,7 @@ function toggleAssetVisibility() {
   font-size: 14px;
   box-sizing: border-box;
   flex-shrink: 0;
-  min-height: 180px;
+  min-height: 240px;
 }
 
 /* 响应式设计 */
