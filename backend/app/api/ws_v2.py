@@ -321,8 +321,16 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 key = f"{symbol_code}_{direction}_{mode}"
                 
                 # 从预取的 price_map 获取最新价格
-                # 兼容多种 Key 格式：全代码、简洁代码、以及 symbol_code
-                price_data = price_map.get(symbol) or price_map.get(symbol_code) or price_map.get(symbol.split('.')[-1])
+                # 兼容多种 Key 格式：全代码、简洁代码、以及各种变体
+                price_data = price_map.get(symbol) or price_map.get(symbol_code)
+                if not price_data and '.' in symbol:
+                    # 尝试前缀和后缀
+                    parts = symbol.split('.')
+                    for p in parts:
+                        if p in price_map:
+                            price_data = price_map[p]
+                            break
+                
                 current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else pos_data.get("current_price")
                 
                 # 判断资产类型

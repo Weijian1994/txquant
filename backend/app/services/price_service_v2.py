@@ -329,6 +329,12 @@ class PriceServiceV2:
                     if price == price: # 排除 NaN
                         price_data = {"price": price, "timestamp": time.time(), "source": "TQSDK", "symbol": symbol}
                         cache.set(f"price:{symbol}", price_data, expire=price_expire)
+                        
+                        # 同时存一份简洁代码的 Key，确保兼容性
+                        symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                        if symbol_code != symbol:
+                            cache.set(f"price:{symbol_code}", price_data, expire=price_expire)
+                            
                         cache.publish("price:updates", price_data)
             except Exception as e:
                 logger.debug(f"处理价格更新失败 {symbol}: {e}")
