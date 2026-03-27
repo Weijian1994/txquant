@@ -365,7 +365,7 @@ async function initData() {
       
       // 1. 设置持仓数据
       if (Array.isArray(positionsData)) {
-        positions.value = positionsData
+        accountStore.positions = positionsData
       }
       
       // 2. 设置策略状态
