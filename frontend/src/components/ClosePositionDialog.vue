@@ -171,9 +171,9 @@ function formatPnl(val: number, percent: number) {
 .modal-sheet {
   background: #FFFFFF;
   width: 100%;
-  border-radius: 24px 24px 0 0;
-  padding: 20px 16px 24px;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  padding: 16px 16px 20px;
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.04);
   border-top: 1px solid #edf2f7;
 }
@@ -183,18 +183,19 @@ function formatPnl(val: number, percent: number) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .title-section {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  justify-content: center;
 }
 
 .modal-symbol {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   color: #1e2f3e;
   letter-spacing: -0.3px;
@@ -238,9 +239,9 @@ function formatPnl(val: number, percent: number) {
 /* 持仓详情卡片 */
 .detail-card {
   background: #fafcff;
-  border-radius: 18px;
-  padding: 12px 12px;
-  margin-bottom: 16px;
+  border-radius: 14px;
+  padding: 10px 10px;
+  margin-bottom: 12px;
   border: 1px solid #edf2f7;
 }
 
@@ -248,8 +249,8 @@ function formatPnl(val: number, percent: number) {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 12px;
-  font-size: 14px;
+  margin-bottom: 10px;
+  font-size: 13px;
 }
 .info-row:last-child {
   margin-bottom: 0;
@@ -262,7 +263,7 @@ function formatPnl(val: number, percent: number) {
 .info-value {
   font-weight: 600;
   color: #1e2f3e;
-  font-size: 15px;
+  font-size: 14px;
 }
 .profit-value {
   font-weight: 700;
@@ -277,24 +278,24 @@ function formatPnl(val: number, percent: number) {
 
 /* 数量调节区 */
 .qty-section {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .qty-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 10px;
-  font-size: 14px;
+  margin-bottom: 8px;
+  font-size: 13px;
   font-weight: 600;
   color: #1e2f3e;
 }
 
 .max-tag {
   background: #f0f4fa;
-  padding: 4px 12px;
-  border-radius: 30px;
-  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: 24px;
+  font-size: 12px;
   color: #e85d5d;
   font-weight: 500;
 }
@@ -304,17 +305,17 @@ function formatPnl(val: number, percent: number) {
   align-items: center;
   justify-content: space-between;
   background: #fafcff;
-  border-radius: 18px;
-  padding: 10px;
+  border-radius: 14px;
+  padding: 8px;
   border: 1px solid #ecf3fa;
 }
 
 .step-btn {
-  width: 40px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
   background: transparent;
   border: none;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 600;
   color: #e85d5d;
   cursor: pointer;
@@ -335,7 +336,7 @@ function formatPnl(val: number, percent: number) {
 .qty-input {
   flex: 1;
   text-align: center;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   background: transparent;
   border: none;
@@ -349,16 +350,16 @@ function formatPnl(val: number, percent: number) {
 /* 按钮组 */
 .action-buttons {
   display: flex;
-  gap: 10px;
+  gap: 8px;
 }
 
 .btn-cancel {
-  flex: 1;
+  flex: 0.6;
   background: #f0f2f5;
   border: none;
-  border-radius: 40px;
-  padding: 12px 0;
-  font-size: 14px;
+  border-radius: 32px;
+  padding: 10px 0;
+  font-size: 12px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -373,9 +374,9 @@ function formatPnl(val: number, percent: number) {
   flex: 1;
   background: linear-gradient(145deg, #ef4444, #b91c1c);
   border: none;
-  border-radius: 40px;
-  padding: 12px 0;
-  font-size: 14px;
+  border-radius: 32px;
+  padding: 10px 0;
+  font-size: 13px;
   font-weight: 700;
   color: white;
   cursor: pointer;

@@ -279,23 +279,47 @@ function confirmAdd() {
   currentPage.value = totalPages.value
 }
 
+// 显示风险提示
+function showRiskTip(event: MouseEvent | TouchEvent) {
+  event.preventDefault()
+  const target = event.currentTarget as HTMLElement
+  const tipContent = target.querySelector('.risk-tip-content') as HTMLElement
+  if (tipContent) {
+    tipContent.style.opacity = '1'
+    tipContent.style.visibility = 'visible'
+  }
+}
+
+// 隐藏风险提示
+function hideRiskTip(event: MouseEvent | TouchEvent) {
+  event.preventDefault()
+  const target = event.currentTarget as HTMLElement
+  const tipContent = target.querySelector('.risk-tip-content') as HTMLElement
+  setTimeout(() => {
+    if (tipContent) {
+      tipContent.style.opacity = '0'
+      tipContent.style.visibility = 'hidden'
+    }
+  }, 500)
+}
+
 // 计算风险等级
 function calculateRiskLevel() {
   let riskScore = 0
   
   // 股票最大持仓风险（最高30分）
-  if (riskConfig.value.max_position_stock) {
-    riskScore += Math.min(riskConfig.value.max_position_stock / 50 * 30, 30)
+  if (riskConfig.max_position_stock) {
+    riskScore += Math.min(riskConfig.max_position_stock / 50 * 30, 30)
   }
   
   // 期货最大持仓风险（最高40分）
-  if (riskConfig.value.max_position_future) {
-    riskScore += Math.min(riskConfig.value.max_position_future / 30 * 40, 40)
+  if (riskConfig.max_position_future) {
+    riskScore += Math.min(riskConfig.max_position_future / 30 * 40, 40)
   }
   
   // 每日亏损限额风险（最高30分，限额越小风险越低）
-  if (riskConfig.value.daily_loss_limit) {
-    riskScore += Math.max(30 - Math.min(riskConfig.value.daily_loss_limit / 5000 * 30, 30), 0)
+  if (riskConfig.daily_loss_limit) {
+    riskScore += Math.max(30 - Math.min(riskConfig.daily_loss_limit / 5000 * 30, 30), 0)
   }
   
   // 品种数量风险（最多10个品种，超过5个开始增加风险）
@@ -615,15 +639,34 @@ watch([showPassword, showAddModal], (values) => {
       <div class="risk-header">⚡ 风控设置</div>
       <!-- 风险等级指示 -->
       <div class="risk-level-indicator">
-        <div class="risk-level-label">风险等级:</div>
-        <div class="risk-level-bars">
-          <div 
-            class="risk-level-bar" 
-            :class="getRiskLevelClass()"
-            :style="{ width: getRiskLevelWidth() + '%' }"
-          ></div>
+        <div class="risk-level-label">
+          风险等级:
+          <span class="risk-tip-icon" title="风险等级计算说明" @touchstart="showRiskTip($event)" @touchend="hideRiskTip($event)">
+            ?
+            <div class="risk-tip-content">
+              <div class="risk-tip-title">风险等级计算说明</div>
+              <div class="risk-tip-item">• 股票最大持仓：最高30分，持仓越大风险越高</div>
+              <div class="risk-tip-item">• 期货最大持仓：最高40分，持仓越大风险越高</div>
+              <div class="risk-tip-item">• 每日亏损限额：最高30分，限额越小风险越高</div>
+              <div class="risk-tip-item">• 品种数量：最多10分，超过5个品种后风险增加</div>
+              <div class="risk-tip-title mt-2">风险等级含义</div>
+              <div class="risk-tip-item">• 低风险：<30分，建议保守型投资者</div>
+              <div class="risk-tip-item">• 中风险：30-60分，建议稳健型投资者</div>
+              <div class="risk-tip-item">• 高风险：60-80分，建议激进型投资者</div>
+              <div class="risk-tip-item">• 极高风险：>80分，不建议普通投资者</div>
+            </div>
+          </span>
         </div>
-        <div class="risk-level-text">{{ getRiskLevelText() }}</div>
+        <div class="risk-level-content">
+          <div class="risk-level-bars">
+            <div 
+              class="risk-level-bar" 
+              :class="getRiskLevelClass()"
+              :style="{ width: getRiskLevelWidth() + '%' }"
+            ></div>
+          </div>
+          <div class="risk-level-text">{{ getRiskLevelText() }}</div>
+        </div>
       </div>
       
       <div class="risk-row">
@@ -653,7 +696,7 @@ watch([showPassword, showAddModal], (values) => {
         </div>
       </div>
       <div class="risk-row">
-        <span class="risk-label">每日亏损限额</span>
+        <span class="risk-label">每日亏损限额(元)</span>
         <input
           v-model.number="riskConfig.daily_loss_limit"
           type="number"
@@ -662,7 +705,7 @@ watch([showPassword, showAddModal], (values) => {
           class="risk-input"
         />
         <div class="risk-preview" v-if="riskConfig.daily_loss_limit">
-          当日亏损超过 ¥{{ riskConfig.daily_loss_limit }} 将停止交易
+          停止交易
         </div>
       </div>
     </div>
@@ -812,7 +855,7 @@ watch([showPassword, showAddModal], (values) => {
   background: #ffffff;
   border-radius: 16px;
   padding: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   border: 1px solid #f0f4fa;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   transition: all 0.2s ease;
@@ -832,19 +875,19 @@ watch([showPassword, showAddModal], (values) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .header-left {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .market-badge {
-  padding: 4px 14px;
+  padding: 3px 12px;
   border-radius: 30px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   background: #eef2ff;
   color: #2563eb;
@@ -853,11 +896,11 @@ watch([showPassword, showAddModal], (values) => {
 
 /* 模式标签（已废弃，保留以确保兼容性） */
 .mode-badge {
-  padding: 4px 12px;
+  padding: 3px 10px;
   border-radius: 40px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
-  margin-left: 8px;
+  margin-left: 6px;
   transition: all 0.2s;
 }
 
@@ -873,10 +916,11 @@ watch([showPassword, showAddModal], (values) => {
 
 .code-value {
   font-weight: 700;
-  font-size: 20px;
+  font-size: 18px;
   color: #0f172a;
   letter-spacing: -0.3px;
 }
+
 
 
 
@@ -919,7 +963,7 @@ watch([showPassword, showAddModal], (values) => {
   border: none;
   background: white;
   border-radius: 50%;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   color: #2563eb;
   cursor: pointer;
@@ -948,32 +992,32 @@ watch([showPassword, showAddModal], (values) => {
 
 /* 风险控制部分 */
 .risk-section {
-  margin-top: 20px;
-  padding-top: 16px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid #f1f5f9;
 }
 
 .risk-section-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: #475569;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .risk-params-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 6px;
 }
 
 .risk-param-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .risk-param-label {
-  font-size: 12px;
+  font-size: 11px;
   color: #64748b;
   font-weight: 500;
   text-align: center;
@@ -981,11 +1025,11 @@ watch([showPassword, showAddModal], (values) => {
 
 .risk-param-input {
   width: 100%;
-  padding: 8px 10px;
+  padding: 6px 8px;
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   text-align: center;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: #0f172a;
   transition: all 0.2s;
@@ -998,10 +1042,10 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .risk-param-unit {
-  font-size: 11px;
+  font-size: 10px;
   color: #94a3b8;
   text-align: center;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 /* 控制行 */
@@ -1009,7 +1053,7 @@ watch([showPassword, showAddModal], (values) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 0;
+  padding: 10px 0;
   border-top: 1px solid #f1f5f9;
 }
 
@@ -1025,13 +1069,13 @@ watch([showPassword, showAddModal], (values) => {
 .control-item {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .control-label {
   font-weight: 600;
   color: #0f172a;
-  font-size: 14px;
+  font-size: 13px;
 }
 
 /* 自定义开关 */
@@ -1123,17 +1167,17 @@ watch([showPassword, showAddModal], (values) => {
 .mode-switch {
   display: flex;
   border: 1px solid #e2e8f0;
-  border-radius: 20px;
+  border-radius: 18px;
   overflow: hidden;
   background: #f1f5f9;
   box-shadow: inset 0 1px 2px rgba(0,0,0,0.05);
 }
 
 .mode-btn {
-  padding: 8px 18px;
+  padding: 6px 16px;
   border: none;
   background: transparent;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   color: #64748b;
   cursor: pointer;
@@ -1149,13 +1193,13 @@ watch([showPassword, showAddModal], (values) => {
 }
 
 .mode-btn:first-child {
-  border-top-left-radius: 20px;
-  border-bottom-left-radius: 20px;
+  border-top-left-radius: 18px;
+  border-bottom-left-radius: 18px;
 }
 
 .mode-btn:last-child {
-  border-top-right-radius: 20px;
-  border-bottom-right-radius: 20px;
+  border-top-right-radius: 18px;
+  border-bottom-right-radius: 18px;
 }
 
 .mode-btn:hover:not(.active):not(.disabled) {
@@ -1183,17 +1227,17 @@ watch([showPassword, showAddModal], (values) => {
 .btn-secondary {
   background: #ffffff;
   color: #2563eb;
-  padding: 16px 32px;
+  padding: 12px 32px;
   border-radius: 44px;
   text-align: center;
   font-weight: 600;
-  font-size: 17px;
+  font-size: 16px;
   cursor: pointer;
   border: 1px solid #d9e6f2;
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
   transition: all 0.3s ease;
   width: 100%;
-  margin: 12px 0;
+  margin: 2px 0;
   -webkit-tap-highlight-color: transparent;
   position: relative;
   overflow: hidden;
@@ -1216,7 +1260,7 @@ watch([showPassword, showAddModal], (values) => {
   background: #ffffff;
   border-radius: 16px;
   padding: 16px;
-  margin-bottom: 16px;
+  margin-bottom: 0;
   border: 1px solid #f0f4fa;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   transition: all 0.2s ease;
@@ -1235,8 +1279,9 @@ watch([showPassword, showAddModal], (values) => {
 .risk-header {
   font-weight: 700;
   color: #0f172a;
+  margin-top: 8px;
   margin-bottom: 16px;
-  font-size: 16px;
+  font-size: 18px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1244,22 +1289,37 @@ watch([showPassword, showAddModal], (values) => {
 
 /* 风险等级指示 */
 .risk-level-indicator {
-  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
 }
 
 .risk-level-label {
-  font-size: 14px;
-  color: #4b5563;
+  font-size: 12px;
+  color: #475569;
   font-weight: 500;
-  margin-bottom: 8px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-width: 90px;
+}
+
+.risk-level-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .risk-level-bars {
+  flex: 1;
   height: 8px;
   background: #f3f4f6;
   border-radius: 4px;
   overflow: hidden;
-  margin-bottom: 8px;
+  min-width: 150px;
 }
 
 .risk-level-bar {
@@ -1283,25 +1343,94 @@ watch([showPassword, showAddModal], (values) => {
 .risk-level-text {
   font-size: 12px;
   font-weight: 500;
-  text-align: right;
   color: #6b7280;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-width: 70px;
+  text-align: right;
+}
+
+/* 风险提示样式 */
+.risk-tip-icon {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: #e2e8f0;
+  border-radius: 50%;
+  text-align: center;
+  line-height: 16px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  cursor: help;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+.risk-tip-content {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 8px;
+  width: 280px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  z-index: 1000;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.risk-tip-icon:hover .risk-tip-content {
+  opacity: 1;
+  visibility: visible;
+}
+
+.risk-tip-title {
+  font-weight: 600;
+  color: #1e293b;
+  margin-bottom: 8px;
+}
+
+.risk-tip-item {
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.risk-tip-item:last-child {
+  margin-bottom: 0;
+}
+
+.mt-2 {
+  margin-top: 8px;
 }
 
 /* 风险预览 */
 .risk-preview {
   font-size: 12px;
   color: #6b7280;
-  margin-top: 4px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-width: 90px;
   text-align: right;
-  width: 100px;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .risk-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   margin-bottom: 14px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .risk-row:last-child {
@@ -1311,18 +1440,22 @@ watch([showPassword, showAddModal], (values) => {
 .risk-label {
   color: #475569;
   font-weight: 500;
-  font-size: 14px;
+  font-size: 12px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  min-width: 90px;
 }
 
 .risk-input {
-  width: 90px;
-  padding: 12px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
+  flex: 0 0 auto;
+  width: 120px;
+  padding: 8px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
   text-align: center;
-  background: var(--color-bg-light);
+  background: #ffffff;
   font-weight: 600;
-  font-size: 15px;
+  font-size: 12px;
   color: var(--color-text-primary);
   transition: all var(--transition-normal);
   -webkit-appearance: none;
@@ -1435,11 +1568,11 @@ select.modal-input:hover {
 .carousel-container {
   position: relative;
   overflow: hidden;
-  margin: 0 -16px;
-  padding: 0 16px;
-  min-height: 300px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  min-height: 280px;
   height: auto;
-  padding-bottom: 12px;
+  padding-bottom: 0;
 }
 
 .carousel-content {
@@ -1451,7 +1584,7 @@ select.modal-input:hover {
 /* 轮播页面进入和离开时的动画效果 */
 .carousel-page {
   flex: 0 0 100%;
-  padding: 0 8px;
+  padding: 0 6px;
   transform-style: preserve-3d;
   transition: transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.5s ease;
 }
@@ -1479,13 +1612,13 @@ select.modal-input:hover {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border: none;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.9);
   color: #2563eb;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0,0,0,0.1);
@@ -1498,11 +1631,11 @@ select.modal-input:hover {
 }
 
 .carousel-btn.prev {
-  left: 4px;
+  left: 2px;
 }
 
 .carousel-btn.next {
-  right: 4px;
+  right: 2px;
 }
 
 .carousel-btn:disabled {
@@ -1519,13 +1652,13 @@ select.modal-input:hover {
 .page-indicators {
   display: flex;
   justify-content: center;
-  gap: 8px;
-  margin: 12px 0;
+  gap: 6px;
+  margin: 4px 0;
 }
 
 .page-indicator {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #e2e8f0;
   cursor: pointer;
@@ -1534,8 +1667,8 @@ select.modal-input:hover {
 
 .page-indicator.active {
   background: #2563eb;
-  width: 24px;
-  border-radius: 4px;
+  width: 20px;
+  border-radius: 3px;
 }
 
 /* 空状态 */
@@ -1572,17 +1705,16 @@ select.modal-input:hover {
 /* 页面布局 */
 .page {
   min-height: 100%;
-  padding: 16px;
+  padding: 12px;
   background: #ffffff;
   font-family: var(--font-family);
   box-sizing: border-box;
-  padding-bottom: calc(16px + var(--bottom-nav-height));
   transition: all 0.3s ease;
 }
 
 /* 键盘唤起时的样式 */
 .page.keyboard-active {
-  padding-bottom: 20px;
+  padding-bottom: 16px;
 }
 
 /* 优化输入框样式 */
@@ -1612,7 +1744,6 @@ select {
   
   .page {
     padding: var(--space-md);
-    padding-bottom: calc(var(--space-md) + var(--bottom-nav-height-mobile));
   }
   
   .carousel-container {
@@ -1711,16 +1842,17 @@ select {
   
   .btn-secondary {
     padding: 14px;
-    margin: 12px 0;
+    margin: 8px 0;
   }
   
   .risk-card {
     padding: 14px;
-    margin-bottom: 12px;
+    margin-bottom: 8px;
   }
   
   .risk-header {
-    font-size: 14px;
+    font-size: 16px;
+    margin-top: 6px;
     margin-bottom: 12px;
   }
   

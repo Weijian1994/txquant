@@ -860,7 +860,7 @@ async function submitStockReportViaApp() {
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
         <div class="menu-left" style="font-weight:600; color:#0f172a;">🔐 账号安全</div>
       </div>
-      <div class="menu-item menu-item-no-arrow" style="border-bottom: none;" @click="openPasswordFor('password')">
+      <div class="menu-item" style="border-bottom: none;" @click="openPasswordFor('password')">
         <span class="menu-left">修改登录密码</span>
       </div>
     </div>
@@ -1361,17 +1361,20 @@ async function submitStockReportViaApp() {
 .menu-item:not(.menu-item-no-arrow)::after {
   content: '';
   position: absolute;
-  right: 0;
+  right: var(--space-md);
   top: 50%;
-  transform: translateY(-50%);
   width: 8px;
   height: 8px;
   border-right: 2px solid var(--color-text-muted);
   border-bottom: 2px solid var(--color-text-muted);
   transform: translateY(-50%) rotate(-45deg);
-  opacity: 0;
+  opacity: 1;
   transition: all var(--transition-normal);
-  margin-right: var(--space-md);
+  margin-top: -1px;
+}
+
+.menu-item:not(.menu-item-no-arrow):active::after {
+  transform: translateY(-50%) rotate(45deg);
 }
 
 .menu-item:last-child {
@@ -1385,7 +1388,6 @@ async function submitStockReportViaApp() {
 
 .menu-item:not(.menu-item-no-arrow):hover::after {
   opacity: 1;
-  right: var(--space-md);
 }
 
 .menu-item.menu-item-no-arrow:hover {
@@ -1736,6 +1738,30 @@ input:checked + .slider:before {
   padding-top: 8px;
 }
 
+/* 密码包装器 */
+.password-wrapper {
+  position: relative;
+  width: 100%;
+}
+
+.password-wrapper input {
+  width: 100%;
+  padding-right: 40px;
+}
+
+.eye-icon {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 16px;
+  color: #64748b;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s;
+  z-index: 1;
+}
+
 /* 覆盖 van-popup 样式 */
 :deep(.van-popup) {
   z-index: 2000;
@@ -1812,6 +1838,25 @@ input:checked + .slider:before {
   padding: var(--space-lg);
   background: var(--color-bg);
   font-family: var(--font-family);
+}
+
+/* 覆盖全局媒体查询的底部间距，因为本页面没有底部导航栏 */
+@media (max-width: 375px) {
+  .page {
+    padding-bottom: var(--space-sm);
+  }
+}
+
+@media (min-width: 376px) and (max-width: 428px) {
+  .page {
+    padding-bottom: var(--space-md);
+  }
+}
+
+@media (min-width: 429px) and (max-width: 768px) {
+  .page {
+    padding-bottom: var(--space-md);
+  }
 }
 
 /* iPhone 13 specific adjustments */

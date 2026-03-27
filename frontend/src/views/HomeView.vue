@@ -33,6 +33,11 @@ const selectedPositionForClose = ref<any>(null) // 当前选中的平仓持仓�
 const error = ref('') // 错误信息
 const wsStatus = computed(() => accountStore.wsStatus) // WebSocket连接状态
 const positionListRef = ref<HTMLElement | null>(null) // 持仓列表引用
+// 从localStorage读取用户偏好，默认显示密文
+const showAsset = ref(() => {
+  const saved = localStorage.getItem('showAsset')
+  return saved ? JSON.parse(saved) : false
+})
 
 // 虚拟滚动相关
 const itemsPerPage = ref(10) // 每页显示的持仓数量
@@ -451,6 +456,13 @@ function reloadPage() {
   initData()
 }
 
+// 切换资产显示状态
+function toggleAssetVisibility() {
+  showAsset.value = !showAsset.value
+  // 持久化到localStorage
+  localStorage.setItem('showAsset', JSON.stringify(showAsset.value))
+}
+
 // 计算盈亏百分比
 function calculatePlPercent(pos: any): string {
   const pl = pos.unrealized_pnl || 0
@@ -527,13 +539,24 @@ function calculatePlPercent(pos: any): string {
       </span>
     </div>
     <div class="asset-card">
+      <div class="asset-header">
+        <h3 class="asset-title">账户资产</h3>
+        <button class="asset-toggle-btn" @click="toggleAssetVisibility" :title="showAsset ? '隐藏资产' : '显示资产'">
+          <svg v-if="showAsset" class="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <svg v-else class="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" x2="22" y1="2" y2="22"></line></svg>
+        </button>
+      </div>
       <div class="asset-row">
         <span class="asset-label">总资产</span>
-        <span class="asset-value">{{ formatMoney(totalAsset) }}</span>
+        <transition name="fade" mode="out-in">
+          <span key="total" class="asset-value">{{ showAsset ? formatMoney(totalAsset) : '***' }}</span>
+        </transition>
       </div>
       <div class="asset-row">
         <span class="asset-label">今日盈亏</span>
-        <span class="asset-value" :class="todayPnlClass">{{ todayPnlText }}</span>
+        <transition name="fade" mode="out-in">
+          <span key="pnl" class="asset-value" :class="todayPnlClass">{{ showAsset ? todayPnlText : '***' }}</span>
+        </transition>
       </div>
     </div>
     <div class="card switch-row">
@@ -774,7 +797,7 @@ function calculatePlPercent(pos: any): string {
 .mode-tags {
   display: flex;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
@@ -782,12 +805,12 @@ function calculatePlPercent(pos: any): string {
 .mode-tag {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   background: #f1f5f9;
   color: #1e293b;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 6px 14px;
+  padding: 3px 10px;
   border-radius: 40px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 2px 4px rgba(0,0,0,0.02);
@@ -809,10 +832,10 @@ function calculatePlPercent(pos: any): string {
 /* 资产卡片 */
 .asset-card {
   background: linear-gradient(150deg, #ffffff, #f9fcff);
-  border-radius: 32px;
-  padding: 16px;
+  border-radius: 20px;
+  padding: 14px;
   margin-bottom: 10px;
-  box-shadow: 0 12px 24px -14px rgba(37, 99, 235, 0.2), 0 0 0 1px rgba(37, 99, 235, 0.05);
+  box-shadow: 0 6px 12px -8px rgba(37, 99, 235, 0.2), 0 0 0 1px rgba(37, 99, 235, 0.05);
   transition: box-shadow 0.3s ease, transform 0.2s ease;
   cursor: pointer;
 }
@@ -831,7 +854,7 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .asset-row:last-child {
@@ -845,7 +868,7 @@ function calculatePlPercent(pos: any): string {
 }
 
 .asset-value {
-  font-size: 30px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.5px;
@@ -860,13 +883,80 @@ function calculatePlPercent(pos: any): string {
   color: var(--color-success);
 }
 
+/* 资产卡片头部 */
+.asset-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(37, 99, 235, 0.1);
+}
+
+.asset-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0;
+}
+
+/* 资产切换按钮 */
+.asset-toggle-btn {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.1), rgba(37, 99, 235, 0.05));
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  -webkit-tap-highlight-color: transparent;
+  color: var(--color-primary);
+}
+
+.asset-toggle-btn:hover {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.15), rgba(37, 99, 235, 0.1));
+  transform: scale(1.05);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+}
+
+.asset-toggle-btn:active {
+  transform: scale(0.95);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.15);
+}
+
+.toggle-icon {
+  transition: all 0.3s ease;
+  stroke: var(--color-primary);
+}
+
+/* 过渡动画 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+/* 确保资产卡片相对定位 */
+.asset-card {
+  position: relative;
+}
+
 /* 卡片样式 */
 .card {
   background: #ffffff;
-  border-radius: 24px;
+  border-radius: 20px;
   padding: 14px;
   margin-bottom: 10px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.06);
   transition: box-shadow 0.3s ease, transform 0.2s ease;
 }
 
@@ -961,8 +1051,8 @@ function calculatePlPercent(pos: any): string {
 /* 持仓项目 */
 .position-item {
   display: flex;
-  align-items: flex-start;
-  padding: 10px 0;
+  align-items: center;
+  padding: 12px 0;
   border-bottom: 1px solid #f1f5f9;
 }
 
@@ -973,9 +1063,9 @@ function calculatePlPercent(pos: any): string {
 .pos-content {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
-  padding: 0 8px;
+  padding: 0 10px;
 }
 
 .position-checkbox {
@@ -989,20 +1079,20 @@ function calculatePlPercent(pos: any): string {
 }
 
 .symbol {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-text-primary);
-  font-size: 14px;
+  font-size: 15px;
   flex-shrink: 1;
-  min-width: 60px;
+  min-width: 70px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .direction-tag {
-  padding: 2px 4px;
-  border-radius: 8px;
-  font-size: 10px;
+  padding: 3px 6px;
+  border-radius: 10px;
+  font-size: 11px;
   font-weight: 500;
   flex-shrink: 0;
   transition: all 0.3s ease;
@@ -1092,12 +1182,11 @@ function calculatePlPercent(pos: any): string {
 .position-card {
   background: white;
   border-radius: 24px;
-  padding: 12px;
+  padding: 16px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
   transition: all 0.2s;
   border: 1px solid #edf2f7;
-  display: flex;
-  gap: 8px;
+  position: relative;
 }
 
 .position-card:hover {
@@ -1112,8 +1201,12 @@ function calculatePlPercent(pos: any): string {
 
 .card-check {
   display: flex;
-  align-items: flex-start;
-  padding-top: 4px;
+  align-items: center;
+  padding-top: 0;
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 10;
 }
 
 .card-check input {
@@ -1124,28 +1217,32 @@ function calculatePlPercent(pos: any): string {
 }
 
 .card-info {
-  flex: 1;
+  width: 100%;
 }
 
 .row-symbol {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-right: 24px; /* 为右上角的复选框留出空间 */
 }
 
 .symbol-name {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 20px;
   color: #1e2f3e;
+  letter-spacing: -0.5px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .direction {
   font-size: 12px;
   font-weight: 600;
-  padding: 2px 10px;
-  border-radius: 20px;
+  padding: 4px 10px;
+  border-radius: 16px;
   background: #eef2ff;
 }
 
@@ -1162,8 +1259,8 @@ function calculatePlPercent(pos: any): string {
 .sim-tag {
   background: #f0f2f5;
   color: #5a6e8a;
-  font-size: 10px;
-  padding: 2px 6px;
+  font-size: 11px;
+  padding: 3px 8px;
   border-radius: 12px;
   font-weight: 500;
 }
@@ -1183,11 +1280,11 @@ function calculatePlPercent(pos: any): string {
 .data-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 4px 8px;
+  gap: 8px 12px;
   background: #fafcff;
-  padding: 6px 6px;
-  border-radius: 18px;
-  margin-bottom: 6px;
+  padding: 10px 10px;
+  border-radius: 16px;
+  margin-bottom: 10px;
 }
 
 .data-item {
@@ -1201,16 +1298,16 @@ function calculatePlPercent(pos: any): string {
   font-weight: 500;
   text-transform: uppercase;
   color: #7c8ba0;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.2px;
 }
 
 .data-value {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   color: #1e2f3e;
   word-break: break-word;
   white-space: normal;
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 .profit-loss-row {
@@ -1218,14 +1315,14 @@ function calculatePlPercent(pos: any): string {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 4px;
+  gap: 8px;
+  padding-top: 8px;
   border-top: 1px solid #ecf3fa;
 }
 
 .pl-amount {
   font-weight: 700;
-  font-size: 17px;
+  font-size: 19px;
   transition: all 0.3s ease;
 }
 
@@ -1239,9 +1336,9 @@ function calculatePlPercent(pos: any): string {
 
 .pl-percent {
   background: #f0f4fa;
-  padding: 4px 12px;
+  padding: 6px 14px;
   border-radius: 30px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   transition: all 0.3s ease;
 }
@@ -1337,13 +1434,12 @@ function calculatePlPercent(pos: any): string {
 .position-card {
   background: white;
   border-radius: 16px;
-  padding: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  padding: 18px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
   transition: all 0.2s ease;
   border: 1px solid #edf2f7;
   display: flex;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: 12px;
   min-height: 200px;
   flex-shrink: 0;
   position: relative;
@@ -1463,7 +1559,11 @@ function calculatePlPercent(pos: any): string {
   }
   
   .symbol-name {
-    font-size: 14px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    display: inline-flex;
+    align-items: center;
   }
   
   .direction {
@@ -1525,8 +1625,8 @@ function calculatePlPercent(pos: any): string {
 }
 
 .close-selected-btn {
-  margin-top: 8px;
-  margin-bottom: 16px;
+  margin-top: 2px;
+  margin-bottom: 4px;
 }
 
 /* 辅助类 */
@@ -1684,12 +1784,12 @@ function calculatePlPercent(pos: any): string {
   }
   
   .asset-card {
-    padding: 20px;
-    margin-bottom: 16px;
+    padding: 14px;
+    margin-bottom: 10px;
   }
   
   .asset-value {
-    font-size: 28px;
+    font-size: 18px;
   }
   
   .card {

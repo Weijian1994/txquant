@@ -359,12 +359,12 @@ async function onPwdConfirm(login_pwd: string) {
 /* 卡片样式 */
 .card {
   background: var(--color-bg-white);
-  border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-  margin-bottom: var(--space-lg);
-  border: 1px solid var(--color-border-light);
-  box-shadow: var(--shadow-card);
-  transition: all var(--transition-normal);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border: 1px solid #f0f4fa;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
   position: relative;
   overflow: hidden;
 }
@@ -411,30 +411,30 @@ async function onPwdConfirm(login_pwd: string) {
 
 /* 模态框字段 */
 .modal-field {
-  margin-bottom: var(--space-lg);
+  margin-bottom: 14px;
 }
 
 .modal-label {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin-bottom: var(--space-sm);
-  font-weight: var(--font-weight-medium);
+  font-size: 13px;
+  color: #64748b;
+  margin-bottom: 6px;
+  font-weight: 500;
   display: block;
-  transition: color var(--transition-normal);
+  transition: color 0.2s ease;
 }
 
 .modal-input {
   width: 100%;
-  padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  font-size: var(--font-size-md);
-  background: var(--color-bg-lighter);
-  transition: all var(--transition-normal);
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 14px;
+  background: #f8fafc;
+  transition: all 0.2s ease;
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
-  font-family: var(--font-family);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02);
   position: relative;
   z-index: 1;
@@ -526,31 +526,40 @@ async function onPwdConfirm(login_pwd: string) {
 
 /* 连接按钮 */
 .btn-connect {
-  background: var(--color-bg-white);
-  color: var(--color-primary);
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  border: 1px solid var(--color-primary);
+  background: #ffffff;
+  color: #2563eb;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  border: 1px solid #2563eb;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: all 0.2s ease;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
   position: relative;
   overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  box-sizing: border-box;
+  vertical-align: middle;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
 .btn-connect:hover {
-  background: var(--color-primary-glow);
+  background: #eef2ff;
   transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 }
 
 .btn-connect:active {
-  background: var(--color-primary);
+  background: #2563eb;
   color: white;
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
   transform: scale(0.98);
 }
 
@@ -559,72 +568,81 @@ async function onPwdConfirm(login_pwd: string) {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
-  background: var(--color-bg-light);
-  border-color: var(--color-border);
-  color: var(--color-text-muted);
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #64748b;
 }
 
 /* 保存按钮 */
 .btn-save {
-  background: var(--color-primary);
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
   color: white;
-  padding: var(--space-sm) var(--space-lg);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  border: 1px solid var(--color-primary);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  border: 1px solid transparent;
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition: all 0.2s ease;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
   position: relative;
   overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  box-sizing: border-box;
+  vertical-align: middle;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
 .btn-save:hover {
-  background: var(--color-primary-dark);
+  background: linear-gradient(135deg, #1d4ed8, #1e40af);
   transform: translateY(-1px);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 }
 
 .btn-save:active {
-  background: var(--color-primary-dark);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+  background: linear-gradient(135deg, #1e40af, #1e3a8a);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
   transform: scale(0.98);
 }
 
 /* 连接结果 */
 .connect-result {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
+  font-size: 12px;
+  font-weight: 500;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-xs) var(--space-sm);
-  border-radius: var(--radius-full);
-  background: var(--color-bg-lighter);
-  transition: all var(--transition-normal);
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #f8fafc;
+  transition: all 0.2s ease;
 }
 
 .connect-result.success {
-  background: rgba(56, 161, 105, 0.1);
-  color: var(--color-success);
+  background: rgba(16, 185, 129, 0.1);
+  color: #10b981;
 }
 
 .connect-result.error {
   background: rgba(239, 68, 68, 0.1);
-  color: var(--color-danger);
+  color: #ef4444;
 }
 
 /* 提示信息 */
 .info-text {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-  margin-top: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-light);
-  border-radius: var(--radius-md);
-  border-left: 3px solid var(--color-primary);
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 10px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  border-left: 3px solid #2563eb;
 }
 
 /* 错误消息 */

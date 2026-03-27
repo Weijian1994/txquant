@@ -118,12 +118,12 @@ function closeGuide() {
 
 .guide-content {
   background: white;
-  border-radius: 20px;
-  padding: 30px;
+  border-radius: 16px;
+  padding: 24px;
   max-width: 400px;
   width: 100%;
   text-align: center;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
   animation: slideIn 0.3s ease-out;
 }
 
@@ -139,8 +139,8 @@ function closeGuide() {
 }
 
 .guide-icon {
-  font-size: 60px;
-  margin-bottom: 20px;
+  font-size: 50px;
+  margin-bottom: 16px;
   animation: bounce 1s ease-in-out infinite;
 }
 
@@ -157,9 +157,9 @@ function closeGuide() {
 }
 
 h3 {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   color: #1e3a8a;
   background: linear-gradient(145deg, #2563eb, #1d4ed8);
   -webkit-background-clip: text;
@@ -168,24 +168,24 @@ h3 {
 }
 
 p {
-  font-size: 16px;
+  font-size: 14px;
   color: #64748b;
-  margin-bottom: 24px;
+  margin-bottom: 20px;
   line-height: 1.5;
 }
 
 .guide-steps {
-  margin-bottom: 24px;
+  margin-bottom: 20px;
   text-align: left;
 }
 
 .step {
   display: flex;
   align-items: flex-start;
-  margin-bottom: 16px;
-  padding: 12px;
+  margin-bottom: 12px;
+  padding: 10px;
   background: #f8fafc;
-  border-radius: 12px;
+  border-radius: 10px;
   transition: all 0.2s;
 }
 
@@ -195,19 +195,19 @@ p {
 }
 
 .step-number {
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: linear-gradient(145deg, #2563eb, #1d4ed8);
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
-  margin-right: 12px;
+  margin-right: 10px;
   flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
 }
 
 .step-content {
@@ -218,24 +218,24 @@ p {
 }
 
 .step-text {
-  font-size: 14px;
+  font-size: 13px;
   color: #334155;
   line-height: 1.4;
   flex: 1;
 }
 
 .step-hint {
-  font-size: 18px;
-  margin-left: 12px;
+  font-size: 16px;
+  margin-left: 10px;
 }
 
 .benefits {
   display: flex;
   justify-content: space-around;
-  margin-bottom: 24px;
-  padding: 16px;
+  margin-bottom: 20px;
+  padding: 12px;
   background: #f8fafc;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .benefit-item {
@@ -246,12 +246,12 @@ p {
 }
 
 .benefit-icon {
-  font-size: 24px;
+  font-size: 20px;
   margin-bottom: 4px;
 }
 
 .benefit-text {
-  font-size: 12px;
+  font-size: 11px;
   color: #64748b;
   text-align: center;
 }
@@ -260,9 +260,9 @@ p {
   background: linear-gradient(145deg, #2563eb, #1d4ed8);
   color: white;
   border: none;
-  padding: 14px 24px;
-  border-radius: 28px;
-  font-size: 16px;
+  padding: 12px 20px;
+  border-radius: 24px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;

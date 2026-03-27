@@ -219,7 +219,7 @@ async function onDownloadCsv() {
             {{ s.code }}
           </option>
         </select>
-        <div style="font-size:12px; color:#64748b; margin-top:4px;">已从品种配置同步 <span id="symbolCount">{{ strategyStore.config.symbols.length }}</span> 个品种</div>
+        <div style="font-size:12px; color:#64748b; margin-top:4px; line-height:1.4;">已从品种配置同步 <span id="symbolCount">{{ strategyStore.config.symbols.length }}</span> 个品种</div>
       </div>
       <div class="modal-field">
         <div class="modal-label">开始日期</div>
@@ -333,44 +333,49 @@ async function onDownloadCsv() {
 /* 卡片样式 */
 .card {
   background: #ffffff;
-  border-radius: 28px;
-  padding: 20px;
+  border-radius: 16px;
+  padding: 16px;
   margin-bottom: 16px;
   border: 1px solid #f0f4fa;
-  box-shadow: 0 8px 22px -10px rgba(0, 20, 40, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.01);
-  transition: box-shadow 0.2s ease, transform 0.1s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
+}
+
+.card:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
 }
 
 .card:active {
-  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
-  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(0);
 }
 
 /* 模态框字段 */
 .modal-field {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 
 .modal-label {
-  font-size: 14px;
+  font-size: 13px;
   color: #64748b;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   font-weight: 500;
   display: block;
 }
 
 .modal-input {
   width: 100%;
-  padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  font-size: var(--font-size-md);
-  background: var(--color-bg-lighter);
-  transition: all var(--transition-normal);
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 14px;
+  background: #f8fafc;
+  transition: all 0.2s ease;
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
-  font-family: var(--font-family);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02);
   position: relative;
   z-index: 1;
@@ -389,19 +394,26 @@ async function onDownloadCsv() {
   box-shadow: 0 0 0 3px rgba(229, 62, 62, 0.1) !important;
 }
 
+/* 日期输入框样式 */
+input[type="date"] {
+  background: #f8fafc;
+  padding-right: 14px;
+  text-align: left;
+}
+
 /* 选择框 */
 .modal-select {
   width: 100%;
-  padding: var(--space-md) var(--space-lg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  font-size: var(--font-size-md);
-  background: var(--color-bg-lighter);
-  transition: all var(--transition-normal);
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  font-size: 14px;
+  background: #f8fafc;
+  transition: all 0.2s ease;
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
-  font-family: var(--font-family);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   height: 120px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -422,48 +434,53 @@ async function onDownloadCsv() {
 /* 回测结果 */
 #backtestProgress {
   text-align: center;
-  padding: 20px;
+  padding: 16px;
   color: #2563eb;
   font-weight: 500;
   background: #f0f9ff;
-  border-radius: 28px;
+  border-radius: 16px;
   margin-bottom: 16px;
   border: 1px solid #dbeafe;
-  box-shadow: 0 8px 22px -10px rgba(37, 99, 235, 0.1), 0 0 0 1px rgba(37, 99, 235, 0.05);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.1);
 }
 
 .backtest-result {
   background: #ffffff;
-  border-radius: 28px;
-  padding: 20px;
-  margin-top: 20px;
-  border: 1px solid #edf2f7;
-  box-shadow: 0 8px 18px -8px rgba(0,0,0,0.04);
-  transition: box-shadow 0.2s ease, transform 0.1s ease;
+  border-radius: 16px;
+  padding: 16px;
+  margin-top: 16px;
+  border: 1px solid #f0f4fa;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  transition: all 0.2s ease;
+}
+
+.backtest-result:hover {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1px);
 }
 
 .backtest-result:active {
-  box-shadow: 0 12px 26px -8px rgba(0, 30, 60, 0.12);
-  transform: translateY(-2px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  transform: translateY(0);
 }
 
 .backtest-result a {
   color: white;
   text-decoration: none;
   font-weight: 600;
-  transition: all 0.15s;
+  transition: all 0.2s ease;
   display: block;
   text-align: center;
   padding: 12px;
   background: #2563eb;
-  border-radius: 44px;
-  margin-top: 16px;
-  box-shadow: 0 8px 20px -8px #2563eb80;
+  border-radius: 30px;
+  margin-top: 12px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
 }
 
 .backtest-result a:active {
-  transform: scale(0.97);
-  box-shadow: 0 4px 12px -6px #2563eb;
+  transform: scale(0.98);
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
 }
 
 /* Safari specific styles */
@@ -510,6 +527,25 @@ async function onDownloadCsv() {
   padding: var(--space-lg);
   background: var(--color-bg);
   font-family: var(--font-family);
+}
+
+/* 覆盖全局媒体查询的底部间距，因为本页面没有底部导航栏 */
+@media (max-width: 375px) {
+  .page {
+    padding-bottom: var(--space-sm);
+  }
+}
+
+@media (min-width: 376px) and (max-width: 428px) {
+  .page {
+    padding-bottom: var(--space-md);
+  }
+}
+
+@media (min-width: 429px) and (max-width: 768px) {
+  .page {
+    padding-bottom: var(--space-md);
+  }
 }
 
 /* iPhone 13 specific adjustments */
