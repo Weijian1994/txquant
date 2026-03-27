@@ -9,16 +9,21 @@ import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWeb
 import { useLoading } from '../composables/useLoading'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useUserStore } from '../stores/user'
+import { useAccountStore } from '../stores/account'
 
 // 路由实例
 const router = useRouter()
 
+// 使用 store
+const userStore = useUserStore()
+const accountStore = useAccountStore()
+
 // 状态变量
 const modeLabel = ref('期货模拟') // 交易模式标签
-const totalAsset = ref(0) // 总资产
-const todayPnl = ref(0) // 今日盈亏
+const totalAsset = computed(() => accountStore.totalAsset) // 总资产
+const todayPnl = computed(() => accountStore.todayPnl) // 今日盈亏
 const strategyStatus = ref<'running' | 'paused'>('paused') // 策略状态
-const positions = ref<Array<{ symbol?: string; direction?: string; volume?: number; unrealized_pnl?: number; mode?: string; [k: string]: unknown }>>([]) // 持仓列表
+const positions = computed(() => accountStore.positions) // 持仓列表
 const selectedKeys = ref<string[]>([]) // 选中的持仓标识 (symbol_direction)
 const showPwd = ref(false) // 密码弹窗显示状态
 const pwdFor = ref<'start' | 'pause' | 'close' | null>(null) // 密码验证用途
@@ -27,7 +32,7 @@ const closeDirection = ref<string | undefined>(undefined) // 要平仓的方向
 const showCloseDialog = ref(false) // 是否显示设计稿风格的平仓弹窗
 const selectedPositionForClose = ref<any>(null) // 当前选中的平仓持仓数据
 const error = ref('') // 错误信息
-const wsStatus = ref<WebSocketStatus>('disconnected') // WebSocket连接状态
+const wsStatus = computed(() => accountStore.wsStatus) // WebSocket连接状态
 const positionListRef = ref<HTMLElement | null>(null) // 持仓列表引用
 
 // 虚拟滚动相关
@@ -37,9 +42,6 @@ const endIndex = ref(itemsPerPage.value) // 结束索引
 
 // 加载状态管理
 const { isLoading: loading, showLoading, hideLoading, withLoading } = useLoading()
-
-// 使用user store
-const userStore = useUserStore()
 
 // 交易模式映射
 const modeMap: Record<string, string> = {
@@ -99,45 +101,8 @@ const todayPnlClass = computed(() => (todayPnl.value >= 0 ? 'profit-positive' : 
 // 优化WebSocket连接管理
 const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
 
-let wsInstance: ReturnType<typeof useWebSocket> | null = null
-let lastUpdateTs = 0 // 数据更新时间戳，防止 initData 覆盖 WebSocket 数据
-
 function connectWebSocket() {
-  if (wsInstance) {
-    console.log('正在断开旧的 WebSocket 连接...')
-    wsInstance.disconnect()
-    wsInstance = null
-  }
-  
-  if (!userStore.token) {
-    return
-  }
-  
-  console.log('正在建立新的 WebSocket 连接...')
-  wsInstance = useWebSocket(
-    wsUrl.value,
-    (msg: { type?: string; data?: unknown }) => {
-      if (msg?.type === 'account' && msg.data != null && typeof msg.data === 'object' && !Array.isArray(msg.data)) {
-        const d = msg.data as { total_asset?: number; today_pnl?: number }
-        console.log('WS Account Update:', d)
-        lastUpdateTs = Date.now() // 记录 WebSocket 更新时间
-        if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
-        if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
-      }
-      if (msg?.type === 'position' && Array.isArray(msg.data)) {
-        console.log('WS Position Update:', msg.data.length)
-        positions.value = (msg.data as Array<{ symbol?: string; [k: string]: unknown }>) || []
-      }
-    },
-    (status: WebSocketStatus) => {
-      wsStatus.value = status
-      if (status === 'error') {
-        showToast('WebSocket连接失败，数据可能不是最新的')
-      }
-    }
-  )
-  
-  wsInstance.connect()
+  accountStore.connect()
 }
 
 // 监听token变化
@@ -443,23 +408,12 @@ async function initData() {
       
       // 4. 设置账户摘要
       if (summary) {
-        // 只有当没有更近的 WebSocket 更新时，才使用 HTTP 接口返回的数据
-        // 或者是 WebSocket 尚未连接成功时
-        const isWsLive = wsInstance && wsStatus.value === 'connected'
-        const now = Date.now()
-        
-        if (!isWsLive || (now - lastUpdateTs > 5000)) {
-          console.log('Using API summary data (WS not live or too old)')
-          if (typeof summary.total_asset === 'number') totalAsset.value = summary.total_asset
-          if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
-        } else {
-          console.log('Skipping API summary data (WS data is more recent)')
-        }
+        accountStore.updateFromApi(summary)
       }
     })
     
     // 数据加载成功后，确保 WebSocket 已连接
-    if (userStore.token && (!wsInstance || wsStatus.value !== 'connected')) {
+    if (userStore.token && wsStatus.value !== 'connected') {
       connectWebSocket()
     }
   } catch (err) {
@@ -489,16 +443,12 @@ onMounted(async () => {
   })
 })
 
-// 组件卸载时移除滚动事件监听器和WebSocket连接
+// 组件卸载时移除滚动事件监听器
 onUnmounted(() => {
   window.removeEventListener('online', reloadPage)
   
   if (positionListRef.value) {
     positionListRef.value.removeEventListener('scroll', handleScroll)
-  }
-  // 断开WebSocket连接
-  if (wsInstance) {
-    wsInstance.disconnect()
   }
 })
 

@@ -1,4 +1,4 @@
-import { ref, onUnmounted } from 'vue'
+import { ref } from 'vue'
 
 const MIN_DELAY = 1000
 const MAX_DELAY = 30000
@@ -277,9 +277,6 @@ export function useWebSocket(
     onStatusChange?.('disconnected')
     reconnectAttempts = 0
   }
-
-  // 页面卸载时清理
-  onUnmounted(() => disconnect())
 
   return { status, connected, connect, disconnect }
 }
