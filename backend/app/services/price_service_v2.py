@@ -149,15 +149,37 @@ class PriceServiceV2:
                             except Exception:
                                 pass
                         
-                        # 有持仓时，收盘期间每 30 秒更新一次（主要为了维持同步和兜底价）
-                        time.sleep(30)
+                        # 优化休市期间的睡眠时间
+                        from datetime import datetime, time as Time
+                        now_dt = datetime.now()
+                        weekday = now_dt.weekday()
+                        now_time = now_dt.time()
+                        
+                        # 默认休市更新间隔
+                        sleep_time = 60 # 默认 1 分钟
+                        
+                        # 深夜或周末进入“深睡”模式，10分钟更新一次
+                        if weekday >= 5 or (Time(3, 0) <= now_time <= Time(8, 30)):
+                            sleep_time = 600
+                            logger.info(f"市场处于深睡时段 (周末或深夜)，价格更新频率降低至 {sleep_time}s")
+                        # 午休或临近开盘，2分钟更新一次
+                        elif Time(11, 30) <= now_time <= Time(13, 0):
+                            sleep_time = 120
+                            logger.info(f"市场处于午休时段，价格更新频率降低至 {sleep_time}s")
+                        
+                        time.sleep(sleep_time)
                     else:
                         # 无持仓且收盘，彻底进入睡眠
                         if self._tqapi:
                             try: self._tqapi.close()
                             except: pass
                             self._tqapi = None
-                        time.sleep(60)
+                        
+                        from datetime import datetime
+                        if datetime.now().weekday() >= 5:
+                            time.sleep(1800) # 周末无持仓，30分钟检查一次
+                        else:
+                            time.sleep(300) # 平日收盘且无持仓，5分钟检查一次
                     continue
 
                 if not self._has_positions:
