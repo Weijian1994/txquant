@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, nextTick, watch, h } from 'vue'
+import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast, Collapse, CollapseItem, showConfirmDialog, Field } from 'vant'
+import { showToast, Collapse, CollapseItem } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
-import { getAccountFuture, getAccountStock, getAccountSummary, getPositions, closePositions, getDashboardData } from '../api/user'
+import { getPositions, closePositions, getDashboardData } from '../api/user'
 import { getStrategies, startAllStrategies, pauseAllStrategies } from '../api/strategy'
-import { useWebSocket, buildWsUrl, WebSocketStatus } from '../composables/useWebSocket'
 import { useLoading } from '../composables/useLoading'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useUserStore } from '../stores/user'
@@ -98,9 +97,6 @@ const todayPnlText = computed(() => {
 })
 const todayPnlClass = computed(() => (todayPnl.value >= 0 ? 'profit-positive' : 'profit-negative'))
 
-// 优化WebSocket连接管理
-const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
-
 function connectWebSocket() {
   accountStore.connect()
 }
@@ -130,17 +126,17 @@ async function refreshPositions() {
     // 检查响应结构
     console.log('getPositions response:', r)
     if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
-      positions.value = r.data.data
+      accountStore.positions = r.data.data
     } else {
       showToast('获取持仓数据失败，请稍后重试')
-      positions.value = []
+      accountStore.positions = []
     }
   } catch (error) {
     console.error('刷新持仓失败:', error)
     showToast('网络错误，无法获取持仓数据')
-    positions.value = []
+    accountStore.positions = []
   }
-  return positions.value
+  return accountStore.positions
 }
 
 function toggleStrategy() {
