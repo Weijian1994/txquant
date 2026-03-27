@@ -4,7 +4,6 @@ import App from './App.vue'
 import router from './router'
 import './styles/variables.css'
 import './styles/global.css'
-import './style.css'
 import './styles/design-tokens.css'
 import './styles/vant-overlay-blur.css'
 import { getVapidPublicKey, subscribePush } from './api/user'
@@ -136,10 +135,10 @@ async function requestNotificationPermission(registration: ServiceWorkerRegistra
           try {
             const response = await subscribePush(subscription);
             
-            if (response.code === 0) {
+            if (response.data?.code === 0) {
               console.log('推送订阅成功');
             } else {
-              console.log('推送订阅失败:', response.msg);
+              console.log('推送订阅失败:', response.data?.msg);
             }
           } catch (error) {
             console.error('发送订阅信息失败:', error);
