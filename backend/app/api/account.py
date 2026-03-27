@@ -67,7 +67,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     from app.models.position import Position
     positions = db.query(Position).filter(Position.user_id == user.id).all()
     
-    total_floating_pnl = 0.0
+    total_floating_pnl_asset = 0.0
+    total_floating_pnl_today = 0.0
     from app.services.trading_rules import TradingRules
     from datetime import datetime
     now = datetime.now()
@@ -94,15 +95,18 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price, is_open=True)
             close_fee = TradingRules.calculate_fee(symbol, pos.volume, current_price, is_open=False, is_today=is_today_open)
             
-            # 只有今日开仓的部分，盈亏和资产才需要扣除开平双边手续费
-            total_fees = open_fee + close_fee if is_today_open else close_fee
+            # 只有今日开仓的部分，今日盈亏才需要扣除开仓手续费
+            # 但总资产计算时不应重复扣除（因为 static_balance 已经扣过了）
+            floating_pnl_for_asset = pnl - close_fee
+            floating_pnl_for_today = pnl - (open_fee + close_fee if is_today_open else close_fee)
             
-            total_floating_pnl += (pnl - total_fees)
+            total_floating_pnl_asset += floating_pnl_for_asset
+            total_floating_pnl_today += floating_pnl_for_today
             
     data = {
-        "total_asset": static_balance + total_floating_pnl, 
+        "total_asset": static_balance + total_floating_pnl_asset, 
         "static_balance": static_balance,
-        "today_pnl": realized_pnl + total_floating_pnl,
+        "today_pnl": realized_pnl + total_floating_pnl_today,
         "realized_pnl": realized_pnl,
         "risk_degree_sim": risk_degree_sim,
         "risk_degree_real": risk_degree_real

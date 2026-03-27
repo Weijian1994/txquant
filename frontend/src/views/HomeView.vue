@@ -81,10 +81,11 @@ function formatFee(fee: number): string {
  */
 function formatPL(pl: number): string {
   const absPL = Math.abs(pl)
-  const sign = pl >= 0 ? '+' : ''
+  const sign = pl >= 0 ? '+' : '-'
   if (absPL >= 10000) {
     return sign + (absPL / 10000).toFixed(2) + '万'
   }
+  // 使用 toLocaleString 处理千分位，同时确保我们自己控制符号
   return sign + absPL.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
@@ -99,22 +100,27 @@ const todayPnlClass = computed(() => (todayPnl.value >= 0 ? 'profit-positive' : 
 const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
 
 let wsInstance: ReturnType<typeof useWebSocket> | null = null
+let lastUpdateTs = 0 // 数据更新时间戳，防止 initData 覆盖 WebSocket 数据
 
 function connectWebSocket() {
   if (wsInstance) {
+    console.log('正在断开旧的 WebSocket 连接...')
     wsInstance.disconnect()
+    wsInstance = null
   }
   
   if (!userStore.token) {
     return
   }
   
+  console.log('正在建立新的 WebSocket 连接...')
   wsInstance = useWebSocket(
     wsUrl.value,
     (msg: { type?: string; data?: unknown }) => {
       if (msg?.type === 'account' && msg.data != null && typeof msg.data === 'object' && !Array.isArray(msg.data)) {
         const d = msg.data as { total_asset?: number; today_pnl?: number }
         console.log('WS Account Update:', d)
+        lastUpdateTs = Date.now() // 记录 WebSocket 更新时间
         if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
         if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
       }
@@ -437,8 +443,18 @@ async function initData() {
       
       // 4. 设置账户摘要
       if (summary) {
-        if (typeof summary.total_asset === 'number') totalAsset.value = summary.total_asset
-        if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
+        // 只有当没有更近的 WebSocket 更新时，才使用 HTTP 接口返回的数据
+        // 或者是 WebSocket 尚未连接成功时
+        const isWsLive = wsInstance && wsStatus.value === 'connected'
+        const now = Date.now()
+        
+        if (!isWsLive || (now - lastUpdateTs > 5000)) {
+          console.log('Using API summary data (WS not live or too old)')
+          if (typeof summary.total_asset === 'number') totalAsset.value = summary.total_asset
+          if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
+        } else {
+          console.log('Skipping API summary data (WS data is more recent)')
+        }
       }
     })
     

@@ -245,15 +245,32 @@ def _calculate_hold_time(created_at_str: Optional[str]) -> str:
 
 
 async def get_user_data_from_cache(user_id: int) -> tuple:
-    """从缓存获取用户数据"""
+    """从缓存或数据库获取用户数据"""
     try:
         # 从 Redis 获取账户基础数据 (静态权益、已实现盈亏)
-        account_base = cache.get(f"account:{user_id}") or {
-            "total_asset": 100000.0,
-            "static_balance": 100000.0,
-            "today_pnl": 0.0,
-            "realized_pnl": 0.0
-        }
+        account_base = cache.get(f"account:{user_id}")
+        
+        if not account_base:
+            # 如果缓存过期，从数据库获取最新的基础数据
+            from app.db import SessionLocal
+            from app.models.account import Account
+            db = SessionLocal()
+            try:
+                row = db.query(Account).filter(Account.user_id == user_id).first()
+                if row:
+                    account_base = {
+                        "static_balance": float(row.static_balance or 100000.0),
+                        "realized_pnl": float(row.realized_pnl or 0.0)
+                    }
+                    # 重新存入缓存，5秒过期
+                    cache.set(f"account:{user_id}", account_base, expire=5)
+                else:
+                    account_base = {
+                        "static_balance": 100000.0,
+                        "realized_pnl": 0.0
+                    }
+            finally:
+                db.close()
         
         static_balance = account_base.get("static_balance", 100000.0)
         realized_pnl = account_base.get("realized_pnl", 0.0)
@@ -346,8 +363,14 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         unrealized_pnl = (entry_price - current_price) * volume * multiplier
 
                 total_fees = open_fee + close_fee if is_today_open else close_fee
+                # net_unrealized_pnl 依然扣除所有费用，用于持仓列表显示真实价值
                 net_unrealized_pnl = unrealized_pnl - total_fees
                 
+                # 但账户层面的 total_floating_pnl 计算需要区分 asset 和 today_pnl
+                # 避免 total_asset 重复扣除开仓手续费（因为 static_balance 已扣）
+                floating_pnl_for_asset = unrealized_pnl - close_fee
+                floating_pnl_for_today = unrealized_pnl - total_fees
+
                 if key not in merged_map:
                     merged_map[key] = {
                         "symbol": symbol_code,
@@ -356,6 +379,8 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         "entry_price_sum": entry_price * volume,
                         "current_price": current_price,
                         "unrealized_pnl": net_unrealized_pnl,
+                        "floating_pnl_for_asset": floating_pnl_for_asset,
+                        "floating_pnl_for_today": floating_pnl_for_today,
                         "fee": open_fee,
                         "market": market,
                         "mode": mode,
@@ -369,6 +394,8 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     item["volume"] += volume
                     item["entry_price_sum"] += entry_price * volume
                     item["unrealized_pnl"] += net_unrealized_pnl
+                    item["floating_pnl_for_asset"] += floating_pnl_for_asset
+                    item["floating_pnl_for_today"] += floating_pnl_for_today
                     item["fee"] += open_fee
                     item["merged_ids"].append(pos_id)
                     item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, entry_price)
@@ -378,11 +405,13 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         item["created_at"] = created_at
 
         position_list = []
-        total_floating_pnl = 0.0
+        total_floating_pnl_asset = 0.0
+        total_floating_pnl_today = 0.0
         
         for key, item in merged_map.items():
             avg_entry_price = item["entry_price_sum"] / item["volume"] if item["volume"] > 0 else 0.0
-            total_floating_pnl += item["unrealized_pnl"]
+            total_floating_pnl_asset += item["floating_pnl_for_asset"]
+            total_floating_pnl_today += item["floating_pnl_for_today"]
             
             # 计算杠杆后的收益率 (盈亏 / 总保证金)
             pnl_percent = 0.0
@@ -412,11 +441,11 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         # 实时计算总资产和今日盈亏
         # 统一使用 float() 转换，避免 JSON 序列化 Decimal 错误
         realtime_account_data = {
-            "total_asset": float(static_balance + total_floating_pnl),
-            "today_pnl": float(realized_pnl + total_floating_pnl),
+            "total_asset": float(static_balance + total_floating_pnl_asset),
+            "today_pnl": float(realized_pnl + total_floating_pnl_today),
             "static_balance": float(static_balance),
             "realized_pnl": float(realized_pnl),
-            "floating_pnl": float(total_floating_pnl)
+            "floating_pnl": float(total_floating_pnl_today)
         }
         
         return realtime_account_data, position_list
