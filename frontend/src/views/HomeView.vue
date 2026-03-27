@@ -643,7 +643,7 @@ function calculatePlPercent(pos: any): string {
 /* 页面样式 */
 .page {
   min-height: 100%;
-  padding: 16px;
+  padding: 12px;
   background: #ffffff;
   font-family: var(--font-family);
   box-sizing: border-box;
@@ -774,7 +774,7 @@ function calculatePlPercent(pos: any): string {
 .mode-tags {
   display: flex;
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
 }
 
@@ -810,8 +810,8 @@ function calculatePlPercent(pos: any): string {
 .asset-card {
   background: linear-gradient(150deg, #ffffff, #f9fcff);
   border-radius: 32px;
-  padding: 24px;
-  margin-bottom: 16px;
+  padding: 16px;
+  margin-bottom: 10px;
   box-shadow: 0 12px 24px -14px rgba(37, 99, 235, 0.2), 0 0 0 1px rgba(37, 99, 235, 0.05);
   transition: box-shadow 0.3s ease, transform 0.2s ease;
   cursor: pointer;
@@ -831,7 +831,7 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
 }
 
 .asset-row:last-child {
@@ -845,7 +845,7 @@ function calculatePlPercent(pos: any): string {
 }
 
 .asset-value {
-  font-size: 32px;
+  font-size: 30px;
   font-weight: 700;
   color: var(--color-text-primary);
   letter-spacing: -0.5px;
@@ -864,8 +864,8 @@ function calculatePlPercent(pos: any): string {
 .card {
   background: #ffffff;
   border-radius: 24px;
-  padding: 18px;
-  margin-bottom: 20px;
+  padding: 14px;
+  margin-bottom: 10px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
   transition: box-shadow 0.3s ease, transform 0.2s ease;
 }
@@ -1057,19 +1057,19 @@ function calculatePlPercent(pos: any): string {
 }
 
 .positions-section {
-  margin: 0 0 20px 0;
+  margin: 0 0 12px 0;
 }
 
 .positions-header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   padding: 0 4px;
 }
 
 .positions-title {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
   color: #1f2d3d;
 }
@@ -1086,18 +1086,18 @@ function calculatePlPercent(pos: any): string {
 .positions-list {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 .position-card {
   background: white;
   border-radius: 24px;
-  padding: 16px;
+  padding: 12px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
   transition: all 0.2s;
   border: 1px solid #edf2f7;
   display: flex;
-  gap: 12px;
+  gap: 8px;
 }
 
 .position-card:hover {
@@ -1131,13 +1131,13 @@ function calculatePlPercent(pos: any): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 
 .symbol-name {
   font-weight: 700;
-  font-size: 16px;
+  font-size: 15px;
   color: #1e2f3e;
 }
 
@@ -1183,17 +1183,17 @@ function calculatePlPercent(pos: any): string {
 .data-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px 16px;
+  gap: 4px 8px;
   background: #fafcff;
-  padding: 12px 12px;
+  padding: 6px 6px;
   border-radius: 18px;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
 }
 
 .data-item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .data-label {
@@ -1218,8 +1218,8 @@ function calculatePlPercent(pos: any): string {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 6px;
+  gap: 6px;
+  padding-top: 4px;
   border-top: 1px solid #ecf3fa;
 }
 
@@ -1525,8 +1525,8 @@ function calculatePlPercent(pos: any): string {
 }
 
 .close-selected-btn {
-  margin-top: 16px;
-  margin-bottom: 30px;
+  margin-top: 8px;
+  margin-bottom: 16px;
 }
 
 /* 辅助类 */
