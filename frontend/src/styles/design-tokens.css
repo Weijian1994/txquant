@@ -500,8 +500,6 @@
   -webkit-overflow-scrolling: touch;
   background: var(--color-bg-white);
   box-sizing: border-box;
-  /* 添加底部安全区域 */
-  padding-bottom: calc(24px + env(safe-area-inset-bottom, 16px));
 }
 
 .modal-title {
@@ -636,7 +634,6 @@ textarea.modal-input {
   
   .modal {
     padding: 20px 16px 40px;
-    padding-bottom: calc(20px + env(safe-area-inset-bottom, 24px));
   }
   
   .modal-title {
@@ -789,7 +786,6 @@ textarea.modal-input {
   
   .modal {
     padding: 20px 16px 40px;
-    padding-bottom: calc(20px + env(safe-area-inset-bottom, 24px));
   }
   
   .modal-title {

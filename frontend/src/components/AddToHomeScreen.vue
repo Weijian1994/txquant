@@ -1,329 +1,304 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 
 const showGuide = ref(false)
+const hasTriggered = ref(false)
 let nativePromptSupported = false
 
-// 监听原生安装事件，如果支持则不显示手动引导
-window.addEventListener('beforeinstallprompt', () => {
+// 监听原生安装事件
+function handleBeforeInstallPrompt(e: Event) {
   nativePromptSupported = true
   showGuide.value = false
-})
+}
 
-onMounted(() => {
+// 检查是否应该显示引导
+function shouldShowGuide(): boolean {
   // 检查是否是iOS设备
   const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream
   
-  // 检查是否已经添加到主屏幕 (适配 iOS 和 Android)
-  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone
+  // 检查是否已经添加到主屏幕
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || 
+                       (window.navigator as any).standalone
   
-  // 检查是否已经在展示中
-  if (isStandalone) {
-    return
-  }
-  
-  // 检查是否已经在展示过引导
+  // 检查是否已经显示过引导
   const hasShownGuide = localStorage.getItem('addToHomeScreenShown')
   
-  // 检查是否是Safari浏览器
+  // 检查是否是Safari浏览器（iOS）
   const isSafari = /^((?!chrome|android|CriOS|FxiOS|EdgiOS).)*safari/i.test(navigator.userAgent)
   
-  // 检查是否在微信或其他 WebView 中
+  // 检查是否在微信或其他WebView中
   const isWebView = /MicroMessenger|QQ|Alipay/i.test(navigator.userAgent)
   
-  // 只有在满足以下所有条件时才显示：
-  // 1. iOS设备 2. Safari浏览器 3. 非WebView 4. 未安装 5. 未显示过引导 6. 浏览器不支持原生安装提示
-  if (isIOS && isSafari && !isWebView && !isStandalone && !hasShownGuide && !nativePromptSupported) {
-    // 延迟显示，避开页面初次渲染
-    setTimeout(() => {
-      // 再次检查原生安装支持情况
-      if (!nativePromptSupported) {
-        showGuide.value = true
-      }
-    }, 5000)
-  }
-})
+  return isIOS && isSafari && !isWebView && !isStandalone && !hasShownGuide && !nativePromptSupported
+}
 
+// 显示引导
+function triggerGuide() {
+  if (shouldShowGuide() && !hasTriggered.value) {
+    hasTriggered.value = true
+    showGuide.value = true
+    // 禁止背景滚动
+    document.body.style.overflow = 'hidden'
+  }
+}
+
+// 关闭引导
 function closeGuide() {
   showGuide.value = false
-  // 标记引导已显示
   localStorage.setItem('addToHomeScreenShown', 'true')
+  // 恢复背景滚动
+  document.body.style.overflow = ''
 }
+
+// 点击遮罩关闭
+function handleOverlayClick(e: MouseEvent) {
+  if (e.target === e.currentTarget) {
+    closeGuide()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+  
+  // 延迟3秒显示，给用户时间浏览页面
+  const timer = setTimeout(() => {
+    triggerGuide()
+  }, 3000)
+  
+  onUnmounted(() => {
+    clearTimeout(timer)
+  })
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt)
+})
 </script>
 
 <template>
-  <div v-if="showGuide" class="add-to-home-screen-guide">
-    <div class="guide-content">
-      <div class="guide-icon">🔔</div>
-      <h3>开启实时交易推送</h3>
-      <p>为了确保您能及时收到成交、盈亏预警等重要通知，建议将应用添加到主屏幕。</p>
-      <div class="guide-steps">
-        <div class="step">
-          <span class="step-number">1</span>
-          <div class="step-content">
-            <span class="step-text">点击底部的“分享”按钮</span>
-            <span class="step-hint">📤</span>
+  <transition name="fade">
+    <div v-if="showGuide" class="add-to-home-screen-overlay" @click="handleOverlayClick">
+      <transition name="slide-up">
+        <div v-if="showGuide" class="add-to-home-screen-guide">
+          <button class="close-icon" @click="closeGuide">✕</button>
+          <div class="guide-content">
+            <div class="guide-icon">📱</div>
+            <div class="guide-text">
+              <h3>添加到主屏幕</h3>
+              <p>获得更稳定的交易通知和更佳的使用体验</p>
+            </div>
+            <div class="guide-steps">
+              <div class="step">
+                <span class="step-num">1</span>
+                <span class="step-text">点击底部分享按钮 📤</span>
+              </div>
+              <div class="step">
+                <span class="step-num">2</span>
+                <span class="step-text">选择"添加到主屏幕"</span>
+              </div>
+            </div>
+            <button class="confirm-button" @click="closeGuide">我知道了</button>
           </div>
         </div>
-        <div class="step">
-          <span class="step-number">2</span>
-          <div class="step-content">
-            <span class="step-text">选择“添加到主屏幕”</span>
-            <span class="step-hint">➕</span>
-          </div>
-        </div>
-        <div class="step">
-          <span class="step-number">3</span>
-          <div class="step-content">
-            <span class="step-text">点击右上角的“添加”</span>
-            <span class="step-hint">✅</span>
-          </div>
-        </div>
-      </div>
-      <div class="benefits">
-        <div class="benefit-item">
-          <span class="benefit-icon">📈</span>
-          <span class="benefit-text">盈亏实时预警</span>
-        </div>
-        <div class="benefit-item">
-          <span class="benefit-icon">🚀</span>
-          <span class="benefit-text">实时成交通知</span>
-        </div>
-        <div class="benefit-item">
-          <span class="benefit-icon">🔋</span>
-          <span class="benefit-text">低功耗后台运行</span>
-        </div>
-      </div>
-      <button class="close-button" @click="closeGuide">我知道了</button>
+      </transition>
     </div>
-  </div>
+  </transition>
 </template>
 
 <style scoped>
-.add-to-home-screen-guide {
+/* 遮罩层 */
+.add-to-home-screen-overlay {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(0, 0, 0, 0.5);
   z-index: 9999;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+/* 引导卡片 */
+.add-to-home-screen-guide {
+  background: var(--color-bg-white);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  padding: var(--space-lg);
+  width: 100%;
+  max-width: 390px;
+  position: relative;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.1);
+}
+
+/* 关闭按钮 */
+.close-icon {
+  position: absolute;
+  top: var(--space-md);
+  right: var(--space-md);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: var(--color-bg-light);
+  color: var(--color-text-light);
+  font-size: 16px;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  transition: all var(--transition-fast);
+  z-index: 1;
 }
 
+.close-icon:hover {
+  background: var(--color-border);
+  color: var(--color-text);
+}
+
+.close-icon:active {
+  transform: scale(0.95);
+}
+
+/* 内容区域 */
 .guide-content {
-  background: white;
-  border-radius: 16px;
-  padding: 24px;
-  max-width: 400px;
-  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-  animation: slideIn 0.3s ease-out;
 }
 
-@keyframes slideIn {
-  from {
-    transform: translateY(50px);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
+/* 图标 */
 .guide-icon {
-  font-size: 50px;
-  margin-bottom: 16px;
-  animation: bounce 1s ease-in-out infinite;
+  font-size: 48px;
+  margin-bottom: var(--space-md);
 }
 
-@keyframes bounce {
-  0%, 20%, 50%, 80%, 100% {
-    transform: translateY(0);
-  }
-  40% {
-    transform: translateY(-10px);
-  }
-  60% {
-    transform: translateY(-5px);
-  }
+/* 标题 */
+.guide-text h3 {
+  margin: 0 0 var(--space-sm) 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
 }
 
-h3 {
-  font-size: 20px;
-  font-weight: 700;
-  margin-bottom: 12px;
-  color: #1e3a8a;
-  background: linear-gradient(145deg, #2563eb, #1d4ed8);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-p {
-  font-size: 14px;
-  color: #64748b;
-  margin-bottom: 20px;
+/* 描述 */
+.guide-text p {
+  margin: 0 0 var(--space-lg) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
   line-height: 1.5;
 }
 
+/* 步骤 */
 .guide-steps {
-  margin-bottom: 20px;
-  text-align: left;
+  width: 100%;
+  margin-bottom: var(--space-lg);
 }
 
 .step {
   display: flex;
-  align-items: flex-start;
-  margin-bottom: 12px;
-  padding: 10px;
-  background: #f8fafc;
-  border-radius: 10px;
-  transition: all 0.2s;
+  align-items: center;
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg-light);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-sm);
 }
 
-.step:hover {
-  background: #f1f5f9;
-  transform: translateX(4px);
+.step:last-child {
+  margin-bottom: 0;
 }
 
-.step-number {
+.step-num {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #2563eb, #1d4ed8);
+  background: var(--color-primary);
   color: white;
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  margin-right: 10px;
+  margin-right: var(--space-sm);
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.3);
-}
-
-.step-content {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
 }
 
 .step-text {
-  font-size: 13px;
-  color: #334155;
-  line-height: 1.4;
-  flex: 1;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
-.step-hint {
-  font-size: 16px;
-  margin-left: 10px;
-}
-
-.benefits {
-  display: flex;
-  justify-content: space-around;
-  margin-bottom: 20px;
-  padding: 12px;
-  background: #f8fafc;
-  border-radius: 10px;
-}
-
-.benefit-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.benefit-icon {
-  font-size: 20px;
-  margin-bottom: 4px;
-}
-
-.benefit-text {
-  font-size: 11px;
-  color: #64748b;
-  text-align: center;
-}
-
-.close-button {
-  background: linear-gradient(145deg, #2563eb, #1d4ed8);
+/* 确认按钮 */
+.confirm-button {
+  width: 100%;
+  background: var(--color-primary);
   color: white;
   border: none;
-  padding: 12px 20px;
-  border-radius: 24px;
-  font-size: 15px;
-  font-weight: 600;
+  padding: 14px var(--space-lg);
+  border-radius: var(--radius-btn);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
   cursor: pointer;
-  transition: all 0.2s;
-  width: 100%;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+  transition: all var(--transition-fast);
 }
 
-.close-button:hover {
-  background: linear-gradient(145deg, #1d4ed8, #1e40af);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.4);
+.confirm-button:hover {
+  background: var(--color-primary-dark);
 }
 
-.close-button:active {
+.confirm-button:active {
   transform: scale(0.98);
-  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
 }
 
-/* iPhone 13 specific adjustments */
+/* 过渡动画 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity var(--transition-normal);
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.slide-up-enter-active,
+.slide-up-leave-active {
+  transition: transform var(--transition-slow);
+}
+
+.slide-up-enter-from,
+.slide-up-leave-to {
+  transform: translateY(100%);
+}
+
+/* 响应式 */
 @media screen and (max-width: 390px) {
-  .guide-content {
-    padding: 24px;
-    margin: 0 16px;
+  .add-to-home-screen-guide {
+    padding: var(--space-md);
   }
   
   .guide-icon {
-    font-size: 50px;
-    margin-bottom: 16px;
+    font-size: 40px;
   }
   
-  h3 {
-    font-size: 20px;
+  .guide-text h3 {
+    font-size: var(--font-size-md);
   }
   
-  p {
-    font-size: 15px;
-  }
-  
-  .step {
-    padding: 10px;
+  .guide-text p {
+    font-size: var(--font-size-xs);
   }
   
   .step-text {
-    font-size: 13px;
+    font-size: var(--font-size-xs);
   }
   
-  .close-button {
-    padding: 12px 20px;
-    font-size: 15px;
-  }
-  
-  .benefits {
-    padding: 12px;
-  }
-  
-  .benefit-icon {
-    font-size: 20px;
-  }
-  
-  .benefit-text {
-    font-size: 11px;
+  .confirm-button {
+    padding: 12px var(--space-lg);
+    font-size: var(--font-size-sm);
   }
 }
 </style>

@@ -172,7 +172,6 @@ function formatPnl(val: number, percent: number) {
   width: 100%;
   border-radius: 20px 20px 0 0;
   padding: 16px 16px 20px;
-  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.04);
   border-top: 1px solid #edf2f7;
 }

@@ -17,6 +17,12 @@ const { isKeyboardActive } = useKeyboard()
 const showPassword = ref(false)
 const showAddModal = ref(false)
 const hasRealAccount = ref(false) // 实盘账户绑定状态
+const currentStep = ref(1)
+const addSteps = [
+  { title: '基本信息' },
+  { title: '策略参数' },
+  { title: '风险控制' }
+]
 const newSymbol = ref<Partial<SymbolConfig>>({
   code: '',
   market: 'future',
@@ -25,6 +31,11 @@ const newSymbol = ref<Partial<SymbolConfig>>({
   volatility: 1.0,
   enabled: true,
   mode: 'sim', // 默认模拟盘
+  risk: {
+    max_position: 10,
+    stop_loss: 2,
+    take_profit: 5
+  }
 })
 
 const activeInput = ref(null)
@@ -190,6 +201,7 @@ function remove(i: number) {
 }
 
 function openAdd() {
+  currentStep.value = 1
   newSymbol.value = {
     code: '',
     market: 'future',
@@ -205,6 +217,18 @@ function openAdd() {
     }
   }
   showAddModal.value = true
+}
+
+function nextStep() {
+  if (currentStep.value < addSteps.length) {
+    currentStep.value++
+  }
+}
+
+function prevStepModal() {
+  if (currentStep.value > 1) {
+    currentStep.value--
+  }
 }
 
 function confirmAdd() {
@@ -292,8 +316,8 @@ function confirmAdd() {
     liquidity: s.liquidity ?? 1.0,
     trend: s.trend ?? 1.0,
     volatility: s.volatility ?? 1.0,
-    enabled: s.enabled ?? false,
-    mode: s.mode ?? 'sim',
+    enabled: false,
+    mode: 'sim',
   })
   showAddModal.value = false
   showToast('添加成功')
@@ -775,54 +799,76 @@ watch([showPassword, showAddModal], (values) => {
     />
 
     <van-popup v-model:show="showAddModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" :lock-scroll="true">
-      <div class="modal">
-        <div class="modal-title">添加品种</div>
-        <div class="modal-field-row">
-          <div class="modal-field half">
-            <div class="modal-label">市场</div>
-            <select v-model="newSymbol.market" class="modal-input" :class="{ 'modal-input-focused': newSymbol.market }">
-              <option value="stock">股票</option>
-              <option value="future">期货</option>
-            </select>
-          </div>
-          <div class="modal-field half">
-            <div class="modal-label">代码</div>
-            <input v-model="newSymbol.code" type="text" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2605'" />
+      <div class="modal modal-scrollable">
+        <!-- 弹框头部 -->
+        <div class="modal-header">
+          <div class="modal-title">添加品种</div>
+          <div class="modal-close" @click="showAddModal = false">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M18 6L6 18" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M6 6L18 18" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
           </div>
         </div>
-        <div class="modal-field-row">
-          <div class="modal-field half">
-            <div class="modal-label">流动性系数</div>
-            <input v-model.number="newSymbol.liquidity" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+        
+        <!-- 步骤内容 -->
+        <div class="modal-content">
+          <!-- 第一步：基本信息 -->
+          <div v-if="currentStep === 1" class="step-panel">
+            <h3 class="step-title">基本信息</h3>
+            <div class="modal-field">
+              <div class="modal-label">市场</div>
+              <select v-model="newSymbol.market" class="modal-input">
+                <option value="stock">股票</option>
+                <option value="future">期货</option>
+              </select>
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">品种代码</div>
+              <input v-model="newSymbol.code" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2605'" />
+            </div>
           </div>
-          <div class="modal-field half">
-            <div class="modal-label">趋势性系数</div>
-            <input v-model.number="newSymbol.trend" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
+          
+          <!-- 第二步：策略参数 -->
+          <div v-if="currentStep === 2" class="step-panel">
+            <h3 class="step-title">策略参数</h3>
+            <div class="modal-field">
+              <div class="modal-label">流动性系数</div>
+              <input v-model.number="newSymbol.liquidity" class="modal-input" placeholder="0.1-2.0" step="0.1" min="0.1" max="2.0" type="number" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">趋势性系数</div>
+              <input v-model.number="newSymbol.trend" class="modal-input" placeholder="0.1-2.0" step="0.1" min="0.1" max="2.0" type="number" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">波动性系数</div>
+              <input v-model.number="newSymbol.volatility" class="modal-input" placeholder="0.1-2.0" step="0.1" min="0.1" max="2.0" type="number" />
+            </div>
+          </div>
+
+          <!-- 第三步：风险控制 -->
+          <div v-if="currentStep === 3" class="step-panel">
+            <h3 class="step-title">风险控制</h3>
+            <div class="modal-field">
+              <div class="modal-label">最大持仓(手)</div>
+              <input v-model.number="newSymbol.risk.max_position" class="modal-input" placeholder="1-100" step="1" min="1" max="100" type="number" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">止损百分比</div>
+              <input v-model.number="newSymbol.risk.stop_loss" class="modal-input" placeholder="0.1-50" step="0.1" min="0.1" max="50" type="number" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">止盈百分比</div>
+              <input v-model.number="newSymbol.risk.take_profit" class="modal-input" placeholder="0.1-100" step="0.1" min="0.1" max="100" type="number" />
+            </div>
           </div>
         </div>
-        <div class="modal-field-row">
-          <div class="modal-field half">
-            <div class="modal-label">波动性系数</div>
-            <input v-model.number="newSymbol.volatility" type="number" class="modal-input" step="0.1" min="0.1" max="2.0" />
-          </div>
-          <div class="modal-field half">
-            <div class="modal-label">最大持仓(手)</div>
-            <input v-model.number="newSymbol.risk.max_position" type="number" class="modal-input" step="1" min="1" max="100" />
-          </div>
-        </div>
-        <div class="modal-field-row">
-          <div class="modal-field half">
-            <div class="modal-label">止损百分比</div>
-            <input v-model.number="newSymbol.risk.stop_loss" type="number" class="modal-input" step="0.1" min="0.1" max="50" />
-          </div>
-          <div class="modal-field half">
-            <div class="modal-label">止盈百分比</div>
-            <input v-model.number="newSymbol.risk.take_profit" type="number" class="modal-input" step="0.1" min="0.1" max="100" />
-          </div>
-        </div>
+        
+        <!-- 步骤导航 -->
         <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showAddModal = false">取消</div>
-          <div class="modal-btn confirm" @click="confirmAdd">确认添加</div>
+          <div v-if="currentStep > 1" class="modal-btn cancel" @click="prevStepModal">上一步</div>
+          <div v-if="currentStep < addSteps.length" class="modal-btn confirm" @click="nextStep">下一步</div>
+          <div v-if="currentStep === addSteps.length" class="modal-btn confirm" @click="confirmAdd">确认添加</div>
         </div>
       </div>
     </van-popup>
@@ -1089,6 +1135,7 @@ watch([showPassword, showAddModal], (values) => {
   font-size: 13px;
   font-weight: 600;
   color: #0f172a;
+  background: #ffffff;
   transition: all 0.2s;
 }
 
@@ -1561,6 +1608,184 @@ select.modal-input:hover {
   z-index: 2000;
 }
 
+/* 键盘唤起时的模态框样式 */
+.page.keyboard-active :deep(.van-popup) {
+  transform: translateY(-100px) !important;
+  transition: transform 0.3s ease;
+}
+
+/* 确保模态框内容在键盘唤起时正确显示 */
+.page.keyboard-active .modal {
+  max-height: 70vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 优化模态框输入框在键盘唤起时的样式 */
+.page.keyboard-active .modal-input {
+  height: 48px;
+  padding: 12px 16px;
+  font-size: 16px !important;
+}
+
+/* 优化模态框按钮在键盘唤起时的样式 */
+.page.keyboard-active .modal-buttons {
+  margin-top: 16px;
+  gap: 10px;
+}
+
+.page.keyboard-active .modal-btn {
+  padding: 14px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* 弹框头部样式 */
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.modal-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.modal-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.modal-close:hover {
+  background: #e2e8f0;
+}
+
+.modal-close:active {
+  transform: scale(0.95);
+}
+
+/* 可滚动弹框 */
+.modal-scrollable {
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-content {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  margin-bottom: 12px;
+}
+
+/* 步骤标题 */
+.step-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 16px;
+}
+
+/* 步骤内容样式 */
+.step-panel {
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 步骤按钮样式 */
+.modal-btn.prev {
+  background: var(--color-bg-light);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+}
+
+.modal-btn.prev:active {
+  background: var(--color-border);
+  transform: scale(0.98);
+}
+
+.modal-btn.next {
+  background: var(--color-primary);
+  color: white;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+}
+
+.modal-btn.next:active {
+  background: var(--color-primary-dark);
+  transform: scale(0.98);
+}
+
+/* 按钮布局调整 */
+.modal-buttons {
+  display: flex;
+  gap: 10px;
+  margin-top: 20px;
+  flex-wrap: wrap;
+}
+
+.modal-buttons .modal-btn {
+  flex: 1;
+  min-width: 120px;
+}
+
+/* 响应式调整 */
+@media screen and (max-width: 390px) {
+  .modal-header {
+    margin-bottom: 12px;
+  }
+  
+  .modal-title {
+    font-size: 16px;
+  }
+  
+  .step-title {
+    font-size: 14px;
+    margin-bottom: 12px;
+  }
+  
+  .modal-content {
+    margin-bottom: 8px;
+  }
+  
+  .modal-buttons {
+    margin-top: 16px;
+    gap: 8px;
+  }
+  
+  .modal-btn {
+    padding: 12px;
+    font-size: 14px;
+  }
+}
+
+@media (min-height: 812px) {
+  /* 大屏幕设备 */
+  .modal-scrollable {
+    max-height: 85vh;
+  }
+}
+
 /* Safari specific styles */
 @media screen and (-webkit-min-device-pixel-ratio: 0) {
   /* Fix input fields on Safari */
@@ -1922,8 +2147,7 @@ select {
   }
   
   .modal {
-    padding: 24px 20px 48px;
-    padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
+    padding: 16px 16px 32px;
   }
   
   .modal-title {

@@ -23,11 +23,23 @@ import {
   putAuthPassword,
 } from '../api/user'
 import { useLoading } from '../composables/useLoading'
+import { useKeyboard } from '../composables/useKeyboard'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
 const modal = inject('modal')
+const { isKeyboardActive, collectInputElements, cleanupInputListeners } = useKeyboard()
+
+// 程序化交易报告弹框相关
+const reportCurrentStep = ref(1)
+const reportSteps = [
+  { title: '基本信息' },
+  { title: '软件信息' },
+  { title: '策略信息' }
+]
+// 弹框容器引用
+const reportModalContainer = ref<HTMLElement | null>(null)
 
 // 加载状态管理
 const { showLoading, hideLoading, withLoading } = useLoading()
@@ -68,6 +80,38 @@ const reportForm = ref({
   strategy_desc: '',
   risk_control: '',
 })
+
+// 程序化交易报告弹框方法
+const reportPrevStep = () => {
+  if (reportCurrentStep.value > 1) {
+    reportCurrentStep.value--
+  }
+}
+
+const reportNextStep = () => {
+  if (reportCurrentStep.value < reportSteps.length) {
+    reportCurrentStep.value++
+  }
+}
+
+// 弹框打开处理
+const onReportModalOpen = () => {
+  // 重置步骤
+  reportCurrentStep.value = 1
+  // 收集输入框元素
+  setTimeout(() => {
+    if (reportModalContainer.value) {
+      collectInputElements(reportModalContainer.value)
+    }
+  }, 100)
+}
+
+// 弹框关闭处理
+const onReportModalClose = () => {
+  // 清理输入框事件监听
+  cleanupInputListeners()
+}
+
 const agreementChecked = ref(false)
 
 // 推送通知设置
@@ -1011,19 +1055,71 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showReportModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModal = false" :lock-scroll="true">
-      <div class="modal">
-        <div class="modal-title">程序化交易报告（期货）</div>
-        <div class="modal-field"><input v-model="reportForm.broker" class="modal-input" placeholder="经纪商" value="中银期货"></div>
-        <div class="modal-field"><input v-model="reportForm.account" class="modal-input" placeholder="账户" value="12345678"></div>
-        <div class="modal-field"><input v-model="reportForm.software_name" class="modal-input" placeholder="软件名称" value="天行量化"></div>
-        <div class="modal-field"><input v-model="reportForm.software_version" class="modal-input" placeholder="版本" value="V1.0"></div>
-        <div class="modal-field"><input v-model="reportForm.developer" class="modal-input" placeholder="开发者" value="alex"></div>
-        <div class="modal-field"><textarea v-model="reportForm.strategy_desc" class="modal-input" placeholder="策略描述" rows="3">自适应趋势跟踪策略</textarea></div>
-        <div class="modal-field"><textarea v-model="reportForm.risk_control" class="modal-input" placeholder="风控措施" rows="2">包含止损、仓位控制等风控措施</textarea></div>
+    <van-popup :show="showReportModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModal = false" :lock-scroll="true" @open="onReportModalOpen" @close="onReportModalClose">
+      <div class="modal modal-scrollable" ref="reportModalContainer">
+        <!-- 弹框头部 -->
+        <div class="modal-header">
+          <div class="modal-title">程序化交易报告（期货）</div>
+          <div class="modal-close" @click="showReportModal = false">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M18 6L6 18" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M6 6L18 18" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </div>
+        
+
+        <!-- 步骤内容 -->
+        <div class="modal-content">
+          <!-- 第一步：基本信息 -->
+          <div v-if="reportCurrentStep === 1" class="step-panel">
+            <h3 class="step-title">基本信息</h3>
+            <div class="modal-field">
+              <div class="modal-label">经纪商</div>
+              <input v-model="reportForm.broker" class="modal-input" placeholder="例如：中银期货" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">账户</div>
+              <input v-model="reportForm.account" class="modal-input" placeholder="例如：12345678" />
+            </div>
+          </div>
+
+          <!-- 第二步：软件信息 -->
+          <div v-if="reportCurrentStep === 2" class="step-panel">
+            <h3 class="step-title">软件信息</h3>
+            <div class="modal-field">
+              <div class="modal-label">软件名称</div>
+              <input v-model="reportForm.software_name" class="modal-input" placeholder="例如：天行量化" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">版本</div>
+              <input v-model="reportForm.software_version" class="modal-input" placeholder="例如：V1.0" />
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">开发者</div>
+              <input v-model="reportForm.developer" class="modal-input" placeholder="例如：alex" />
+            </div>
+          </div>
+
+          <!-- 第三步：策略信息 -->
+          <div v-if="reportCurrentStep === 3" class="step-panel">
+            <h3 class="step-title">策略信息</h3>
+            <div class="modal-field">
+              <div class="modal-label">策略描述</div>
+              <textarea v-model="reportForm.strategy_desc" class="modal-input" placeholder="例如：自适应趋势跟踪策略" rows="3"></textarea>
+            </div>
+            <div class="modal-field">
+              <div class="modal-label">风控措施</div>
+              <textarea v-model="reportForm.risk_control" class="modal-input" placeholder="例如：包含止损、仓位控制等风控措施" rows="2"></textarea>
+            </div>
+          </div>
+        </div>
+        
+        <!-- 步骤导航 -->
         <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showReportModal = false">取消</div>
-          <div class="modal-btn confirm" @click="submitReport">提交报告</div>
+          <div v-if="reportCurrentStep > 1" class="modal-btn cancel" @click="reportPrevStep">上一步</div>
+          <div v-if="reportCurrentStep < reportSteps.length" class="modal-btn confirm" @click="reportNextStep">下一步</div>
+          <div v-if="reportCurrentStep === reportSteps.length" class="modal-btn confirm" @click="submitReport">提交报告</div>
         </div>
       </div>
     </van-popup>
@@ -1142,6 +1238,296 @@ async function submitStockReportViaApp() {
   background: var(--color-bg);
   font-family: var(--font-family);
   box-sizing: border-box;
+}
+
+/* 弹框样式 - 使用 design-tokens.css 全局定义 */
+.modal {
+  padding: 16px 16px 32px;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  background: #ffffff;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
+}
+
+.modal-scrollable {
+  max-height: 75vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-content {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  margin-bottom: 12px;
+  padding-right: 4px;
+}
+
+/* 键盘激活时的样式 */
+body.keyboard-active .modal-scrollable {
+  max-height: 55vh;
+}
+
+body.keyboard-active .modal {
+  padding-bottom: 12px;
+}
+
+/* 滚动条样式 */
+.modal-content::-webkit-scrollbar {
+  width: 4px;
+}
+
+.modal-content::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 2px;
+}
+
+.modal-content::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 2px;
+}
+
+.modal-content::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* 步骤内容 */
+.step-panel {
+  animation: stepSlideIn 0.3s ease;
+}
+
+@keyframes stepSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 按钮样式 */
+.modal-btn {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 14px;
+  text-align: center;
+  cursor: pointer;
+  border: none;
+  padding: 12px 0;
+  flex: 1;
+  position: relative;
+}
+
+.modal-btn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  transition: left 0.5s ease;
+}
+
+.modal-btn:hover::before {
+  left: 100%;
+}
+
+.modal-btn:active {
+  transform: scale(0.96);
+}
+
+.modal-btn.confirm {
+  background: linear-gradient(145deg, #2563eb, #3b82f6);
+  color: white;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.3);
+}
+
+.modal-btn.confirm:hover {
+  background: linear-gradient(145deg, #1d4ed8, #2563eb);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+  transform: translateY(-2px);
+}
+
+.modal-btn.cancel {
+  background: #f1f5f9;
+  color: #475569;
+  margin-right: 12px;
+}
+
+.modal-btn.cancel:hover {
+  background: #e2e8f0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+/* 输入框样式 */
+.modal-input {
+  width: 100%;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #1e293b;
+  background: #ffffff;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-sizing: border-box;
+  margin-bottom: 12px;
+}
+
+.modal-input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
+  background: #ffffff;
+  transform: translateY(-2px);
+}
+
+.modal-input::placeholder {
+  color: #94a3b8;
+  font-weight: 400;
+}
+
+/* 文本域样式 */
+textarea.modal-input {
+  resize: none;
+  min-height: 80px;
+  line-height: 1.4;
+}
+
+/* 平滑滚动 */
+.modal-content {
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 响应式调整 */
+@media (max-height: 667px) {
+  /* 小屏幕设备 */
+  .modal-scrollable {
+    max-height: 75vh;
+  }
+  
+  body.keyboard-active .modal-scrollable {
+    max-height: 55vh;
+  }
+  
+  .step-indicator {
+    margin-bottom: 16px;
+  }
+  
+  .step-number {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+  }
+  
+  .step-label {
+    font-size: 10px;
+  }
+  
+  .step-title {
+    font-size: 16px;
+    margin-bottom: 16px;
+  }
+  
+  .modal-field {
+    margin-bottom: 12px;
+  }
+}
+
+@media (min-height: 812px) {
+  /* 大屏幕设备 */
+  .modal-scrollable {
+    max-height: 85vh;
+  }
+  
+  body.keyboard-active .modal-scrollable {
+    max-height: 65vh;
+  }
+}
+
+@media (orientation: landscape) {
+  /* 横屏模式 */
+  .modal-scrollable {
+    max-height: 90vh;
+  }
+  
+  body.keyboard-active .modal-scrollable {
+    max-height: 70vh;
+  }
+}
+
+/* 平板设备调整 */
+@media (min-width: 768px) {
+  .modal {
+    max-width: 500px;
+    margin: 0 auto;
+    border-radius: 20px;
+  }
+  
+  .step-indicator {
+    padding: 0 20px;
+  }
+}
+
+/* 弹框头部 */
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.modal-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.modal-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+}
+
+.modal-close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.modal-close:hover {
+  background: #e2e8f0;
+  transform: rotate(90deg);
+}
+
+.modal-close svg {
+  transition: all 0.3s ease;
+}
+
+.modal-close:hover svg {
+  stroke: #475569;
+}
+
+/* 步骤标题 */
+.step-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 16px;
 }
 
 /* 头部样式 */
@@ -2017,7 +2403,6 @@ input:checked + .slider:before {
   
   .modal {
     padding: 24px 20px 48px;
-    padding-bottom: calc(24px + var(--safe-area-inset-bottom));
   }
   
   .modal-title {

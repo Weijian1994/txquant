@@ -97,15 +97,14 @@ function cancel() {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
-  /* 添加底部安全区域 */
-  padding-bottom: calc(48px + env(safe-area-inset-bottom, 24px));
+  padding: 28px 24px 48px;
   transition: all 0.3s ease;
 }
 
 /* 键盘唤起时的样式 */
 .dialog.keyboard-active {
   max-height: 70vh;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
+  padding-bottom: 24px;
 }
 
 /* 标题 */
@@ -203,7 +202,6 @@ function cancel() {
 @media screen and (max-width: 390px) {
   .dialog {
     padding: 24px 20px 48px;
-    padding-bottom: calc(24px + env(safe-area-inset-bottom, 24px));
   }
   
   .title {
