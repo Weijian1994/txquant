@@ -10,8 +10,14 @@ const router = useRouter()
 const strategyStore = useStrategyStore()
 
 const selectedSymbols = ref<string[]>([])
-const startDate = ref('2025-01-01')
-const endDate = ref('2025-12-31')
+const calculateStartDate = () => {
+  const date = new Date()
+  date.setFullYear(date.getFullYear() - 1)
+  return date.toISOString().slice(0, 10)
+}
+
+const startDate = ref(calculateStartDate())
+const endDate = ref(new Date().toISOString().slice(0, 10))
 const initialCapital = ref(100000)
 const showPwd = ref(false)
 const loading = ref(false)
@@ -235,16 +241,16 @@ async function onDownloadCsv() {
         <div style="font-size:12px; color:#64748b; margin-top:4px; line-height:1.4;">已从品种配置同步 <span id="symbolCount">{{ strategyStore.config.symbols.length }}</span> 个品种</div>
       </div>
       <div class="modal-field">
+        <div class="modal-label">初始资金 (¥)</div>
+        <input v-model.number="initialCapital" type="number" class="modal-input" min="1000" max="99999999" step="1000" />
+      </div>
+      <div class="modal-field">
         <div class="modal-label">开始日期</div>
         <input v-model="startDate" type="date" class="modal-input" :class="{ 'input-error': dateError }" @change="validateDates" />
       </div>
       <div class="modal-field">
         <div class="modal-label">结束日期</div>
         <input v-model="endDate" type="date" class="modal-input" :class="{ 'input-error': dateError }" @change="validateDates" />
-      </div>
-      <div class="modal-field">
-        <div class="modal-label">初始资金 (¥)</div>
-        <input v-model.number="initialCapital" type="number" class="modal-input" min="1000" max="99999999" step="1000" />
       </div>
     </div>
     <div v-if="loading" id="backtestProgress" style="display: block; text-align: center; padding: 20px; color: #2563eb;">回测任务已提交，正在运行...</div>
@@ -619,53 +625,61 @@ input::-webkit-date-and-time-value {
 /* iPhone 13 specific adjustments */
 @media screen and (max-width: 390px) {
   .header {
-    margin-bottom: var(--space-lg);
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
   }
   
   .header-title {
-    font-size: var(--font-size-2xl);
+    font-size: 20px;
   }
   
   .header-icon {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
   
   .page {
-    padding: var(--space-md);
+    padding: 16px;
   }
   
   .card {
-    padding: 18px;
-    margin-bottom: 16px;
+    padding: 16px;
+    margin-bottom: 12px;
   }
   
   .modal-field {
-    margin-bottom: 16px;
+    margin-bottom: 14px;
   }
   
   .modal-input {
-    padding: 14px 16px;
+    padding: 12px 14px;
   }
   
-  .modal-select {
-    padding: 14px 16px;
+  .symbol-select-container {
     height: 120px;
   }
   
   #backtestProgress {
-    padding: 20px;
-    margin-bottom: 16px;
+    padding: 16px;
+    margin-bottom: 12px;
   }
   
   .backtest-result {
-    padding: 18px;
-    margin-top: 16px;
+    padding: 16px;
+    margin-top: 12px;
   }
   
   .backtest-result a {
-    padding: 10px;
-    margin-top: 12px;
+    padding: 12px;
+    margin-top: 10px;
+  }
+  
+  .symbol-option {
+    padding: 8px 12px;
+  }
+  
+  .symbol-label {
+    font-size: 14px;
   }
 }
 </style>
