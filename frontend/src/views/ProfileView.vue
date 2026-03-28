@@ -161,52 +161,77 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
       }
     }
     
-    // 如果开启了推送且已有权限，执行订阅逻辑
-    if (pushNotificationsEnabled.value && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
-      try {
-        const registration = await navigator.serviceWorker.ready
-        
-        // 从后端动态获取 VAPID 公钥
-        const keyRes = await request.get('/api/push/vapid-public-key')
-        // 统一从 data.data.publicKey 获取
-        const publicKey = keyRes.data?.data?.publicKey || keyRes.data?.publicKey
-        
-        if (publicKey) {
-          const subscription = await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(publicKey)
-          })
-          
-          // 发送订阅信息
-          await request.post('/api/push/subscribe', {
-            subscription: subscription
-          })
-        }
-      } catch (subErr) {
-        console.error('推送订阅失败:', subErr)
-        // 不要因为订阅失败就完全阻止设置保存，但在控制台记录
-      }
-    }
-    
+    // 构建设置对象
     const settings = {
       enabled: pushNotificationsEnabled.value,
       tradeExecution: notificationSettings.value.tradeExecution,
       profitLoss: notificationSettings.value.profitLoss
     }
     
+    // 先保存到本地存储
     localStorage.setItem('notificationSettings', JSON.stringify(settings))
-    const response = await request.post('/api/push/notification-settings', settings)
     
-    if (showToastOnSuccess) {
-      if (response.data?.code === 0 || response.data?.status === 'success') {
-        showToast('设置已保存')
-      } else {
-        showToast(response.data?.msg || '保存失败')
+    // 如果开启了推送且已有权限，执行订阅逻辑
+    if (pushNotificationsEnabled.value && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+      // 异步执行订阅逻辑，不阻塞设置保存
+      (async () => {
+        try {
+          // 检查 service worker 是否已注册
+          const registrations = await navigator.serviceWorker.getRegistrations()
+          if (registrations.length === 0) {
+            console.log('Service Worker 未注册，跳过推送订阅')
+            return
+          }
+          
+          const registration = await navigator.serviceWorker.ready
+          
+          // 从后端动态获取 VAPID 公钥
+          const keyRes = await request.get('/api/push/vapid-public-key')
+          // 统一从 data.data.publicKey 获取
+          const publicKey = keyRes.data?.data?.publicKey || keyRes.data?.publicKey
+          
+          if (publicKey) {
+            const subscription = await registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(publicKey)
+            })
+            
+            // 发送订阅信息
+            await request.post('/api/push/subscribe', {
+              subscription: subscription
+            })
+          }
+        } catch (subErr) {
+          console.error('推送订阅失败:', subErr)
+          // 不要因为订阅失败就完全阻止设置保存，但在控制台记录
+        }
+      })()
+    }
+    
+    // 发送设置到后端
+    try {
+      const response = await request.post('/api/push/notification-settings', settings)
+      
+      if (showToastOnSuccess) {
+        if (response.data?.code === 0 || response.data?.status === 'success') {
+          showToast('设置已保存')
+        } else {
+          showToast(response.data?.msg || '保存失败')
+        }
+      }
+    } catch (apiError) {
+      console.error('保存设置到后端失败:', apiError)
+      // 即使后端保存失败，本地存储已经保存，所以仍然显示成功
+      if (showToastOnSuccess) {
+        showToast('设置已保存（本地）')
       }
     }
   } catch (error) {
     console.error('保存通知设置失败:', error)
-    if (showToastOnSuccess) showToast('保存失败')
+    // 即使出现错误，本地存储已经保存，所以仍然显示成功
+    if (showToastOnSuccess) {
+      showToast('设置已保存（本地）')
+    }
   }
 }
 
