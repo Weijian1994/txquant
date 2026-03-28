@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, inject, watch, computed, onUnmounted } from 'vue'
+import { ref, onMounted, inject, watch, computed, onUnmounted, h } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showConfirmDialog } from 'vant'
 import { useStrategyStore } from '../stores/strategy'
@@ -301,28 +301,56 @@ function confirmAdd() {
   currentPage.value = totalPages.value
 }
 
-// 显示风险提示
-function showRiskTip(event: MouseEvent | TouchEvent) {
-  event.preventDefault()
-  const target = event.currentTarget as HTMLElement
-  const tipContent = target.querySelector('.risk-tip-content') as HTMLElement
-  if (tipContent) {
-    tipContent.style.opacity = '1'
-    tipContent.style.visibility = 'visible'
-  }
-}
-
-// 隐藏风险提示
-function hideRiskTip(event: MouseEvent | TouchEvent) {
-  event.preventDefault()
-  const target = event.currentTarget as HTMLElement
-  const tipContent = target.querySelector('.risk-tip-content') as HTMLElement
-  setTimeout(() => {
-    if (tipContent) {
-      tipContent.style.opacity = '0'
-      tipContent.style.visibility = 'hidden'
-    }
-  }, 500)
+// 显示风险提示弹框
+function showRiskDialog() {
+  showConfirmDialog({
+    title: '风险说明',
+    messageAlign: 'left',
+    width: '320px',
+    message: h('div', { style: { textAlign: 'left', lineHeight: '1.7', fontSize: '13px' } }, [
+      h('div', { style: { marginBottom: '14px' } }, [
+        h('div', { style: { fontWeight: 'bold', color: '#1e293b', marginBottom: '10px', fontSize: '14px' } }, '评分维度'),
+        h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
+          h('span', { style: { color: '#3b82f6', fontWeight: '600' } }, '•'),
+          ' 股票最大持仓：最高30分，持仓越大风险越高'
+        ]),
+        h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
+          h('span', { style: { color: '#3b82f6', fontWeight: '600' } }, '•'),
+          ' 期货最大持仓：最高40分，持仓越大风险越高'
+        ]),
+        h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
+          h('span', { style: { color: '#3b82f6', fontWeight: '600' } }, '•'),
+          ' 每日亏损限额：最高30分，限额越小风险越高'
+        ]),
+        h('div', { style: { color: '#475569' } }, [
+          h('span', { style: { color: '#3b82f6', fontWeight: '600' } }, '•'),
+          ' 品种数量：最多10分，超过5个品种后风险增加'
+        ])
+      ]),
+      h('div', { style: { marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' } }, [
+        h('div', { style: { fontWeight: 'bold', color: '#1e293b', marginBottom: '10px', fontSize: '14px' } }, '风险等级含义'),
+        h('div', { style: { color: '#10b981', marginBottom: '6px', fontWeight: '500' } }, [
+          h('span', { style: { marginRight: '8px' } }, '●'),
+          '低风险：<30分，建议保守型投资者'
+        ]),
+        h('div', { style: { color: '#f59e0b', marginBottom: '6px', fontWeight: '500' } }, [
+          h('span', { style: { marginRight: '8px' } }, '●'),
+          '中风险：30-60分，建议稳健型投资者'
+        ]),
+        h('div', { style: { color: '#f97316', marginBottom: '6px', fontWeight: '500' } }, [
+          h('span', { style: { marginRight: '8px' } }, '●'),
+          '高风险：60-80分，建议激进型投资者'
+        ]),
+        h('div', { style: { color: '#ef4444', fontWeight: '500' } }, [
+          h('span', { style: { marginRight: '8px' } }, '●'),
+          '极高风险：>80分，不建议普通投资者'
+        ])
+      ])
+    ]),
+    confirmButtonText: '确定',
+    showCancelButton: false,
+    closeOnClickOverlay: true
+  })
 }
 
 // 计算风险等级
@@ -660,21 +688,6 @@ watch([showPassword, showAddModal], (values) => {
     <div class="card risk-card">
       <div class="risk-header">
         ⚡ 风控设置
-        <span class="risk-tip-icon" title="风险等级计算说明" @touchstart="showRiskTip($event)" @touchend="hideRiskTip($event)">
-          ?
-          <div class="risk-tip-content">
-            <div class="risk-tip-title">风险等级计算说明</div>
-            <div class="risk-tip-item">• 股票最大持仓：最高30分，持仓越大风险越高</div>
-            <div class="risk-tip-item">• 期货最大持仓：最高40分，持仓越大风险越高</div>
-            <div class="risk-tip-item">• 每日亏损限额：最高30分，限额越小风险越高</div>
-            <div class="risk-tip-item">• 品种数量：最多10分，超过5个品种后风险增加</div>
-            <div class="risk-tip-title mt-2">风险等级含义</div>
-            <div class="risk-tip-item">• 低风险：<30分，建议保守型投资者</div>
-            <div class="risk-tip-item">• 中风险：30-60分，建议稳健型投资者</div>
-            <div class="risk-tip-item">• 高风险：60-80分，建议激进型投资者</div>
-            <div class="risk-tip-item">• 极高风险：>80分，不建议普通投资者</div>
-          </div>
-        </span>
       </div>
       <!-- 风险等级指示 -->
       <div class="risk-level-indicator">
@@ -689,6 +702,17 @@ watch([showPassword, showAddModal], (values) => {
           </div>
           <div class="risk-level-text">{{ getRiskLevelText() }}</div>
         </div>
+        <span 
+          class="risk-tip-icon" 
+          title="风险说明" 
+          @click="showRiskDialog"
+          role="button"
+          aria-label="查看风险等级计算说明"
+          tabindex="0"
+          @keydown.enter="showRiskDialog"
+        >
+          ?
+        </span>
       </div>
       
       <div class="risk-row">
@@ -1376,69 +1400,57 @@ watch([showPassword, showAddModal], (values) => {
   text-align: right;
 }
 
-/* 风险提示样式 */
+
+
 .risk-tip-icon {
-  position: relative;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
   height: 16px;
-  background: #e2e8f0;
   border-radius: 50%;
-  text-align: center;
-  line-height: 16px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #64748b;
-  cursor: help;
-  margin-left: 4px;
-  vertical-align: middle;
-}
-
-.risk-tip-content {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 300px;
-  max-width: 90vw;
-  max-height: 70vh;
-  overflow-y: auto;
-  background: #ffffff;
+  background: #f1f5f9;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-left: 8px;
+  user-select: none;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  padding: 16px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
-  z-index: 10000;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.2s ease, visibility 0.2s ease;
-  font-size: 13px;
-  line-height: 1.5;
-  text-align: left;
+  flex-shrink: 0;
 }
 
-.risk-tip-icon:hover .risk-tip-content {
-  opacity: 1;
-  visibility: visible;
+.risk-tip-icon:hover {
+  background: #e2e8f0;
+  color: #64748b;
+  border-color: #cbd5e1;
+  transform: scale(1.1);
 }
 
-.risk-tip-title {
-  font-weight: 600;
-  color: #1e293b;
-  margin-bottom: 8px;
+.risk-tip-icon:active {
+  background: #cbd5e1;
+  transform: scale(0.95);
 }
 
-.risk-tip-item {
-  color: #475569;
-  margin-bottom: 4px;
+.risk-tip-icon:focus {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
 }
 
-.risk-tip-item:last-child {
-  margin-bottom: 0;
+@keyframes fadeInScale {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
-.mt-2 {
-  margin-top: 8px;
+.risk-tip-icon {
+  animation: fadeInScale 0.3s ease;
 }
 
 /* 风险预览 */
@@ -1884,11 +1896,18 @@ select {
     margin-top: 6px;
     margin-bottom: 12px;
   }
-  
+
+  .risk-tip-icon {
+    width: 14px;
+    height: 14px;
+    font-size: 10px;
+    margin-left: 6px;
+  }
+
   .risk-row {
     margin-bottom: 10px;
   }
-  
+
   .risk-input {
     padding: 6px 10px;
     font-size: 14px;
