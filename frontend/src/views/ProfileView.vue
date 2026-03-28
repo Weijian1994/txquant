@@ -966,7 +966,7 @@ async function submitStockReportViaApp() {
       @cancel="showPwd = false; pwdAction = ''"
     />
 
-    <van-popup :show="showUsernameDialog" position="bottom" round @click-overlay="showUsernameDialog = false" :lock-scroll="true">
+    <van-popup :show="showUsernameDialog" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showUsernameDialog = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">修改用户名</div>
         <div class="modal-field">
@@ -980,7 +980,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showPasswordDialog" position="bottom" round @click-overlay="showPasswordDialog = false" :lock-scroll="true">
+    <van-popup :show="showPasswordDialog" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showPasswordDialog = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">修改登录密码</div>
         <div class="modal-field">
@@ -1011,7 +1011,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showReportModal" position="bottom" round @click-overlay="showReportModal = false" :lock-scroll="true">
+    <van-popup :show="showReportModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">程序化交易报告（期货）</div>
         <div class="modal-field"><input v-model="reportForm.broker" class="modal-input" placeholder="经纪商" value="中银期货"></div>
@@ -1028,7 +1028,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showAgreementModal" position="bottom" round @click-overlay="showAgreementModal = false" :lock-scroll="true">
+    <van-popup :show="showAgreementModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">委托协议签署</div>
         <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
@@ -1045,7 +1045,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showTestRecordModal" position="bottom" round @click-overlay="showTestRecordModal = false" :lock-scroll="true">
+    <van-popup :show="showTestRecordModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showTestRecordModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">上传测试记录</div>
         <div class="modal-field">
@@ -1070,7 +1070,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showConfirmationModal" position="bottom" round @click-overlay="showConfirmationModal = false" :lock-scroll="true">
+    <van-popup :show="showConfirmationModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showConfirmationModal = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">上传确认函</div>
         <div class="modal-field">
@@ -1090,7 +1090,7 @@ async function submitStockReportViaApp() {
     </van-popup>
 
     <!-- 股票合规模态框 -->
-    <van-popup :show="showReportModalStock" position="bottom" round @click-overlay="showReportModalStock = false" :lock-scroll="true">
+    <van-popup :show="showReportModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModalStock = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">程序化交易报告（股票）</div>
         <div style="padding: 16px; background: #f8fafc; border-radius: 16px; margin-bottom: 20px;">
@@ -1113,7 +1113,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showAgreementModalStock" position="bottom" round @click-overlay="showAgreementModalStock = false" :lock-scroll="true">
+    <van-popup :show="showAgreementModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModalStock = false" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">委托协议签署</div>
         <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">

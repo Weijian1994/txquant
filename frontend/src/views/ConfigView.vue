@@ -358,27 +358,32 @@ function calculateRiskLevel() {
   let riskScore = 0
   
   // 股票最大持仓风险（最高30分）
-  if (riskConfig.max_position_stock) {
-    riskScore += Math.min(riskConfig.max_position_stock / 50 * 30, 30)
+  if (riskConfig.value.max_position_stock !== undefined) {
+    const stockRisk = Math.min(riskConfig.value.max_position_stock / 50 * 30, 30)
+    riskScore += stockRisk
   }
   
   // 期货最大持仓风险（最高40分）
-  if (riskConfig.max_position_future) {
-    riskScore += Math.min(riskConfig.max_position_future / 30 * 40, 40)
+  if (riskConfig.value.max_position_future !== undefined) {
+    const futureRisk = Math.min(riskConfig.value.max_position_future / 30 * 40, 40)
+    riskScore += futureRisk
   }
   
   // 每日亏损限额风险（最高30分，限额越小风险越低）
-  if (riskConfig.daily_loss_limit) {
-    riskScore += Math.max(30 - Math.min(riskConfig.daily_loss_limit / 5000 * 30, 30), 0)
+  if (riskConfig.value.daily_loss_limit !== undefined) {
+    const lossRisk = Math.max(30 - Math.min(riskConfig.value.daily_loss_limit / 5000 * 30, 30), 0)
+    riskScore += lossRisk
   }
   
   // 品种数量风险（最多10个品种，超过5个开始增加风险）
   const symbolCount = symbols.value.length
   if (symbolCount > 5) {
-    riskScore += Math.min((symbolCount - 5) * 2, 10)
+    const symbolRisk = Math.min((symbolCount - 5) * 2, 10)
+    riskScore += symbolRisk
   }
   
-  return Math.min(riskScore, 100)
+  const finalScore = Math.min(riskScore, 100)
+  return finalScore
 }
 
 // 获取风险等级样式类
@@ -718,7 +723,8 @@ watch([showPassword, showAddModal], (values) => {
       <div class="risk-row">
         <span class="risk-label">股票最大持仓(手)</span>
         <input
-          v-model.number="riskConfig.max_position_stock"
+          :value="riskConfig.max_position_stock"
+          @input="(e) => strategyStore.updateRisk({ max_position_stock: Number(e.target.value) })"
           type="number"
           min="1"
           max="100"
@@ -732,7 +738,8 @@ watch([showPassword, showAddModal], (values) => {
       <div class="risk-row">
         <span class="risk-label">期货最大持仓(手)</span>
         <input
-          v-model.number="riskConfig.max_position_future"
+          :value="riskConfig.max_position_future"
+          @input="(e) => strategyStore.updateRisk({ max_position_future: Number(e.target.value) })"
           type="number"
           min="1"
           max="100"
@@ -746,7 +753,8 @@ watch([showPassword, showAddModal], (values) => {
       <div class="risk-row">
         <span class="risk-label">每日亏损限额(元)</span>
         <input
-          v-model.number="riskConfig.daily_loss_limit"
+          :value="riskConfig.daily_loss_limit"
+          @input="(e) => strategyStore.updateRisk({ daily_loss_limit: Number(e.target.value) })"
           type="number"
           min="0"
           step="100"
@@ -766,7 +774,7 @@ watch([showPassword, showAddModal], (values) => {
       @cancel="showPassword = false"
     />
 
-    <van-popup v-model:show="showAddModal" position="bottom" round :lock-scroll="true">
+    <van-popup v-model:show="showAddModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" :lock-scroll="true">
       <div class="modal">
         <div class="modal-title">添加品种</div>
         <div class="modal-field-row">

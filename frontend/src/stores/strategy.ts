@@ -47,5 +47,12 @@ export const useStrategyStore = defineStore('strategy', () => {
     config.value.symbols = list
   }
 
-  return { config, fetchConfig, setConfig, addSymbol, removeSymbol, updateSymbol }
+  function updateRisk(patch: Partial<typeof config.value.risk>) {
+    config.value = {
+      ...config.value,
+      risk: { ...config.value.risk, ...patch }
+    }
+  }
+
+  return { config, fetchConfig, setConfig, addSymbol, removeSymbol, updateSymbol, updateRisk }
 })

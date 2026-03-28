@@ -92,10 +92,9 @@ function formatPnl(val: number, percent: number) {
     @update:show="emit('update:show', $event)"
     position="bottom"
     round
-    safe-area-inset-bottom
     teleport="body"
     class="close-position-popup"
-    :overlay-style="{ backdropFilter: 'blur(4px)' }"
+    :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }"
     :z-index="3000"
   >
     <div class="modal-sheet" v-if="props.position">
