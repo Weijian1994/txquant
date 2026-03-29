@@ -510,68 +510,72 @@ class FutureExecutor:
             # 2. 同步持仓
             from app.models.position import Position, PositionDirection, PositionMarket
             
-            # 创建一个从简洁代码到 TQSDK 对象的映射
-            # 兼容 db_pos.symbol 为 "rb2605" 或 "SHFE.rb2605" 的情况
-            positions_by_short_code = {}
-            for full_symbol, pos in active_positions.items():
-                short_code = full_symbol.split('.')[-1] if '.' in full_symbol else full_symbol
-                positions_by_short_code[short_code] = pos
-                positions_by_short_code[full_symbol] = pos
-            
-            # 删除不再持有的持仓
-            db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.future).all()
-            for db_pos in db_positions:
-                if db_pos.symbol not in positions_by_short_code:
-                    logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
-                    db.delete(db_pos)
-            
-            # 更新或创建现有持仓
-            for symbol, pos in active_positions.items():
-                if pos.volume <= 0:
-                    continue
+            # 只有当获取到有效持仓数据时才进行同步
+            if active_positions:
+                # 创建一个从简洁代码到 TQSDK 对象的映射
+                # 兼容 db_pos.symbol 为 "rb2605" 或 "SHFE.rb2605" 的情况
+                positions_by_short_code = {}
+                for full_symbol, pos in active_positions.items():
+                    short_code = full_symbol.split('.')[-1] if '.' in full_symbol else full_symbol
+                    positions_by_short_code[short_code] = pos
+                    positions_by_short_code[full_symbol] = pos
                 
-                # 优先使用原始 symbol (如 rb2605) 匹配数据库
-                short_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+                # 删除不再持有的持仓
+                db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.future).all()
+                for db_pos in db_positions:
+                    if db_pos.symbol not in positions_by_short_code:
+                        logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
+                        db.delete(db_pos)
                 
-                direction = PositionDirection.long if pos.direction == "BUY" else PositionDirection.short
-                db_pos = db.query(Position).filter(
-                    Position.user_id == 1, 
-                    (Position.symbol == symbol) | (Position.symbol == short_symbol),
-                    Position.direction == direction
-                ).first()
-                
-                # 获取持仓浮动盈亏
-                pnl = float(pos.float_profit) if hasattr(pos, 'float_profit') else 0.0
-                
-                # 计算手续费 (如果数据库中还没有手续费记录)
-                from app.services.trading_rules import TradingRules
-                fee = TradingRules.calculate_fee(short_symbol, float(pos.volume), float(pos.open_price))
-                
-                if not db_pos:
-                    logger.info(f"发现新持仓，同步至数据库: {short_symbol} ({pos.direction})")
-                    db_pos = Position(
-                        user_id=1,
-                        symbol=short_symbol, # 存储简洁代码，与配置保持一致
-                        direction=direction,
-                        volume=float(pos.volume),
-                        entry_price=float(pos.open_price),
-                        current_price=float(pos.last_price),
-                        unrealized_pnl=pnl,
-                        fee=fee,
-                        market=PositionMarket.future,
-                        mode="sim" if self.is_sim else "real",
-                        created_at=datetime.now(),
-                        updated_at=datetime.now()
-                    )
-                    db.add(db_pos)
-                else:
-                    db_pos.volume = float(pos.volume)
-                    db_pos.current_price = float(pos.last_price)
-                    db_pos.unrealized_pnl = pnl
-                    # 如果手续费为0或尚未设置，尝试重新计算
-                    if not db_pos.fee:
-                        db_pos.fee = fee
-                    db_pos.updated_at = datetime.now()
+                # 更新或创建现有持仓
+                for symbol, pos in active_positions.items():
+                    if pos.volume <= 0:
+                        continue
+                    
+                    # 优先使用原始 symbol (如 rb2605) 匹配数据库
+                    short_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+                    
+                    direction = PositionDirection.long if pos.direction == "BUY" else PositionDirection.short
+                    db_pos = db.query(Position).filter(
+                        Position.user_id == 1, 
+                        (Position.symbol == symbol) | (Position.symbol == short_symbol),
+                        Position.direction == direction
+                    ).first()
+                    
+                    # 获取持仓浮动盈亏
+                    pnl = float(pos.float_profit) if hasattr(pos, 'float_profit') else 0.0
+                    
+                    # 计算手续费 (如果数据库中还没有手续费记录)
+                    from app.services.trading_rules import TradingRules
+                    fee = TradingRules.calculate_fee(short_symbol, float(pos.volume), float(pos.open_price))
+                    
+                    if not db_pos:
+                        logger.info(f"发现新持仓，同步至数据库: {short_symbol} ({pos.direction})")
+                        db_pos = Position(
+                            user_id=1,
+                            symbol=short_symbol, # 存储简洁代码，与配置保持一致
+                            direction=direction,
+                            volume=float(pos.volume),
+                            entry_price=float(pos.open_price),
+                            current_price=float(pos.last_price),
+                            unrealized_pnl=pnl,
+                            fee=fee,
+                            market=PositionMarket.future,
+                            mode="sim" if self.is_sim else "real",
+                            created_at=datetime.now(),
+                            updated_at=datetime.now()
+                        )
+                        db.add(db_pos)
+                    else:
+                        db_pos.volume = float(pos.volume)
+                        db_pos.current_price = float(pos.last_price)
+                        db_pos.unrealized_pnl = pnl
+                        # 如果手续费为0或尚未设置，尝试重新计算
+                        if not db_pos.fee:
+                            db_pos.fee = fee
+                        db_pos.updated_at = datetime.now()
+            else:
+                logger.warning("获取到的持仓数据为空，跳过持仓同步，保留现有持仓记录")
             
             db.commit()
             return True

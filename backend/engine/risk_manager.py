@@ -306,7 +306,7 @@ class RiskManager:
             try:
                 # 尝试平仓
                 logger.info(f"正在执行风控强平: {pos.symbol}, 数量: {pos.volume}")
-                if executor.close_position(pos.symbol, pos.volume, pos.direction):
+                if executor.close_position(pos.symbol, pos.direction, pos.volume):
                     # 只有在实际下单成功后才删除数据库记录 (避免误删)
                     db.delete(pos)
                     success_count += 1

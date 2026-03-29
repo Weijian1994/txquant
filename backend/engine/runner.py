@@ -246,6 +246,14 @@ def execute_strategy_with_trading_system(
             positions = executor.get_positions()
             has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
             
+            # 一次性获取风控管理器和风控配置
+            risk_manager = get_risk_manager()
+            risk_config = config.get('risk', {})
+            symbol_risk_config = symbol_config.get('risk', {})
+            
+            # 获取当前价格作为限价（SHFE等交易所不支持市价单）
+            current_price = klines['close'].iloc[-1]
+            
             for signal in signals:
                 # 确保信号使用TQSDK格式的symbol
                 signal.symbol = tqsdk_symbol
@@ -268,16 +276,7 @@ def execute_strategy_with_trading_system(
                 volume = symbol_config.get('volume', 1)
                 
                 # 检查风控
-                account = executor.get_account()
                 position = positions.get(tqsdk_symbol)
-                risk_config = config.get('risk', {})
-                symbol_risk_config = symbol_config.get('risk', {})
-                
-                # 获取当前价格作为限价（SHFE等交易所不支持市价单）
-                current_price = klines['close'].iloc[-1]
-                
-                # 执行风控检查
-                risk_manager = get_risk_manager()
                 
                 # 1. 检查账户风险度 (仅在开仓时检查)
                 if offset == "OPEN":
@@ -355,7 +354,7 @@ def execute_strategy_with_trading_system(
                         has_position = True  # 更新持仓状态
         
         # 监控止盈止损
-        if tqsdk_symbol in system.positions:
+        if tqsdk_symbol in system.executor.positions:
             # 获取当前价格
             try:
                 # 增加日志以验证监控是否运行
@@ -366,10 +365,10 @@ def execute_strategy_with_trading_system(
                     current_price = klines['close'][-1]
                     # 模拟环境中手动注入 current_price
                     if mode == 'sim' and current_price == 0:
-                        current_price = system.positions[tqsdk_symbol].entry_price # 兜底
+                        current_price = system.executor.positions[tqsdk_symbol]['entry_price'] # 兜底
                     
                     # 监控止盈止损
-                    closed_trades = system.monitor_and_close(current_price, tqsdk_symbol)
+                    closed_trades = system.executor.monitor_and_close(current_price, tqsdk_symbol)
                     if closed_trades:
                         for trade in closed_trades:
                             logger.info(f"平仓: {symbol}, 原因: {trade['exit_reason']}, 盈亏: {trade['pnl']:.2f}")
@@ -729,7 +728,8 @@ def main():
                 
                 # 连接股票账户
                 if not stock_executor.connected:
-                    stock_executor.connect("stock_account", "password", is_sim=True)
+                    from app.config import settings
+                    stock_executor.connect(settings.stock_sim_account_id, settings.stock_sim_password, is_sim=True)
                 
                 # 如果没有到策略执行时间，且连接正常，则跳过耗时的策略计算
                 if not should_run_strategy and (future_executor_sim.connected or future_executor_real.connected):

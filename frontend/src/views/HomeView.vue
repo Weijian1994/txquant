@@ -35,6 +35,8 @@ const positionListRef = ref<HTMLElement | null>(null) // 持仓列表引用
 // 从localStorage读取用户偏好，默认显示密文
 const saved = localStorage.getItem('showAsset')
 const showAsset = ref<boolean>(saved ? JSON.parse(saved) : false)
+// 初始化标志，用于防止onMounted和onActivated重复调用initData
+const isInitialized = ref(false)
 
 // 虚拟滚动相关
 const itemsPerPage = ref(12) // 每页显示的持仓数量，增加一些缓冲区
@@ -443,6 +445,8 @@ async function initData() {
 onMounted(async () => {
   // 初始化数据
   await initData()
+  // 设置初始化标志
+  isInitialized.value = true
   
   // 监听网络恢复，自动刷新数据
   window.addEventListener('online', reloadPage)
@@ -461,8 +465,10 @@ onActivated(async () => {
   if (userStore.token) {
     connectWebSocket()
   }
-  // 刷新数据
-  await initData()
+  // 只有在初始化后才刷新数据，避免与onMounted重复调用
+  if (isInitialized.value) {
+    await initData()
+  }
   
   // 重新添加滚动事件监听器
   nextTick(() => {

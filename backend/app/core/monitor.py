@@ -130,6 +130,24 @@ class SystemMonitor:
                 self._add_alert("WebSocket消息延迟过高", f"平均延迟: {avg_message_time:.2f}ms")
         except Exception as e:
             logger.debug(f"检查WebSocket告警阈值失败: {e}")
+        
+        # 检查交易系统状态
+        try:
+            # 检查策略引擎状态
+            engine_status = cache.get("service:status:tqsdk")
+            if engine_status == "error":
+                self._add_alert("策略引擎连接失败", "TQSDK 连接异常，可能影响交易执行")
+            
+            # 检查风险度
+            risk_degree_sim = cache.get("risk:degree:sim")
+            if risk_degree_sim and risk_degree_sim > 90:
+                self._add_alert("模拟盘风险度过高", f"当前风险度: {risk_degree_sim}%")
+            
+            risk_degree_real = cache.get("risk:degree:real")
+            if risk_degree_real and risk_degree_real > 90:
+                self._add_alert("实盘风险度过高", f"当前风险度: {risk_degree_real}%")
+        except Exception as e:
+            logger.debug(f"检查交易系统状态失败: {e}")
     
     def _add_alert(self, title: str, message: str):
         """添加告警"""

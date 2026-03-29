@@ -69,33 +69,35 @@ class AlertNotifier:
         if not self._should_alert("redis_down"):
             return
         
-        title = "⚠️ Redis 连接失败告警"
-        content = f"""**天行量化交易系统告警**
+        title = "⚠️ 系统通知：Redis 连接失败"
+        content = f"""**天行量化交易系统**
 
-**告警类型**: Redis 连接失败
-**告警时间**: {self._get_current_time()}
-**影响**: 系统已降级到内存缓存，多进程部署时数据可能不一致
+**通知类型**: 系统告警
+**时间**: {self._get_current_time()}
+**内容**: Redis 连接失败，系统已自动降级到内存缓存
+**影响**: 多进程部署时数据可能暂时不一致
 
 **建议操作**:
-1. 检查 Redis 服务是否运行
-2. 检查 Redis 配置是否正确
-3. 重启 Redis 服务
+1. 检查 Redis 服务是否正常运行
+2. 确认 Redis 配置是否正确
+3. 若问题持续，请重启 Redis 服务
 
-**系统**: 天行量化交易系统
+**服务状态**: 系统仍可正常运行，部分功能可能受限
 """
         
         self._send_alert(title, content)
     
     def alert_redis_recovered(self):
         """Redis 恢复通知"""
-        title = "✅ Redis 连接已恢复"
-        content = f"""**天行量化交易系统通知**
+        title = "✅ 系统通知：Redis 连接已恢复"
+        content = f"""**天行量化交易系统**
 
-**通知类型**: Redis 连接恢复
-**恢复时间**: {self._get_current_time()}
-**状态**: 系统已切换回 Redis 缓存
+**通知类型**: 系统恢复
+**时间**: {self._get_current_time()}
+**内容**: Redis 连接已成功恢复
+**状态**: 系统已切换回 Redis 缓存，所有功能恢复正常
 
-**系统**: 天行量化交易系统
+**服务状态**: 系统运行正常
 """
         
         self._send_alert(title, content)

@@ -991,10 +991,10 @@ async function submitStockReportViaApp() {
     <div class="card" style="margin-top: 12px;">
       <!-- 通知权限状态（仅在被拒绝或不支持时显示简短提示） -->
       <div v-if="notificationPermissionStatus === 'denied'" class="permission-status denied">
-        ⚠️ 通知权限已被禁用，请在浏览器设置中开启
+        ⚠️ 通知权限已被禁用，请在浏览器设置中开启通知权限
       </div>
       <div v-else-if="notificationPermissionStatus === 'unsupported'" class="permission-status unsupported">
-        ℹ️ 当前环境暂不支持网页通知
+        ℹ️ 当前环境暂不支持网页通知功能
       </div>
       
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -1010,7 +1010,7 @@ async function submitStockReportViaApp() {
       <div v-show="pushNotificationsEnabled" class="notification-settings">
         <div class="menu-item menu-item-no-arrow" style="border-bottom: 1px solid #f1f5f9;">
           <div class="menu-left">
-            <span>止盈止损</span>
+            <span>📈 止盈止损提醒</span>
           </div>
           <label class="switch">
             <input type="checkbox" v-model="notificationSettings.profitLoss" @change="handleSettingChange" />
@@ -1019,7 +1019,7 @@ async function submitStockReportViaApp() {
         </div>
         <div class="menu-item menu-item-no-arrow" style="border-bottom: none;">
           <div class="menu-left">
-            <span>交易执行</span>
+            <span>💱 交易执行通知</span>
           </div>
           <label class="switch">
             <input type="checkbox" v-model="notificationSettings.tradeExecution" @change="handleSettingChange" />
@@ -1028,7 +1028,7 @@ async function submitStockReportViaApp() {
         </div>
       </div>
     </div>
-    <div class="menu-item menu-item-no-arrow" @click="goBacktest"><span class="menu-left">📊 回测任务</span><span class="menu-right">新建</span></div>
+    <div class="menu-item menu-item-no-arrow" @click="goBacktest"><span class="menu-left">📊 回测任务管理</span><span class="menu-right">新建</span></div>
     <button class="btn-danger" @click="logout">退出登录</button>
 
     <PasswordConfirmDialog

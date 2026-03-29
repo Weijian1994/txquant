@@ -554,43 +554,47 @@ class StockExecutor:
             positions = self.get_positions()
             from app.models.position import Position, PositionDirection, PositionMarket
             
-            # 删除不再持有的持仓
-            db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.stock).all()
-            for db_pos in db_positions:
-                if db_pos.symbol not in positions:
-                    db.delete(db_pos)
-            
-            # 更新或创建现有持仓
-            for symbol, pos in positions.items():
-                if pos.get('volume', 0) <= 0:
-                    continue
-                    
-                direction = PositionDirection.long # 股票默认只有多头
-                db_pos = db.query(Position).filter(
-                    Position.user_id == 1, 
-                    Position.symbol == symbol,
-                    Position.direction == direction
-                ).first()
+            # 只有当获取到有效持仓数据时才进行同步
+            if positions:
+                # 删除不再持有的持仓
+                db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.stock).all()
+                for db_pos in db_positions:
+                    if db_pos.symbol not in positions:
+                        db.delete(db_pos)
                 
-                if not db_pos:
-                    db_pos = Position(
-                        user_id=1,
-                        symbol=symbol,
-                        direction=direction,
-                        volume=float(pos.get('volume', 0)),
-                        entry_price=float(pos.get('entry_price', 0)),
-                        current_price=float(pos.get('current_price', 0)),
-                        unrealized_pnl=float(pos.get('unrealized_pnl', 0)),
-                        market=PositionMarket.stock,
-                        mode="sim" if not QMT_AVAILABLE else "real",
-                        update_time=datetime.now()
-                    )
-                    db.add(db_pos)
-                else:
-                    db_pos.volume = float(pos.get('volume', 0))
-                    db_pos.current_price = float(pos.get('current_price', 0))
-                    db_pos.unrealized_pnl = float(pos.get('unrealized_pnl', 0))
-                    db_pos.update_time = datetime.now()
+                # 更新或创建现有持仓
+                for symbol, pos in positions.items():
+                    if pos.get('volume', 0) <= 0:
+                        continue
+                        
+                    direction = PositionDirection.long # 股票默认只有多头
+                    db_pos = db.query(Position).filter(
+                        Position.user_id == 1, 
+                        Position.symbol == symbol,
+                        Position.direction == direction
+                    ).first()
+                    
+                    if not db_pos:
+                        db_pos = Position(
+                            user_id=1,
+                            symbol=symbol,
+                            direction=direction,
+                            volume=float(pos.get('volume', 0)),
+                            entry_price=float(pos.get('entry_price', 0)),
+                            current_price=float(pos.get('current_price', 0)),
+                            unrealized_pnl=float(pos.get('unrealized_pnl', 0)),
+                            market=PositionMarket.stock,
+                            mode="sim" if not QMT_AVAILABLE else "real",
+                            update_time=datetime.now()
+                        )
+                        db.add(db_pos)
+                    else:
+                        db_pos.volume = float(pos.get('volume', 0))
+                        db_pos.current_price = float(pos.get('current_price', 0))
+                        db_pos.unrealized_pnl = float(pos.get('unrealized_pnl', 0))
+                        db_pos.update_time = datetime.now()
+            else:
+                logger.warning("获取到的股票持仓数据为空，跳过持仓同步，保留现有持仓记录")
             
             db.commit()
             return True

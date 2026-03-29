@@ -460,9 +460,11 @@ class BreakoutPullbackDetector:
         stage = market_diagnosis.stage
         direction = market_diagnosis.direction
         
-        # 根据市场阶段采用不同策略，只在趋势市生成信号（中国市场调整：降低置信度阈值）
+        # 根据市场阶段采用不同策略
         if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.4:
             signals.extend(self._detect_trend_breakout(df, market_diagnosis))
+        elif stage == MarketStage.RANGING and market_diagnosis.confidence > 0.5:
+            signals.extend(self._detect_range_reversal(df, market_diagnosis))
         
         return signals
     
@@ -602,6 +604,81 @@ class BreakoutPullbackDetector:
                     signal_type='突破回踩'
                 )
                 signals.append(signal)
+        
+        return signals
+    
+    def _detect_range_reversal(self, df: pd.DataFrame, diagnosis: MarketDiagnosis) -> List[TradingSignal]:
+        """检测震荡市反转信号"""
+        signals = []
+        close = df['close']
+        high = df['high']
+        low = df['low']
+        volume = df['volume']
+        
+        key_levels = diagnosis.key_levels
+        resistance = key_levels['resistance']
+        support = key_levels['support']
+        current_price = close.iloc[-1]
+        
+        volume_ma = volume.rolling(20).mean()
+        current_volume = volume.iloc[-1]
+        avg_volume = volume_ma.iloc[-1] if len(volume_ma) > 0 and not pd.isna(volume_ma.iloc[-1]) else current_volume
+        
+        range_width = resistance - support if resistance > support else 1
+        
+        # 震荡市确认：价格在支撑阻力区间内
+        if support < current_price < resistance:
+            # RSI超买超卖确认
+            delta = close.diff()
+            gain = (delta.where(delta > 0, 0)).rolling(14).mean().iloc[-1]
+            loss = (-delta.where(delta < 0, 0)).rolling(14).mean().iloc[-1]
+            rsi = 100 - (100 / (1 + (gain / loss))) if loss > 0 else 70
+            
+            # 成交量确认
+            if current_volume > avg_volume * 1.1:
+                # 接近支撑位的买入信号
+                if current_price < support + range_width * 0.1 and rsi < 35:
+                    # 检查是否有反转K线
+                    if self._is_reversal_candle(df, 'BUY'):
+                        stop_loss = support - range_width * 0.1
+                        take_profit = resistance
+                        risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
+                        
+                        if risk_reward_ratio > 1.5:
+                            signal = TradingSignal(
+                                symbol="SYMBOL",
+                                direction='BUY',
+                                entry_price=current_price,
+                                stop_loss=stop_loss,
+                                take_profit=take_profit,
+                                risk_reward_ratio=risk_reward_ratio,
+                                confidence=0.65,
+                                market_stage=MarketStage.RANGING,
+                                signal_type='震荡反转'
+                            )
+                            signals.append(signal)
+                
+                # 接近阻力位的卖出信号
+                elif current_price > resistance - range_width * 0.1 and rsi > 65:
+                    # 检查是否有反转K线
+                    if self._is_reversal_candle(df, 'SELL'):
+                        stop_loss = resistance + range_width * 0.1
+                        take_profit = support
+                        risk_reward_ratio = (current_price - take_profit) / (stop_loss - current_price)
+                        
+                        if risk_reward_ratio > 1.5:
+                            signal = TradingSignal(
+                                symbol="SYMBOL",
+                                direction='SELL',
+                                entry_price=current_price,
+                                stop_loss=stop_loss,
+                                take_profit=take_profit,
+                                risk_reward_ratio=risk_reward_ratio,
+                                confidence=0.65,
+                                market_stage=MarketStage.RANGING,
+                                signal_type='震荡反转'
+                            )
+                            signals.append(signal)
         
         return signals
     
