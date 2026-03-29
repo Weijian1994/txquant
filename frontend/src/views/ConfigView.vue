@@ -12,7 +12,7 @@ import { useKeyboard } from '../composables/useKeyboard'
 const router = useRouter()
 const strategyStore = useStrategyStore()
 const modal = inject('modal')
-const { isKeyboardActive } = useKeyboard()
+const { isKeyboardActive, keyboardHeight, isLandscape } = useKeyboard()
 
 const showPassword = ref(false)
 const showAddModal = ref(false)
@@ -39,6 +39,34 @@ const newSymbol = ref<Partial<SymbolConfig>>({
 })
 
 const activeInput = ref(null)
+
+// 计算弹出框的样式 - 根据键盘高度动态调整
+const popupStyle = computed(() => {
+  if (isKeyboardActive.value) {
+    return {
+      transform: `translateY(-${keyboardHeight.value}px)`
+    }
+  }
+  return {
+    transform: 'translateY(0)'
+  }
+})
+
+// 计算对话框的样式
+const dialogStyle = computed(() => {
+  const style: Record<string, string> = {}
+  
+  if (isKeyboardActive.value) {
+    // 键盘弹出时，调整对话框的最大高度
+    // iPhone13横屏模式下键盘占用更多空间，需要更小的maxHeight
+    style.maxHeight = isLandscape.value ? '50vh' : '70vh'
+    style.paddingBottom = isLandscape.value ? '16px' : '24px'
+  } else {
+    style.maxHeight = isLandscape.value ? '75vh' : '85vh'
+  }
+  
+  return style
+})
 
 // 缓存策略配置，避免重复计算
 const symbols = computed(() => strategyStore.config.symbols)
@@ -798,8 +826,8 @@ watch([showPassword, showAddModal], (values) => {
       @cancel="showPassword = false"
     />
 
-    <van-popup v-model:show="showAddModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" :lock-scroll="true">
-      <div class="modal modal-scrollable">
+    <van-popup v-model:show="showAddModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" :lock-scroll="true" :style="popupStyle">
+      <div class="modal modal-scrollable" :style="dialogStyle">
         <!-- 弹框头部 -->
         <div class="modal-header">
           <div class="modal-title">添加品种</div>
@@ -1608,36 +1636,26 @@ select.modal-input:hover {
   z-index: 2000;
 }
 
-/* 键盘唤起时的模态框样式 */
-.page.keyboard-active :deep(.van-popup) {
-  transform: translateY(-100px) !important;
-  transition: transform 0.3s ease;
+/* 模态框基础样式 */
+.modal {
+  animation: fadeIn 0.3s ease-out;
 }
 
-/* 确保模态框内容在键盘唤起时正确显示 */
-.page.keyboard-active .modal {
-  max-height: 70vh;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-/* 优化模态框输入框在键盘唤起时的样式 */
-.page.keyboard-active .modal-input {
-  height: 48px;
-  padding: 12px 16px;
-  font-size: 16px !important;
+/* 模态框输入框样式 */
+.modal-input {
 }
 
-/* 优化模态框按钮在键盘唤起时的样式 */
-.page.keyboard-active .modal-buttons {
-  margin-top: 16px;
-  gap: 10px;
-}
-
-.page.keyboard-active .modal-btn {
-  padding: 14px;
-  font-size: 16px;
-  font-weight: 600;
+/* 模态框按钮样式 */
+.modal-btn {
 }
 
 /* 弹框头部样式 */
@@ -1663,7 +1681,6 @@ select.modal-input:hover {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s;
 }
 
 .modal-close:hover {
@@ -1699,18 +1716,6 @@ select.modal-input:hover {
 
 /* 步骤内容样式 */
 .step-panel {
-  animation: fadeIn 0.3s ease;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* 步骤按钮样式 */

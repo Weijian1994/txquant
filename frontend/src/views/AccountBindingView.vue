@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+defineOptions({
+  name: 'AccountBinding'
+})
+
+import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getAccountFuture, putAccountFuture, testAccountFuture, getAccountStock, putAccountStock, testAccountStock } from '../api/user'
@@ -72,6 +76,26 @@ const showStockAccountIdError = computed(() => stockAccountIdTouched.value && st
 const showStockPasswordError = computed(() => stockPasswordTouched.value && stockPasswordError.value)
 
 onMounted(async () => {
+  await loadAccountData()
+})
+
+// 组件激活时重新加载数据
+onActivated(async () => {
+  await loadAccountData()
+})
+
+// 组件失活时的清理
+onDeactivated(() => {
+  // 这里可以添加需要在组件失活时执行的逻辑
+})
+
+// 组件卸载时的清理
+onUnmounted(() => {
+  // 这里可以添加真正需要在组件完全卸载时执行的逻辑
+})
+
+// 加载账户数据
+async function loadAccountData() {
   try {
     // 初始化期货账户
     const futureRes = await getAccountFuture()
@@ -86,16 +110,9 @@ onMounted(async () => {
     if (stockRes.data.code === 0 && stockRes.data.data) {
       stockAccountId.value = stockRes.data.data.account_id || ''
       brokerId.value = stockRes.data.data.broker_id || ''
-      // 更新选中的券商
-      const broker = brokers.value.find(b => b.id === brokerId.value)
-      if (broker) {
-        selectedBroker.value = broker.id
-      } else {
-        selectedBroker.value = '000000'
-      }
     }
   } catch {}
-})
+}
 
 async function testConnection(type: 'future' | 'stock') {
   if (type === 'future') {

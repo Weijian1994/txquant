@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, inject, onMounted, onUnmounted } from 'vue'
+import { ref, watch, computed, inject, onMounted, onUnmounted, nextTick } from 'vue'
 import { showToast } from 'vant'
 import { useKeyboard } from '../composables/useKeyboard'
 
@@ -15,7 +15,7 @@ const emit = defineEmits<{
 const password = ref('')
 const showPassword = ref(false)
 const modal = inject('modal')
-const { isKeyboardActive } = useKeyboard()
+const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements } = useKeyboard()
 
 const showModel = computed({
   get: () => props.show,
@@ -25,6 +25,37 @@ const showModel = computed({
       modal?.hide()
     }
   }
+})
+
+// 计算弹出框的样式
+const popupStyle = computed(() => {
+  if (isKeyboardActive.value) {
+    // 键盘弹出时，调整弹出框的底部位置
+    return {
+      transform: `translateY(-${keyboardHeight.value}px)`
+    }
+  }
+  return {
+    transform: 'translateY(0)'
+  }
+})
+
+// 计算对话框的样式
+const dialogStyle = computed(() => {
+  const style: Record<string, string> = {}
+  
+  if (isKeyboardActive.value) {
+    // 键盘弹出时，调整对话框的最大高度和内边距
+    // iPhone13横屏模式下键盘占用更多空间，需要更小的maxHeight
+    style.maxHeight = isLandscape.value ? '50vh' : '70vh'
+    style.paddingBottom = isLandscape.value ? '16px' : '24px'
+  } else {
+    // 键盘收起时，恢复默认样式
+    style.maxHeight = isLandscape.value ? '75vh' : '85vh'
+    style.paddingBottom = '48px'
+  }
+  
+  return style
 })
 
 watch(() => props.show, (v) => {
@@ -42,9 +73,21 @@ watch(() => props.show, (v) => {
   }
 })
 
+// 监听键盘状态变化，确保输入框在可视区域内
+watch(isKeyboardActive, (value) => {
+  if (value) {
+    nextTick(() => {
+      const input = document.querySelector('.modal-input')
+      if (input) {
+        input.focus()
+      }
+    })
+  }
+})
+
 function submit() {
   if (!password.value.trim()) {
-    showToast('密码错误')
+    showToast('请输入密码')
     return
   }
   emit('confirm', password.value)
@@ -57,6 +100,14 @@ function cancel() {
   password.value = ''
   modal?.hide()
 }
+
+onMounted(() => {
+  // 收集输入框元素，以便监听聚焦事件
+  const dialogElement = document.querySelector('.dialog')
+  if (dialogElement) {
+    collectInputElements(dialogElement as HTMLElement)
+  }
+})
 </script>
 
 <template>
@@ -68,8 +119,9 @@ function cancel() {
     :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }"
     @click-overlay="cancel"
     :lock-scroll="true"
+    :style="popupStyle"
   >
-    <div class="dialog" :class="{ 'keyboard-active': isKeyboardActive }">
+    <div class="dialog" :style="dialogStyle">
       <div class="title">{{ title || '输入密码' }}</div>
       <div class="password-wrapper">
         <input
@@ -91,20 +143,22 @@ function cancel() {
 <style scoped>
 /* 对话框 */
 .dialog {
-  padding: 28px 24px 60px;
+  padding: 28px 24px 48px;
   background: var(--color-bg-white);
   max-height: 85vh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
-  padding: 28px 24px 48px;
-  transition: all 0.3s ease;
+  animation: fadeIn 0.3s ease-out;
 }
 
-/* 键盘唤起时的样式 */
-.dialog.keyboard-active {
-  max-height: 70vh;
-  padding-bottom: 24px;
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* 标题 */
@@ -136,7 +190,6 @@ function cancel() {
   background: var(--color-bg-light);
   font-size: 16px !important;
   color: var(--color-text);
-  transition: all var(--transition-normal);
   box-sizing: border-box;
   -webkit-appearance: none;
   appearance: none;
@@ -159,11 +212,42 @@ function cancel() {
     color: var(--color-text-light);
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: color var(--transition-normal);
   }
 
 .eye-icon:active {
   color: var(--color-text);
+}
+
+/* 按钮组 */
+.modal-buttons {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.modal-btn {
+  flex: 1;
+  padding: 14px;
+  border: none;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.modal-btn.cancel {
+  background: var(--color-bg-light);
+  color: var(--color-text-light);
+}
+
+.modal-btn.confirm {
+  background: var(--color-primary);
+  color: white;
+}
+
+.modal-btn:active {
+  transform: scale(0.98);
 }
 
 /* 覆盖 van-popup 样式 */
@@ -226,6 +310,26 @@ function cancel() {
   .modal-btn {
     padding: 14px;
     font-size: 15px;
+  }
+}
+
+/* 横屏模式调整 */
+@media screen and (orientation: landscape) {
+  .dialog {
+    max-height: 70vh;
+  }
+  
+  .title {
+    font-size: 20px;
+    margin-bottom: 20px;
+  }
+  
+  .modal-input {
+    height: 44px;
+  }
+  
+  .modal-buttons {
+    margin-top: 20px;
   }
 }
 </style>

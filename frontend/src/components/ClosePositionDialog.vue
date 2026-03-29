@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, watch, computed, inject } from 'vue'
+import { ref, watch, computed, inject, onMounted } from 'vue'
 import { Popup, showToast } from 'vant'
+import { useKeyboard } from '../composables/useKeyboard'
 
 interface Position {
   symbol: string
@@ -24,6 +25,38 @@ const emit = defineEmits(['update:show', 'confirm', 'cancel'])
 
 const closeQty = ref(1)
 const modal = inject('modal') as any
+const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements } = useKeyboard()
+
+// 计算弹出框的样式
+const popupStyle = computed(() => {
+  if (isKeyboardActive.value) {
+    // 键盘弹出时，调整弹出框的底部位置
+    return {
+      transform: `translateY(-${keyboardHeight.value}px)`
+    }
+  }
+  return {
+    transform: 'translateY(0)'
+  }
+})
+
+// 计算对话框的样式
+const dialogStyle = computed(() => {
+  const style: Record<string, string> = {}
+  
+  if (isKeyboardActive.value) {
+    // 键盘弹出时，调整对话框的最大高度和内边距
+    // iPhone13横屏模式下键盘占用更多空间，需要更小的maxHeight
+    style.maxHeight = isLandscape.value ? '50vh' : '70vh'
+    style.paddingBottom = isLandscape.value ? '16px' : '24px'
+  } else {
+    // 键盘收起时，恢复默认样式
+    style.maxHeight = isLandscape.value ? '75vh' : '85vh'
+    style.paddingBottom = '20px'
+  }
+  
+  return style
+})
 
 // 当弹窗打开且有持仓数据时，默认填入全部手数
 watch(() => props.show, (newVal) => {
@@ -32,8 +65,25 @@ watch(() => props.show, (newVal) => {
     if (props.position) {
       closeQty.value = props.position.volume
     }
+    // 延迟聚焦，确保弹窗已完全显示
+    setTimeout(() => {
+      const input = document.querySelector('.qty-input')
+      input?.focus()
+    }, 300)
   } else {
     modal?.hide()
+  }
+})
+
+// 监听键盘状态变化，确保输入框在可视区域内
+watch(isKeyboardActive, (value) => {
+  if (value) {
+    setTimeout(() => {
+      const input = document.querySelector('.qty-input')
+      if (input) {
+        input.focus()
+      }
+    }, 200)
   }
 })
 
@@ -84,6 +134,14 @@ function formatPnl(val: number, percent: number) {
   const pPercent = percent >= 0 ? '+' : ''
   return `${sign}${formatCurrency(val)} (${pPercent}${percent.toFixed(2)}%)`
 }
+
+onMounted(() => {
+  // 收集输入框元素，以便监听聚焦事件
+  const modalElement = document.querySelector('.modal-sheet')
+  if (modalElement) {
+    collectInputElements(modalElement as HTMLElement)
+  }
+})
 </script>
 
 <template>
@@ -96,8 +154,9 @@ function formatPnl(val: number, percent: number) {
     class="close-position-popup"
     :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }"
     :z-index="3000"
+    :style="popupStyle"
   >
-    <div class="modal-sheet" v-if="props.position">
+    <div class="modal-sheet" v-if="props.position" :style="dialogStyle">
       <div class="modal-header">
         <div class="title-section">
           <span class="modal-symbol">{{ props.position.symbol }}</span>
@@ -174,6 +233,20 @@ function formatPnl(val: number, percent: number) {
   padding: 16px 16px 20px;
   box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.04);
   border-top: 1px solid #edf2f7;
+  max-height: 85vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+  animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 /* 头部 */
@@ -227,7 +300,7 @@ function formatPnl(val: number, percent: number) {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: 0.2s;
+  -webkit-tap-highlight-color: transparent;
 }
 .close-btn:active {
   background: #e4e6ea;
@@ -318,10 +391,10 @@ function formatPnl(val: number, percent: number) {
   color: #e85d5d;
   cursor: pointer;
   border-radius: 50%;
-  transition: 0.15s;
   display: flex;
   align-items: center;
   justify-content: center;
+  -webkit-tap-highlight-color: transparent;
 }
 .step-btn:active {
   background: #ecf3fa;
@@ -361,7 +434,7 @@ function formatPnl(val: number, percent: number) {
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
-  transition: 0.2s;
+  -webkit-tap-highlight-color: transparent;
 }
 .btn-cancel:active {
   background: #e4e6ea;
@@ -378,8 +451,8 @@ function formatPnl(val: number, percent: number) {
   font-weight: 700;
   color: white;
   cursor: pointer;
-  transition: 0.2s;
   box-shadow: 0 4px 12px -6px #b91c1c;
+  -webkit-tap-highlight-color: transparent;
 }
 .btn-next:active {
   transform: scale(0.97);
@@ -393,5 +466,59 @@ input[type=number]::-webkit-outer-spin-button {
 }
 input[type=number] {
   -moz-appearance: textfield;
+}
+
+/* 横屏模式调整 */
+@media screen and (orientation: landscape) {
+  .modal-sheet {
+    max-height: 70vh;
+  }
+  
+  .modal-symbol {
+    font-size: 16px;
+  }
+  
+  .info-row {
+    font-size: 12px;
+  }
+  
+  .info-value {
+    font-size: 13px;
+  }
+  
+  .qty-input {
+    font-size: 16px;
+  }
+  
+  .action-buttons {
+    margin-top: 12px;
+  }
+}
+
+/* iPhone 13 specific adjustments */
+@media screen and (max-width: 390px) {
+  .modal-sheet {
+    padding: 16px 16px 20px;
+  }
+  
+  .modal-symbol {
+    font-size: 16px;
+  }
+  
+  .info-row {
+    font-size: 12px;
+  }
+  
+  .info-value {
+    font-size: 13px;
+  }
+  
+  .qty-input {
+    font-size: 16px;
+  }
+  
+  .action-buttons {
+    margin-top: 12px;
+  }
 }
 </style>

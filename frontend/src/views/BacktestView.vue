@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+defineOptions({
+  name: 'Backtest'
+})
+
+import { ref, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { useStrategyStore } from '../stores/strategy'
@@ -35,6 +39,24 @@ onUnmounted(() => {
 })
 
 onMounted(async () => {
+  await loadStrategyConfig()
+})
+
+// 组件激活时重新加载数据
+onActivated(async () => {
+  await loadStrategyConfig()
+})
+
+// 组件失活时清理资源
+onDeactivated(() => {
+  if (pollTimer.value) {
+    clearInterval(pollTimer.value)
+    pollTimer.value = null
+  }
+})
+
+// 加载策略配置
+async function loadStrategyConfig() {
   try {
     await strategyStore.fetchConfig()
     syncSymbols()
@@ -42,7 +64,7 @@ onMounted(async () => {
     console.error('加载策略配置失败:', error)
     showToast('加载策略配置失败，请稍后重试')
   }
-})
+}
 
 async function syncSymbols() {
   try {

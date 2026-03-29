@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue'
+defineOptions({
+  name: 'Home'
+})
+
+import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, nextTick, watch } from 'vue'
 import { showToast } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
 import { getPositions, closePositions, getDashboardData } from '../api/user'
@@ -437,12 +441,7 @@ async function initData() {
 }
 
 onMounted(async () => {
-  // 1. 优先建立 WebSocket 连接，以便尽快接收实时行情和资产更新
-  if (userStore.token) {
-    connectWebSocket()
-  }
-  
-  // 2. 初始化静态/配置数据
+  // 初始化数据
   await initData()
   
   // 监听网络恢复，自动刷新数据
@@ -456,13 +455,35 @@ onMounted(async () => {
   })
 })
 
-// 组件卸载时移除滚动事件监听器
-onUnmounted(() => {
+// 组件激活时重新连接WebSocket和刷新数据
+onActivated(async () => {
+  // 重新连接WebSocket
+  if (userStore.token) {
+    connectWebSocket()
+  }
+  // 刷新数据
+  await initData()
+  
+  // 重新添加滚动事件监听器
+  nextTick(() => {
+    if (positionListRef.value) {
+      positionListRef.value.addEventListener('scroll', handleScroll)
+    }
+  })
+})
+
+// 组件失活时清理资源
+onDeactivated(() => {
   window.removeEventListener('online', reloadPage)
   
   if (positionListRef.value) {
     positionListRef.value.removeEventListener('scroll', handleScroll)
   }
+})
+
+// 组件卸载时的清理
+onUnmounted(() => {
+  // 这里可以添加真正需要在组件完全卸载时执行的逻辑
 })
 
 // 刷新数据

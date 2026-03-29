@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { computed, ref, provide, watch, nextTick } from 'vue'
 import BottomNav from './components/BottomNav.vue'
 import PwaInstallPrompt from './components/PwaInstallPrompt.vue'
 import AddToHomeScreen from './components/AddToHomeScreen.vue'
 
 const route = useRoute()
-const router = useRouter()
 const showNav = computed(() => ['Home', 'Config', 'Profile'].includes(route.name as string))
 const showModal = ref(false)
 
@@ -41,7 +40,9 @@ watch(() => route.path, async () => {
       <div class="content-wrapper">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
-            <component :is="Component" />
+            <keep-alive include="Home,Config,Profile,AccountBinding,Backtest">
+              <component :is="Component" />
+            </keep-alive>
           </transition>
         </router-view>
       </div>

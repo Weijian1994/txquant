@@ -29,7 +29,7 @@ import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 const router = useRouter()
 const userStore = useUserStore()
 const modal = inject('modal')
-const { isKeyboardActive, collectInputElements, cleanupInputListeners } = useKeyboard()
+const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements, cleanupInputListeners } = useKeyboard()
 
 // 程序化交易报告弹框相关
 const reportCurrentStep = ref(1)
@@ -111,6 +111,34 @@ const onReportModalClose = () => {
   // 清理输入框事件监听
   cleanupInputListeners()
 }
+
+// 计算弹出框的样式 - 根据键盘高度动态调整
+const popupStyle = computed(() => {
+  if (isKeyboardActive.value) {
+    return {
+      transform: `translateY(-${keyboardHeight.value}px)`
+    }
+  }
+  return {
+    transform: 'translateY(0)'
+  }
+})
+
+// 计算对话框的样式
+const dialogStyle = computed(() => {
+  const style: Record<string, string> = {}
+  
+  if (isKeyboardActive.value) {
+    // 键盘弹出时，调整对话框的最大高度
+    // iPhone13横屏模式下键盘占用更多空间，需要更小的maxHeight
+    style.maxHeight = isLandscape.value ? '50vh' : '70vh'
+    style.paddingBottom = isLandscape.value ? '16px' : '24px'
+  } else {
+    style.maxHeight = isLandscape.value ? '75vh' : '85vh'
+  }
+  
+  return style
+})
 
 const agreementChecked = ref(false)
 
@@ -1010,8 +1038,8 @@ async function submitStockReportViaApp() {
       @cancel="showPwd = false; pwdAction = ''"
     />
 
-    <van-popup :show="showUsernameDialog" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showUsernameDialog = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showUsernameDialog" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showUsernameDialog = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">修改用户名</div>
         <div class="modal-field">
           <div class="modal-label">新用户名</div>
@@ -1024,8 +1052,8 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showPasswordDialog" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showPasswordDialog = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showPasswordDialog" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showPasswordDialog = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">修改登录密码</div>
         <div class="modal-field">
           <div class="modal-label">原密码</div>
@@ -1055,8 +1083,8 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showReportModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModal = false" :lock-scroll="true" @open="onReportModalOpen" @close="onReportModalClose">
-      <div class="modal modal-scrollable" ref="reportModalContainer">
+    <van-popup :show="showReportModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModal = false" :lock-scroll="true" @open="onReportModalOpen" @close="onReportModalClose" :style="popupStyle">
+      <div class="modal modal-scrollable" ref="reportModalContainer" :style="dialogStyle">
         <!-- 弹框头部 -->
         <div class="modal-header">
           <div class="modal-title">程序化交易报告（期货）</div>
@@ -1124,8 +1152,8 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showAgreementModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModal = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showAgreementModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModal = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">委托协议签署</div>
         <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
           <p style="font-size:12px;">《中银期货程序化交易委托协议》......</p>
@@ -1141,8 +1169,8 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showTestRecordModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showTestRecordModal = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showTestRecordModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showTestRecordModal = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">上传测试记录</div>
         <div class="modal-field">
           <div class="modal-label">测试时间</div>
@@ -1166,8 +1194,8 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showConfirmationModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showConfirmationModal = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showConfirmationModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showConfirmationModal = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">上传确认函</div>
         <div class="modal-field">
           <div class="modal-label">期货公司确认函</div>
@@ -1186,8 +1214,8 @@ async function submitStockReportViaApp() {
     </van-popup>
 
     <!-- 股票合规模态框 -->
-    <van-popup :show="showReportModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModalStock = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showReportModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModalStock = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">程序化交易报告（股票）</div>
         <div style="padding: 16px; background: #f8fafc; border-radius: 16px; margin-bottom: 20px;">
           <p style="margin-bottom: 12px;">国金证券程序化交易报备请通过佣金宝APP完成，具体步骤如下：</p>
@@ -1209,8 +1237,8 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showAgreementModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModalStock = false" :lock-scroll="true">
-      <div class="modal">
+    <van-popup :show="showAgreementModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModalStock = false" :lock-scroll="true" :style="popupStyle">
+      <div class="modal" :style="dialogStyle">
         <div class="modal-title">委托协议签署</div>
         <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
           <p style="font-size:12px;">《国金证券程序化交易委托协议》......</p>
@@ -1243,10 +1271,19 @@ async function submitStockReportViaApp() {
 /* 弹框样式 - 使用 design-tokens.css 全局定义 */
 .modal {
   padding: 16px 16px 32px;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   background: #ffffff;
   border-radius: 16px 16px 0 0;
   box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08);
+  animation: fadeIn 0.3s ease-out;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal-scrollable {
@@ -1294,23 +1331,10 @@ body.keyboard-active .modal {
 
 /* 步骤内容 */
 .step-panel {
-  animation: stepSlideIn 0.3s ease;
-}
-
-@keyframes stepSlideIn {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* 按钮样式 */
 .modal-btn {
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   position: relative;
   overflow: hidden;
   border-radius: 12px;
@@ -1332,7 +1356,6 @@ body.keyboard-active .modal {
   width: 100%;
   height: 100%;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
-  transition: left 0.5s ease;
 }
 
 .modal-btn:hover::before {
@@ -1377,7 +1400,6 @@ body.keyboard-active .modal {
   font-weight: 500;
   color: #1e293b;
   background: #ffffff;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   box-sizing: border-box;
   margin-bottom: 12px;
 }
@@ -1501,7 +1523,6 @@ textarea.modal-input {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.3s ease;
 }
 
 .modal-close svg {
@@ -1512,10 +1533,6 @@ textarea.modal-input {
 .modal-close:hover {
   background: #e2e8f0;
   transform: rotate(90deg);
-}
-
-.modal-close svg {
-  transition: all 0.3s ease;
 }
 
 .modal-close:hover svg {
@@ -2425,6 +2442,65 @@ input:checked + .slider:before {
   
   .modal-btn {
     padding: var(--space-md);
+  }
+}
+
+/* 横屏模式调整 */
+@media screen and (orientation: landscape) {
+  .modal {
+    max-height: 70vh;
+  }
+  
+  .modal-title {
+    font-size: 18px;
+    margin-bottom: 16px;
+  }
+  
+  .modal-input {
+    height: 44px;
+    padding: 12px 14px;
+  }
+  
+  .modal-buttons {
+    margin-top: 16px;
+    gap: 10px;
+  }
+  
+  .modal-btn {
+    padding: 12px;
+    font-size: 14px;
+  }
+  
+  .modal-scrollable {
+    max-height: 65vh;
+  }
+}
+
+/* iPhone 13 specific adjustments for keyboard */
+@media screen and (max-width: 390px) and (orientation: portrait) {
+  .modal {
+    padding: 20px 16px 40px;
+  }
+  
+  .modal-title {
+    font-size: 18px;
+    margin-bottom: 16px;
+  }
+  
+  .modal-input {
+    height: 46px;
+    padding: 12px 14px;
+    font-size: 16px;
+  }
+  
+  .modal-buttons {
+    margin-top: 16px;
+    gap: 10px;
+  }
+  
+  .modal-btn {
+    padding: 12px;
+    font-size: 14px;
   }
 }
 </style>
