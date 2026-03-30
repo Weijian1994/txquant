@@ -105,22 +105,22 @@ def test_fee_and_slippage():
     print(f"  股票卖出滑点: 10.0 -> {stock_sell_price:.4f}")
     
     # 测试手续费
-    stock_fee = stock_executor._calculate_fee(10.0, 1000, stock_instrument_type)
+    stock_fee = stock_executor._calculate_fee('600000.SH', 10.0, 1000, stock_instrument_type)
     print(f"  股票手续费: ¥{stock_fee:.2f}")
-    
+
     # 测试期货
     print("\n测试期货:")
     future_executor = TradeExecutor(DynamicPositionManager(), is_backtest=True)
     future_instrument_type = 'futures'
-    
+
     # 测试滑点
     future_buy_price = future_executor._apply_slippage(3000.0, 'BUY', future_instrument_type)
     future_sell_price = future_executor._apply_slippage(3000.0, 'SELL', future_instrument_type)
     print(f"  期货买入滑点: 3000.0 -> {future_buy_price:.2f}")
     print(f"  期货卖出滑点: 3000.0 -> {future_sell_price:.2f}")
-    
+
     # 测试手续费
-    future_fee = future_executor._calculate_fee(3000.0, 1, future_instrument_type)
+    future_fee = future_executor._calculate_fee('rb2505', 3000.0, 1, future_instrument_type)
     print(f"  期货手续费: ¥{future_fee:.2f}")
     
     print("\n" + "=" * 60)

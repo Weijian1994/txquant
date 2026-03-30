@@ -12,14 +12,11 @@ from dataclasses import dataclass
 from typing import Optional, Tuple, List, Dict
 import warnings
 import logging
+import os
+import sys
 
-# 导入交易规则
+# 尝试导入后端日志配置
 try:
-    from app.services.trading_rules import TradingRules
-except ImportError:
-    # 兼容回测环境直接运行
-    import sys
-    import os
     # 尝试将项目根目录和后端服务目录添加到路径中
     current_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(current_dir)
@@ -29,6 +26,26 @@ except ImportError:
         if path not in sys.path:
             sys.path.append(path)
     
+    from app.core.logging import setup_logging, sensitive_log
+    setup_logging()
+except ImportError:
+    # 如果无法导入后端日志配置，使用默认配置
+    logging.basicConfig(
+        level=logging.INFO,
+        format='%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(lineno)d - %(message)s'
+    )
+    
+    def sensitive_log(func):
+        """日志脱敏装饰器"""
+        def wrapper(*args, **kwargs):
+            return func(*args, **kwargs)
+        return wrapper
+
+# 导入交易规则
+try:
+    from app.services.trading_rules import TradingRules
+except ImportError:
+    # 兼容回测环境直接运行
     try:
         from app.services.trading_rules import TradingRules
     except ImportError:
@@ -38,6 +55,58 @@ except ImportError:
 warnings.filterwarnings('ignore')
 
 logger = logging.getLogger(__name__)
+
+# 结构化日志辅助函数
+def log_trade_execution(signal, result):
+    """记录交易执行日志"""
+    if result["status"] == "executed":
+        logger.info(
+            "交易执行成功",
+            extra={
+                "symbol": signal.symbol,
+                "direction": signal.direction,
+                "entry_price": signal.entry_price,
+                "stop_loss": signal.stop_loss,
+                "take_profit": signal.take_profit,
+                "position_size": result["trade_record"].get("position_size"),
+                "trade_id": result["trade_record"].get("trade_id")
+            }
+        )
+    else:
+        logger.warning(
+            "交易执行失败",
+            extra={
+                "symbol": signal.symbol,
+                "direction": signal.direction,
+                "reason": result["reason"]
+            }
+        )
+
+def log_position_closed(trade, pnl):
+    """记录仓位平仓日志"""
+    logger.info(
+        "仓位平仓",
+        extra={
+            "symbol": trade.get("symbol"),
+            "direction": trade.get("direction"),
+            "entry_price": trade.get("entry_price"),
+            "exit_price": trade.get("exit_price"),
+            "pnl": pnl,
+            "exit_reason": trade.get("exit_reason"),
+            "trade_id": trade.get("trade_id")
+        }
+    )
+
+def log_error(operation, error, context=None):
+    """记录错误日志"""
+    extra = {"operation": operation, "error": str(error)}
+    if context:
+        extra.update(context)
+    logger.error(
+        f"{operation} 失败",
+        extra=extra,
+        exc_info=True
+    )
 
 # ==================== 数据结构定义 ====================
 
@@ -132,7 +201,7 @@ class MarketStageDiagnoser:
         role = self._determine_role(stage, strength)
         
         # 识别关键价位
-        key_levels = self._identify_key_levels(df, stage, direction)
+        key_levels = self._identify_key_levels(df, stage, direction, indicators)
         
         return MarketDiagnosis(
             stage=stage,
@@ -388,20 +457,22 @@ class MarketStageDiagnoser:
         else:
             return TradeRole.FARMER
     
-    def _identify_key_levels(self, df: pd.DataFrame, stage: MarketStage, direction: TrendDirection) -> Dict[str, float]:
+    def _identify_key_levels(self, df: pd.DataFrame, stage: MarketStage, direction: TrendDirection, indicators: Dict) -> Dict[str, float]:
         """识别关键价位"""
         close = df['close'].iloc[-1]
         
+        # 使用已经计算好的指标，避免重复计算
         recent_high = df['high'].rolling(20).max().iloc[-1]
         recent_low = df['low'].rolling(20).min().iloc[-1]
         
         resistance = recent_high
         support = recent_low
         
-        ma20 = pd.Series(df['close']).rolling(20).mean().iloc[-1]
-        ma60 = pd.Series(df['close']).rolling(60).mean().iloc[-1]
-        
-        bb_upper, bb_middle, bb_lower = self._calculate_bbands(df['close'].values)
+        # 从指标字典中获取已经计算好的值
+        ma20 = indicators.get('ma20', pd.Series(df['close']).rolling(20).mean().iloc[-1])
+        ma60 = indicators.get('ma60', pd.Series(df['close']).rolling(60).mean().iloc[-1])
+        bb_upper = indicators.get('bb_upper', 0)
+        bb_lower = indicators.get('bb_lower', 0)
         
         key_levels = {
             'recent_high': recent_high,
@@ -817,6 +888,8 @@ class DynamicPositionManager:
 
 # ==================== 交易执行与风险管理模块 ====================
 
+import threading
+
 class TradeExecutor:
     """交易执行器"""
     
@@ -838,6 +911,556 @@ class TradeExecutor:
         }
         # 交易时间跟踪
         self.trade_entry_dates = {}  # 记录每个交易的入场日期
+        # 并发控制
+        self.lock = threading.RLock()  # 可重入锁，用于保护共享状态
+        # 状态管理
+        self.status_sync_interval = 60  # 状态同步间隔（秒）
+        self.last_status_sync = datetime.now()  # 上次状态同步时间
+        # 订单管理
+        self.active_orders = {}  # 活跃订单，用于跟踪部分成交订单
+        # 成交反馈回调
+        self.order_callback = None  # 订单状态变更回调函数
+    
+    def _simulate_order_execution(self, symbol, direction, price, size, instrument_type):
+        """模拟订单执行
+        
+        模拟券商API的订单执行逻辑，包括部分成交、滑点等情况
+        
+        Args:
+            symbol: 品种代码
+            direction: 交易方向 ('BUY' 或 'SELL')
+            price: 下单价格
+            size: 下单仓位大小
+            instrument_type: 品种类型 ('stock' 或 'future')
+        
+        Returns:
+            包含执行结果的字典，包括状态、成交大小、成交价格等
+        """
+        import random
+        
+        # 生成订单ID
+        import uuid
+        order_id = str(uuid.uuid4())
+        
+        # 模拟滑点
+        if instrument_type == 'stock':
+            # 股票滑点（比例）
+            slippage = random.uniform(0, 0.005)  # 0.5%以内的滑点
+        else:
+            # 期货滑点（点数）
+            slippage = random.uniform(0, 0.1)  # 0.1点以内的滑点
+        
+        # 计算实际成交价格
+        if direction == 'BUY':
+            actual_price = price * (1 + slippage) if instrument_type == 'stock' else price + slippage
+        else:
+            actual_price = price * (1 - slippage) if instrument_type == 'stock' else price - slippage
+        
+        # 模拟成交情况
+        # 仓位越大，部分成交的概率越高
+        if size <= 2:
+            # 小仓位，几乎全部成交
+            filled_size = size
+            order_status = "filled"
+        elif size <= 5:
+            # 中等仓位，可能部分成交
+            filled_size = random.randint(int(size * 0.7), size)
+            order_status = "filled" if filled_size == size else "partial_filled"
+        else:
+            # 大仓位，很可能部分成交
+            filled_size = random.randint(int(size * 0.3), int(size * 0.9))
+            order_status = "partial_filled"
+        
+        # 计算成交比例
+        filled_percentage = (filled_size / size) * 100
+        
+        # 保存活跃订单（用于后续查询和撤单）
+        with self.lock:
+            self.active_orders[order_id] = {
+                "order_id": order_id,
+                "symbol": symbol,
+                "direction": direction,
+                "price": price,
+                "size": size,
+                "filled_size": filled_size,
+                "actual_price": actual_price,
+                "status": order_status,
+                "filled_percentage": filled_percentage,
+                "timestamp": datetime.now()
+            }
+        
+        return {
+            "order_id": order_id,
+            "status": order_status,
+            "filled_size": filled_size,
+            "actual_price": actual_price,
+            "filled_percentage": filled_percentage
+        }
+    
+    def validate_status(self):
+        """验证交易状态一致性"""
+        with self.lock:
+            # 检查持仓与交易记录的一致性
+            open_trades = [trade for trade in self.trade_log if trade['status'] == 'open']
+            open_positions = list(self.positions.keys())
+            
+            # 检查交易记录中的开仓交易是否都在持仓中
+            for trade in open_trades:
+                if trade['symbol'] not in self.positions:
+                    logger.warning(f"状态不一致: 交易记录中有开仓交易 {trade['symbol']}，但持仓中不存在")
+                    # 修复：将交易状态更新为closed
+                    trade['status'] = 'closed'
+                    logger.info(f"已修复: 将交易 {trade['trade_id']} 状态更新为closed")
+            
+            # 检查持仓中的交易是否都在交易记录中且状态为open
+            positions_to_remove = []
+            for symbol in open_positions:
+                position = self.positions[symbol]
+                trade_id = position.get('trade_id')
+                found = False
+                for trade in open_trades:
+                    if trade.get('trade_id') == trade_id:
+                        found = True
+                        break
+                if not found:
+                    logger.warning(f"状态不一致: 持仓中有 {symbol}，但交易记录中没有对应的开仓交易")
+                    # 先尝试修复：检查是否有其他交易记录可以匹配
+                    matched = False
+                    for trade in self.trade_log:
+                        if trade.get('symbol') == symbol and trade.get('status') == 'open':
+                            # 找到匹配的交易记录，更新持仓的trade_id
+                            position['trade_id'] = trade.get('trade_id')
+                            logger.info(f"已修复: 持仓 {symbol} 关联到交易 {trade.get('trade_id')}")
+                            matched = True
+                            break
+                    if not matched:
+                        # 无法修复，记录需要移除的持仓
+                        positions_to_remove.append(symbol)
+            
+            # 移除无法修复的持仓
+            for symbol in positions_to_remove:
+                del self.positions[symbol]
+                if symbol in self.trade_entry_dates:
+                    del self.trade_entry_dates[symbol]
+                logger.info(f"已修复: 从持仓中移除 {symbol}")
+            
+            return True
+    
+    def sync_status(self):
+        """同步交易状态"""
+        with self.lock:
+            current_time = datetime.now()
+            # 检查是否需要同步
+            if (current_time - self.last_status_sync).total_seconds() < self.status_sync_interval:
+                return
+            
+            # 验证状态一致性
+            self.validate_status()
+            
+            # 更新同步时间
+            self.last_status_sync = current_time
+            logger.info("交易状态同步完成")
+    
+    def get_trade_status(self, trade_id=None):
+        """获取交易状态
+        
+        Args:
+            trade_id: 交易ID，如果为None则返回所有交易状态
+        
+        Returns:
+            交易状态或交易状态列表
+        """
+        with self.lock:
+            if trade_id:
+                for trade in self.trade_log:
+                    if trade.get('trade_id') == trade_id:
+                        return trade
+                return None
+            else:
+                return self.trade_log.copy()
+    
+    def get_order_status(self, order_id):
+        """获取订单状态
+        
+        Args:
+            order_id: 订单ID
+        
+        Returns:
+            订单状态信息
+        """
+        with self.lock:
+            if order_id in self.active_orders:
+                return self.active_orders[order_id]
+            else:
+                # 查找已完成的订单
+                for trade in self.trade_log:
+                    if trade.get('order_id') == order_id:
+                        return {
+                            "order_id": order_id,
+                            "symbol": trade.get('symbol'),
+                            "direction": trade.get('direction'),
+                            "price": trade.get('entry_price'),
+                            "size": trade.get('target_position_size'),
+                            "filled_size": trade.get('actual_position_size'),
+                            "actual_price": trade.get('actual_entry_price'),
+                            "status": trade.get('order_status'),
+                            "filled_percentage": trade.get('filled_percentage'),
+                            "timestamp": trade.get('timestamp')
+                        }
+                return None
+    
+    def update_order_status(self, order_id, new_status, filled_size=None, actual_price=None):
+        """更新订单状态
+        
+        Args:
+            order_id: 订单ID
+            new_status: 新的订单状态
+            filled_size: 新的成交大小
+            actual_price: 新的成交价格
+        
+        Returns:
+            是否更新成功
+        """
+        with self.lock:
+            if order_id in self.active_orders:
+                order = self.active_orders[order_id]
+                order["status"] = new_status
+                if filled_size is not None:
+                    order["filled_size"] = filled_size
+                    order["filled_percentage"] = (filled_size / order["size"]) * 100
+                if actual_price is not None:
+                    order["actual_price"] = actual_price
+                
+                # 更新对应的交易记录
+                for trade in self.trade_log:
+                    if trade.get('order_id') == order_id:
+                        trade["order_status"] = new_status
+                        if filled_size is not None:
+                            trade["actual_position_size"] = filled_size
+                            trade["filled_percentage"] = (filled_size / trade["target_position_size"]) * 100
+                        if actual_price is not None:
+                            trade["actual_entry_price"] = actual_price
+                        break
+                
+                # 如果订单已完成，从活跃订单中移除
+                if new_status in ["filled", "cancelled"]:
+                    del self.active_orders[order_id]
+                
+                return True
+            return False
+    
+    def get_active_orders(self):
+        """获取所有活跃订单
+        
+        Returns:
+            活跃订单列表
+        """
+        with self.lock:
+            return list(self.active_orders.values())
+    
+    def set_order_callback(self, callback):
+        """设置订单状态变更回调函数
+        
+        Args:
+            callback: 回调函数，接收订单状态变更信息
+        """
+        self.order_callback = callback
+    
+    def _simulate_order_feedback(self, order_id):
+        """模拟订单成交反馈
+        
+        模拟券商API的成交反馈机制，用于测试和演示
+        
+        Args:
+            order_id: 订单ID
+        """
+        import threading
+        import time
+        
+        def feedback_thread():
+            # 模拟网络延迟
+            time.sleep(0.5)
+            
+            # 获取订单信息
+            order = self.get_order_status(order_id)
+            if not order:
+                return
+            
+            # 模拟部分成交的后续成交
+            if order.get("status") == "partial_filled":
+                # 模拟剩余仓位的成交
+                remaining_size = order.get("size") - order.get("filled_size", 0)
+                if remaining_size > 0:
+                    # 模拟剩余仓位的部分成交
+                    additional_filled = min(remaining_size, int(remaining_size * 0.6))
+                    new_filled_size = order.get("filled_size", 0) + additional_filled
+                    new_status = "filled" if new_filled_size >= order.get("size") else "partial_filled"
+                    
+                    # 更新订单状态
+                    self.update_order_status(
+                        order_id, 
+                        new_status, 
+                        new_filled_size,
+                        order.get("actual_price")  # 使用相同的成交价格
+                    )
+                    
+                    # 触发回调
+                    if self.order_callback:
+                        self.order_callback({
+                            "order_id": order_id,
+                            "status": new_status,
+                            "filled_size": new_filled_size,
+                            "filled_percentage": (new_filled_size / order.get("size")) * 100,
+                            "actual_price": order.get("actual_price"),
+                            "timestamp": datetime.now()
+                        })
+        
+        # 启动线程模拟成交反馈
+        thread = threading.Thread(target=feedback_thread)
+        thread.daemon = True
+        thread.start()
+    
+    def process_order_feedback(self, feedback):
+        """处理订单成交反馈
+        
+        处理从券商API收到的成交反馈
+        
+        Args:
+            feedback: 成交反馈信息，包含订单ID、状态、成交大小等
+        
+        Returns:
+            是否处理成功
+        """
+        order_id = feedback.get("order_id")
+        if not order_id:
+            logger.error("成交反馈缺少订单ID")
+            return False
+        
+        # 更新订单状态
+        success = self.update_order_status(
+            order_id,
+            feedback.get("status"),
+            feedback.get("filled_size"),
+            feedback.get("actual_price")
+        )
+        
+        if success and self.order_callback:
+            # 触发回调
+            self.order_callback(feedback)
+        
+        return success
+    
+    def generate_trade_execution_report(self, trade_id=None):
+        """生成交易执行报告
+        
+        生成详细的交易执行信息，包括交易的详细信息、成交情况、盈亏情况等
+        
+        Args:
+            trade_id: 交易ID，如果为None则生成所有交易的报告
+        
+        Returns:
+            交易执行报告
+        """
+        import pandas as pd
+        
+        if trade_id:
+            # 生成单个交易的报告
+            trade = self.get_trade_status(trade_id)
+            if not trade:
+                return {"error": "交易不存在"}
+            
+            # 构建交易执行报告
+            report = {
+                "trade_id": trade.get("trade_id"),
+                "symbol": trade.get("original_symbol"),
+                "direction": trade.get("direction"),
+                "entry_time": trade.get("timestamp"),
+                "exit_time": trade.get("exit_time"),
+                "target_position_size": trade.get("target_position_size"),
+                "actual_position_size": trade.get("actual_position_size"),
+                "filled_percentage": trade.get("filled_percentage"),
+                "entry_price": trade.get("entry_price"),
+                "actual_entry_price": trade.get("actual_entry_price"),
+                "exit_price": trade.get("exit_price"),
+                "stop_loss": trade.get("stop_loss"),
+                "take_profit": trade.get("take_profit"),
+                "order_status": trade.get("order_status"),
+                "trade_status": trade.get("status"),
+                "pnl": trade.get("pnl"),
+                "entry_fee": trade.get("entry_fee"),
+                "exit_fee": trade.get("exit_fee"),
+                "total_fee": trade.get("total_fee"),
+                "exit_reason": trade.get("exit_reason"),
+                "market_stage": trade.get("market_stage"),
+                "trade_role": trade.get("trade_role"),
+                "signal_confidence": trade.get("signal_confidence"),
+                "market_diagnosis_confidence": trade.get("market_diagnosis_confidence")
+            }
+            
+            return report
+        else:
+            # 生成所有交易的报告
+            trades = self.get_trade_status()
+            if not trades:
+                return {"error": "暂无交易记录"}
+            
+            # 构建交易执行报告列表
+            reports = []
+            for trade in trades:
+                report = {
+                    "trade_id": trade.get("trade_id"),
+                    "symbol": trade.get("original_symbol"),
+                    "direction": trade.get("direction"),
+                    "entry_time": trade.get("timestamp"),
+                    "exit_time": trade.get("exit_time"),
+                    "target_position_size": trade.get("target_position_size"),
+                    "actual_position_size": trade.get("actual_position_size"),
+                    "filled_percentage": trade.get("filled_percentage"),
+                    "entry_price": trade.get("entry_price"),
+                    "actual_entry_price": trade.get("actual_entry_price"),
+                    "exit_price": trade.get("exit_price"),
+                    "stop_loss": trade.get("stop_loss"),
+                    "take_profit": trade.get("take_profit"),
+                    "order_status": trade.get("order_status"),
+                    "trade_status": trade.get("status"),
+                    "pnl": trade.get("pnl"),
+                    "entry_fee": trade.get("entry_fee"),
+                    "exit_fee": trade.get("exit_fee"),
+                    "total_fee": trade.get("total_fee"),
+                    "exit_reason": trade.get("exit_reason"),
+                    "market_stage": trade.get("market_stage"),
+                    "trade_role": trade.get("trade_role"),
+                    "signal_confidence": trade.get("signal_confidence"),
+                    "market_diagnosis_confidence": trade.get("market_diagnosis_confidence")
+                }
+                reports.append(report)
+            
+            # 生成统计信息
+            df = pd.DataFrame(reports)
+            stats = {
+                "total_trades": len(reports),
+                "filled_trades": len(df[df["filled_percentage"] >= 100]),
+                "partial_filled_trades": len(df[df["filled_percentage"] < 100]),
+                "average_filled_percentage": df["filled_percentage"].mean(),
+                "total_pnl": df["pnl"].sum(),
+                "average_pnl": df["pnl"].mean(),
+                "winning_trades": len(df[df["pnl"] > 0]),
+                "losing_trades": len(df[df["pnl"] <= 0]),
+                "win_rate": len(df[df["pnl"] > 0]) / len(reports) if reports else 0
+            }
+            
+            return {
+                "trades": reports,
+                "statistics": stats
+            }
+    
+    def generate_order_report(self, order_id=None):
+        """生成订单执行报告
+        
+        生成详细的订单执行信息，包括订单的详细信息、成交情况等
+        
+        Args:
+            order_id: 订单ID，如果为None则生成所有活跃订单的报告
+        
+        Returns:
+            订单执行报告
+        """
+        if order_id:
+            # 生成单个订单的报告
+            order = self.get_order_status(order_id)
+            if not order:
+                return {"error": "订单不存在"}
+            
+            return order
+        else:
+            # 生成所有活跃订单的报告
+            active_orders = self.get_active_orders()
+            if not active_orders:
+                return {"error": "暂无活跃订单"}
+            
+            return active_orders
+    
+    def cancel_order(self, order_id):
+        """撤单
+        
+        支持对部分成交订单的撤单操作
+        
+        Args:
+            order_id: 订单ID
+        
+        Returns:
+            撤单结果
+        """
+        # 检查订单是否存在且为活跃状态
+        order = self.get_order_status(order_id)
+        if not order:
+            logger.error(f"订单不存在: {order_id}")
+            return {"status": "failed", "reason": "订单不存在"}
+        
+        # 检查订单是否为活跃状态
+        if order.get("status") in ["filled", "cancelled"]:
+            logger.error(f"订单状态不允许撤单: {order.get('status')}")
+            return {"status": "failed", "reason": f"订单状态不允许撤单: {order.get('status')}"}
+        
+        # 模拟撤单操作
+        # 在实际交易中，这里应该调用券商API的撤单接口
+        cancel_result = self._simulate_cancel_order(order_id)
+        
+        if cancel_result["status"] == "success":
+            # 更新订单状态
+            self.update_order_status(order_id, "cancelled")
+            
+            # 触发回调
+            if self.order_callback:
+                self.order_callback({
+                    "order_id": order_id,
+                    "status": "cancelled",
+                    "timestamp": datetime.now()
+                })
+            
+            logger.info(f"撤单成功: {order_id}")
+            return {"status": "success", "order_id": order_id}
+        else:
+            logger.error(f"撤单失败: {order_id}, 原因: {cancel_result.get('reason')}")
+            return {"status": "failed", "reason": cancel_result.get('reason')}
+    
+    def _simulate_cancel_order(self, order_id):
+        """模拟撤单操作
+        
+        模拟券商API的撤单操作
+        
+        Args:
+            order_id: 订单ID
+        
+        Returns:
+            撤单结果
+        """
+        import time
+        
+        # 模拟网络延迟
+        time.sleep(0.2)
+        
+        # 检查订单是否在活跃订单中
+        if order_id not in self.active_orders:
+            return {"status": "failed", "reason": "订单不存在或已完成"}
+        
+        # 模拟撤单成功
+        return {"status": "success"}
+    
+    def cancel_all_orders(self):
+        """撤销所有活跃订单
+        
+        Returns:
+            撤单结果列表
+        """
+        active_orders = self.get_active_orders()
+        results = []
+        
+        for order in active_orders:
+            result = self.cancel_order(order.get("order_id"))
+            results.append(result)
+        
+        return results
     
     def _get_instrument_type(self, symbol: str) -> str:
         """获取品种类型"""
@@ -930,88 +1553,200 @@ class TradeExecutor:
     
     def execute_trade(self, signal: TradingSignal, market_diagnosis: MarketDiagnosis) -> Dict:
         """执行交易"""
-        try:
-            # 检查T+1交易规则
-            if not self._check_t1_rule(signal.symbol, signal.direction):
-                return {"status": "rejected", "reason": "T+1交易规则限制"}
-            
-            # 计算仓位
-            position_sizing = self.position_manager.calculate_position(signal, market_diagnosis)
-            
-            # 检查是否符合入场条件
-            if not self._check_entry_conditions(signal, position_sizing, market_diagnosis):
-                return {"status": "rejected", "reason": "入场条件不满足"}
-            
-            # 获取品种类型
-            instrument_type = self._get_instrument_type(signal.symbol)
-            
-            # 格式化品种代码以适应API接口
-            formatted_symbol = self._format_symbol_for_api(signal.symbol, instrument_type)
-            
-            # 应用滑点
-            entry_price = self._apply_slippage(signal.entry_price, signal.direction, instrument_type)
-            
-            # 计算手续费 (使用统一规则)
-            entry_fee = self._calculate_fee(formatted_symbol, entry_price, position_sizing.position_size, instrument_type)
-            
-            # 获取合约乘数 (用于盈亏计算)
-            multiplier = TradingRules.get_multiplier(formatted_symbol)
-            
-            # 转换仓位大小为整数（股票以股为单位，1手=100股）
-            if instrument_type == 'stock':
-                # 计算股数，确保是100的整数倍（1手=100股）
-                position_size = int(round(position_sizing.position_size / 100)) * 100
-            else:
-                position_size = position_sizing.position_size
+        max_retries = 3
+        retry_count = 0
+        
+        while retry_count < max_retries:
+            try:
+                # 检查T+1交易规则
+                if not self._check_t1_rule(signal.symbol, signal.direction):
+                    return {"status": "rejected", "reason": "T+1交易规则限制"}
+                
+                # 计算仓位
+                position_sizing = self.position_manager.calculate_position(signal, market_diagnosis)
+                
+                # 检查是否符合入场条件
+                if not self._check_entry_conditions(signal, position_sizing, market_diagnosis):
+                    return {"status": "rejected", "reason": "入场条件不满足"}
+                
+                # 获取品种类型
+                instrument_type = self._get_instrument_type(signal.symbol)
+                
+                # 格式化品种代码以适应API接口
+                formatted_symbol = self._format_symbol_for_api(signal.symbol, instrument_type)
+                
+                # 应用滑点
+                entry_price = self._apply_slippage(signal.entry_price, signal.direction, instrument_type)
+                
+                # 计算手续费 (使用统一规则)
+                entry_fee = self._calculate_fee(formatted_symbol, entry_price, position_sizing.position_size, instrument_type)
+                
+                # 获取合约乘数 (用于盈亏计算)
+                multiplier = TradingRules.get_multiplier(formatted_symbol)
+                
+                # 转换仓位大小为整数（股票以股为单位，1手=100股）
+                if instrument_type == 'stock':
+                    # 计算股数，确保是100的整数倍（1手=100股）
+                    position_size = int(round(position_sizing.position_size / 100)) * 100
+                else:
+                    position_size = position_sizing.position_size
+                
+                # 生成唯一交易ID
+                import uuid
+                trade_id = str(uuid.uuid4())
             
             # 创建交易记录
-            trade_record = {
-                "timestamp": datetime.now(),
-                "entry_date": datetime.now().date(),  # 记录入场日期
-                "symbol": formatted_symbol,  # 使用格式化后的品种代码
-                "original_symbol": signal.symbol,  # 保留原始品种代码
-                "direction": signal.direction,
-                "entry_price": entry_price,
-                "stop_loss": signal.stop_loss,
-                "take_profit": signal.take_profit,
-                "position_size": position_size,
-                "multiplier": multiplier,  # 记录乘数
-                "risk_amount": position_sizing.risk_amount,
-                "risk_percentage": position_sizing.risk_percentage,
-                "dynamic_coefficient": position_sizing.dynamic_coefficient,
-                "market_stage": market_diagnosis.stage.value,
-                "trade_role": market_diagnosis.role.value,
-                "signal_confidence": signal.confidence,
-                "market_diagnosis_confidence": market_diagnosis.confidence,
-                "entry_fee": entry_fee,
-                "status": "open",
-                # xtquant所需字段
-                "account": None,  # 资金账号对象，需要在实际使用时设置
-                "price_type": 1,  # 默认使用限价单（xtconstant.FIX_PRICE）
-                "strategy_name": "trading_system",  # 策略名称
-                "order_remark": f"{signal.signal_type}_{market_diagnosis.stage.value}"  # 委托备注
-            }
+                trade_record = {
+                    "trade_id": trade_id,  # 唯一交易ID
+                    "timestamp": datetime.now(),
+                    "entry_date": datetime.now().date(),  # 记录入场日期
+                    "symbol": formatted_symbol,  # 使用格式化后的品种代码
+                    "original_symbol": signal.symbol,  # 保留原始品种代码
+                    "direction": signal.direction,
+                    "entry_price": entry_price,  # 下单价格
+                    "actual_entry_price": None,  # 实际成交价格
+                    "stop_loss": signal.stop_loss,
+                    "take_profit": signal.take_profit,
+                    "target_position_size": position_size,  # 目标仓位
+                    "actual_position_size": None,  # 实际成交仓位
+                    "multiplier": multiplier,  # 记录乘数
+                    "risk_amount": position_sizing.risk_amount,
+                    "risk_percentage": position_sizing.risk_percentage,
+                    "dynamic_coefficient": position_sizing.dynamic_coefficient,
+                    "market_stage": market_diagnosis.stage.value,
+                    "trade_role": market_diagnosis.role.value,
+                    "signal_confidence": signal.confidence,
+                    "market_diagnosis_confidence": market_diagnosis.confidence,
+                    "entry_fee": entry_fee,
+                    "status": "open",
+                    "order_status": "pending",  # 订单状态：pending, partial_filled, filled, cancelled
+                    "filled_percentage": 0,  # 成交比例
+                    "order_id": None,  # 订单ID，用于后续查询和撤单
+                    # xtquant所需字段
+                    "account": None,  # 资金账号对象，需要在实际使用时设置
+                    "price_type": 1,  # 默认使用限价单（xtconstant.FIX_PRICE）
+                    "strategy_name": "trading_system",  # 策略名称
+                    "order_remark": f"{signal.signal_type}_{market_diagnosis.stage.value}"  # 委托备注
+                }
             
-            self.trade_log.append(trade_record)
-            self.positions[formatted_symbol] = trade_record  # 使用格式化后的品种代码作为键
-            self.trade_entry_dates[formatted_symbol] = datetime.now().date()  # 记录入场日期
-            
-            return {"status": "executed", "trade_record": trade_record}
-        except Exception as e:
-            print(f"执行交易时出错: {e}")
-            return {"status": "error", "reason": str(e)}
+                # 检查是否已经存在相同的交易（防止重复下单）
+                for existing_trade in self.trade_log:
+                    if (existing_trade['original_symbol'] == signal.symbol and 
+                        existing_trade['direction'] == signal.direction and 
+                        existing_trade['status'] == 'open'):
+                        # 检查是否为部分成交订单
+                        filled_percentage = existing_trade.get('filled_percentage', 100)
+                        if filled_percentage < 100:
+                            # 部分成交订单，允许继续成交剩余部分
+                            logger.info(f"品种 {signal.symbol} 有部分成交订单，允许继续成交剩余部分")
+                        else:
+                            # 已完全成交的订单，拒绝重复开仓
+                            logger.warning(f"品种 {signal.symbol} 已有同方向的未平仓交易，拒绝重复开仓")
+                            return {"status": "rejected", "reason": "已有同方向未平仓交易"}
+                
+                # 模拟订单执行
+                execution_result = self._simulate_order_execution(
+                    formatted_symbol, 
+                    signal.direction, 
+                    entry_price, 
+                    position_size, 
+                    instrument_type
+                )
+                
+                # 更新交易记录
+                trade_record["order_id"] = execution_result["order_id"]
+                trade_record["actual_entry_price"] = execution_result["actual_price"]
+                trade_record["actual_position_size"] = execution_result["filled_size"]
+                trade_record["order_status"] = execution_result["status"]
+                trade_record["filled_percentage"] = execution_result["filled_percentage"]
+                
+                # 根据实际成交仓位重新计算开仓手续费
+                if execution_result["filled_size"] > 0:
+                    # 使用实际成交价格和仓位重新计算手续费
+                    trade_record["entry_fee"] = self._calculate_fee(
+                        formatted_symbol, 
+                        execution_result["actual_price"], 
+                        execution_result["filled_size"], 
+                        instrument_type
+                    )
+                
+                # 检查是否有实际成交
+                if execution_result["filled_size"] > 0:
+                    # 记录交易（加锁保护共享状态）
+                    with self.lock:
+                        self.trade_log.append(trade_record)
+                        self.positions[formatted_symbol] = trade_record  # 使用格式化后的品种代码作为键
+                        self.trade_entry_dates[formatted_symbol] = datetime.now().date()  # 记录入场日期
+                    
+                    # 使用结构化日志记录交易执行成功
+                    log_trade_execution(signal, {"status": "executed", "trade_record": trade_record})
+                    logger.info(f"交易执行成功: {signal.direction} {signal.symbol} @ {execution_result['actual_price']}, 目标仓位: {position_size}, 实际成交: {execution_result['filled_size']} ({execution_result['filled_percentage']:.1f}%)")
+                    # 模拟成交反馈（如果是部分成交）
+                    if execution_result["status"] == "partial_filled":
+                        self._simulate_order_feedback(execution_result["order_id"])
+                    
+                    return {
+                        "status": "executed", 
+                        "trade_record": trade_record, 
+                        "trade_id": trade_id,
+                        "order_id": execution_result["order_id"],
+                        "filled_size": execution_result["filled_size"],
+                        "filled_percentage": execution_result["filled_percentage"]
+                    }
+                else:
+                    # 未成交
+                    logger.warning(f"订单未成交: {formatted_symbol}, 目标仓位: {position_size}")
+                    return {
+                        "status": "rejected", 
+                        "reason": "订单未成交",
+                        "trade_id": trade_id,
+                        "order_id": execution_result["order_id"]
+                    }
+            except Exception as e:
+                retry_count += 1
+                # 使用结构化日志记录错误
+                log_error("执行交易", e, {"symbol": signal.symbol, "direction": signal.direction})
+                
+                # 分级错误处理
+                if isinstance(e, (ConnectionError, TimeoutError, OSError)):
+                    # 网络或系统错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"网络错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(1)  # 等待1秒后重试
+                        continue
+                    else:
+                        return {"status": "error", "reason": f"网络错误，已重试{max_retries}次: {str(e)}"}
+                elif isinstance(e, ValueError):
+                    # 数据错误，不重试
+                    return {"status": "error", "reason": f"数据错误: {str(e)}"}
+                else:
+                    # 其他错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"未知错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(0.5)  # 等待0.5秒后重试
+                        continue
+                    else:
+                        return {"status": "error", "reason": f"执行失败，已重试{max_retries}次: {str(e)}"}
+
     
     def _check_entry_conditions(self, signal: TradingSignal, position_sizing: PositionSizing, market_diagnosis: MarketDiagnosis) -> bool:
         """检查入场条件 - 避免重复开仓"""
-        # 如果已经有同一品种的持仓，不再开新仓
-        if signal.symbol in self.positions:
-            return False
+        # 获取品种类型
+        instrument_type = self._get_instrument_type(signal.symbol)
+        # 格式化品种代码以适应API接口
+        formatted_symbol = self._format_symbol_for_api(signal.symbol, instrument_type)
+        
+        # 如果已经有同一品种的持仓，不再开新仓（加锁保护共享状态）
+        with self.lock:
+            if formatted_symbol in self.positions:
+                logger.warning(f"品种 {signal.symbol} 已有持仓，拒绝重复开仓")
+                return False
         
         # 检查是否为交易时间（回测模式跳过）
         if not (self.is_backtest or self.is_simulation):
             current_time = datetime.now()
-            # 获取品种类型
-            instrument_type = self._get_instrument_type(signal.symbol)
             if not ChinaMarketUtils.is_trading_time(current_time, instrument_type):
                 logger.warning(f"非交易时间，拒绝交易: {current_time}")
                 return False
@@ -1032,118 +1767,264 @@ class TradeExecutor:
             logger.warning(f"特殊情况，拒绝交易: {special_strategy}")
             return False
         
+        # 检查信号质量
+        if signal.confidence < 0.5:
+            logger.warning(f"信号置信度过低 ({signal.confidence:.2f})，拒绝交易")
+            return False
+        
+        # 检查市场诊断置信度
+        if market_diagnosis.confidence < 0.5:
+            logger.warning(f"市场诊断置信度过低 ({market_diagnosis.confidence:.2f})，拒绝交易")
+            return False
+        
         return True
     
     def monitor_and_close(self, current_price: float, symbol: str, current_date=None) -> List[Dict]:
         """监控并平仓"""
-        try:
-            closed_trades = []
-            
-            # 格式化品种代码
-            instrument_type = self._get_instrument_type(symbol)
-            formatted_symbol = self._format_symbol_for_api(symbol, instrument_type)
-            
-            if formatted_symbol not in self.positions:
-                return closed_trades
-            
-            position = self.positions[formatted_symbol]
-            # 使用传入的日期或系统当前日期
-            if current_date is None:
-                current_date = datetime.now().date()
-            
-            # 检查是否需要次日平仓
-            if formatted_symbol in self.trade_entry_dates:
-                entry_date = self.trade_entry_dates[formatted_symbol]
-                # 如果当前日期晚于入场日期，强制平仓
-                if current_date > entry_date:
-                    closed_trades.append(self._close_trade(position, current_price, "next_day_exit"))
+        max_retries = 3
+        retry_count = 0
+        
+        while retry_count < max_retries:
+            try:
+                closed_trades = []
+                
+                # 格式化品种代码
+                instrument_type = self._get_instrument_type(symbol)
+                formatted_symbol = self._format_symbol_for_api(symbol, instrument_type)
+                
+                # 加锁保护共享状态
+                with self.lock:
+                    if formatted_symbol not in self.positions:
+                        return closed_trades
+                    
+                    position = self.positions[formatted_symbol]
+                # 使用传入的日期或系统当前日期
+                if current_date is None:
+                    current_date = datetime.now().date()
+                
+                # 检查是否需要次日平仓
+                if formatted_symbol in self.trade_entry_dates:
+                    entry_date = self.trade_entry_dates[formatted_symbol]
+                    # 如果当前日期晚于入场日期，强制平仓
+                    if current_date > entry_date:
+                        close_result = self._close_trade(position, current_price, "next_day_exit")
+                        if close_result:
+                            closed_trades.append(close_result)
+                        return closed_trades
+                
+                # 使用实际成交仓位和价格
+                actual_position_size = position.get("actual_position_size", position.get("target_position_size", 0))
+                actual_entry_price = position.get("actual_entry_price", position.get("entry_price"))
+                
+                # 检查实际仓位是否为0
+                if not actual_position_size or actual_position_size <= 0:
+                    logger.warning(f"实际仓位为0，移除持仓: {formatted_symbol}")
+                    with self.lock:
+                        if formatted_symbol in self.positions:
+                            del self.positions[formatted_symbol]
+                        if formatted_symbol in self.trade_entry_dates:
+                            del self.trade_entry_dates[formatted_symbol]
                     return closed_trades
-            
-            # 跟踪止损策略
-            # 根据文档：设置追踪止损，当价格向有利方向移动时，止损位也相应调整
-            if position['direction'] == 'BUY':
-                # 检查是否需要调整止损位（跟踪止损）
-                # 当价格上涨一定幅度时，调整止损位
-                profit = current_price - position['entry_price']
-                if profit > 0:
-                    # 计算新的止损位：当前价格 - 一定比例的利润
-                    new_stop_loss = current_price - (profit * 0.5)  # 保留50%的利润
-                    if new_stop_loss > position['stop_loss']:
-                        position['stop_loss'] = new_stop_loss
                 
-                # 检查止损和止盈
-                if current_price <= position['stop_loss']:
-                    closed_trades.append(self._close_trade(position, current_price, "stop_loss"))
-                elif current_price >= position['take_profit']:
-                    closed_trades.append(self._close_trade(position, current_price, "take_profit"))
-            elif position['direction'] == 'SELL':
-                # 检查是否需要调整止损位（跟踪止损）
-                # 当价格下跌一定幅度时，调整止损位
-                profit = position['entry_price'] - current_price
-                if profit > 0:
-                    # 计算新的止损位：当前价格 + 一定比例的利润
-                    new_stop_loss = current_price + (profit * 0.5)  # 保留50%的利润
-                    if new_stop_loss < position['stop_loss']:
-                        position['stop_loss'] = new_stop_loss
+                # 计算当前盈亏
+                if position['direction'] == 'BUY':
+                    current_pnl = (current_price - actual_entry_price) * actual_position_size * position.get('multiplier', 1)
+                else:
+                    current_pnl = (actual_entry_price - current_price) * actual_position_size * position.get('multiplier', 1)
                 
-                # 检查止损和止盈
-                if current_price >= position['stop_loss']:
-                    closed_trades.append(self._close_trade(position, current_price, "stop_loss"))
-                elif current_price <= position['take_profit']:
-                    closed_trades.append(self._close_trade(position, current_price, "take_profit"))
-            
-            return closed_trades
-        except Exception as e:
-            print(f"监控和平仓时出错: {e}")
-            return []
+                # 检查最大亏损限制
+                max_loss_limit = position.get('risk_amount', 0) * 1.5  # 允许150%的风险金额
+                if current_pnl < -max_loss_limit:
+                    logger.warning(f"达到最大亏损限制，强制平仓: {current_pnl:.2f} < -{max_loss_limit:.2f}")
+                    close_result = self._close_trade(position, current_price, "max_loss_limit")
+                    if close_result:
+                        closed_trades.append(close_result)
+                    return closed_trades
+                
+                # 跟踪止损策略
+                # 根据文档：设置追踪止损，当价格向有利方向移动时，止损位也相应调整
+                if position['direction'] == 'BUY':
+                    # 检查是否需要调整止损位（跟踪止损）
+                    # 当价格上涨一定幅度时，调整止损位
+                    profit = current_price - actual_entry_price
+                    if profit > 0:
+                        # 计算新的止损位：当前价格 - 一定比例的利润
+                        new_stop_loss = current_price - (profit * 0.5)  # 保留50%的利润
+                        if new_stop_loss > position['stop_loss']:
+                            old_stop_loss = position['stop_loss']
+                            position['stop_loss'] = new_stop_loss
+                            logger.info(f"调整止损位: {old_stop_loss:.2f} → {new_stop_loss:.2f}")
+                    
+                    # 检查止损和止盈
+                    if current_price <= position['stop_loss']:
+                        logger.info(f"触发止损: {current_price:.2f} <= {position['stop_loss']:.2f}")
+                        close_result = self._close_trade(position, current_price, "stop_loss")
+                        if close_result:
+                            closed_trades.append(close_result)
+                    elif current_price >= position['take_profit']:
+                        logger.info(f"触发止盈: {current_price:.2f} >= {position['take_profit']:.2f}")
+                        close_result = self._close_trade(position, current_price, "take_profit")
+                        if close_result:
+                            closed_trades.append(close_result)
+                elif position['direction'] == 'SELL':
+                    # 检查是否需要调整止损位（跟踪止损）
+                    # 当价格下跌一定幅度时，调整止损位
+                    profit = actual_entry_price - current_price
+                    if profit > 0:
+                        # 计算新的止损位：当前价格 + 一定比例的利润
+                        new_stop_loss = current_price + (profit * 0.5)  # 保留50%的利润
+                        if new_stop_loss < position['stop_loss']:
+                            old_stop_loss = position['stop_loss']
+                            position['stop_loss'] = new_stop_loss
+                            logger.info(f"调整止损位: {old_stop_loss:.2f} → {new_stop_loss:.2f}")
+                    
+                    # 检查止损和止盈
+                    if current_price >= position['stop_loss']:
+                        logger.info(f"触发止损: {current_price:.2f} >= {position['stop_loss']:.2f}")
+                        close_result = self._close_trade(position, current_price, "stop_loss")
+                        if close_result:
+                            closed_trades.append(close_result)
+                    elif current_price <= position['take_profit']:
+                        logger.info(f"触发止盈: {current_price:.2f} <= {position['take_profit']:.2f}")
+                        close_result = self._close_trade(position, current_price, "take_profit")
+                        if close_result:
+                            closed_trades.append(close_result)
+                
+                # 检查持仓时间过长
+                entry_time = position.get('timestamp')
+                if entry_time:
+                    holding_duration = datetime.now() - entry_time
+                    # 如果持仓超过3天，强制平仓
+                    if holding_duration.total_seconds() > 3 * 24 * 3600:
+                        logger.warning(f"持仓时间过长（{holding_duration.total_seconds()/3600:.1f}小时），强制平仓")
+                        close_result = self._close_trade(position, current_price, "holding_time_exceeded")
+                        if close_result:
+                            closed_trades.append(close_result)
+                        return closed_trades
+                
+                return closed_trades
+            except Exception as e:
+                retry_count += 1
+                # 使用结构化日志记录错误
+                log_error("监控和平仓", e, {"symbol": symbol, "current_price": current_price})
+                
+                # 分级错误处理
+                if isinstance(e, (ConnectionError, TimeoutError, OSError)):
+                    # 网络或系统错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"网络错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(1)  # 等待1秒后重试
+                        continue
+                    else:
+                        logger.error(f"监控和平仓失败，已重试{max_retries}次: {str(e)}")
+                        return []
+                elif isinstance(e, ValueError):
+                    # 数据错误，不重试
+                    logger.error(f"数据错误: {str(e)}")
+                    return []
+                else:
+                    # 其他错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"未知错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(0.5)  # 等待0.5秒后重试
+                        continue
+                    else:
+                        logger.error(f"监控和平仓失败，已重试{max_retries}次: {str(e)}")
+                        return []
     
     def _close_trade(self, position: Dict, exit_price: float, exit_reason: str) -> Dict:
         """平仓"""
-        try:
-            symbol = position['symbol']
-            # 获取品种类型
-            instrument_type = self._get_instrument_type(symbol)
-            
-            # 应用滑点
-            adjusted_exit_price = self._apply_slippage(exit_price, 'SELL' if position['direction'] == 'BUY' else 'BUY', instrument_type)
-            
-            # 获取合约乘数
-            multiplier = position.get('multiplier', TradingRules.get_multiplier(symbol))
-            
-            # 计算盈亏 (入场价与出场价之差 * 手数 * 乘数)
-            if position['direction'] == 'BUY':
-                pnl = (adjusted_exit_price - position['entry_price']) * position['position_size'] * multiplier
-            else:
-                pnl = (position['entry_price'] - adjusted_exit_price) * position['position_size'] * multiplier
-            
-            # 计算平仓手续费 (使用统一规则)
-            exit_fee = self._calculate_fee(symbol, adjusted_exit_price, position['position_size'], instrument_type)
-            
-            # 扣除手续费 (总盈亏 = 差价盈亏 - 开仓费 - 平仓费)
-            total_fee = position.get('entry_fee', 0) + exit_fee
-            pnl -= total_fee
-            
-            # 更新交易记录
-            position['exit_price'] = adjusted_exit_price
-            position['exit_time'] = datetime.now()
-            position['pnl'] = pnl
-            position['exit_fee'] = exit_fee
-            position['total_fee'] = total_fee
-            position['exit_reason'] = exit_reason
-            position['status'] = "closed"
-            
-            # 从持仓中移除
-            if symbol in self.positions:
-                del self.positions[symbol]
-            
-            # 从交易入场日期记录中移除
-            if symbol in self.trade_entry_dates:
-                del self.trade_entry_dates[symbol]
-            
-            return position
-        except Exception as e:
-            print(f"平仓时出错: {e}")
-            return position
+        max_retries = 3
+        retry_count = 0
+        
+        while retry_count < max_retries:
+            try:
+                symbol = position['symbol']
+                # 获取品种类型
+                instrument_type = self._get_instrument_type(symbol)
+                
+                # 应用滑点
+                adjusted_exit_price = self._apply_slippage(exit_price, 'SELL' if position['direction'] == 'BUY' else 'BUY', instrument_type)
+                
+                # 获取合约乘数
+                multiplier = position.get('multiplier', TradingRules.get_multiplier(symbol))
+                
+                # 使用实际成交仓位和价格
+                actual_position_size = position.get("actual_position_size", position.get("target_position_size", 0))
+                actual_entry_price = position.get("actual_entry_price", position.get("entry_price"))
+                
+                # 检查实际仓位是否有效
+                if not actual_position_size or actual_position_size <= 0:
+                    logger.warning(f"实际仓位无效，跳过平仓: {actual_position_size}")
+                    return position
+                
+                # 计算盈亏 (实际入场价与出场价之差 * 实际成交手数 * 乘数)
+                if position['direction'] == 'BUY':
+                    pnl = (adjusted_exit_price - actual_entry_price) * actual_position_size * multiplier
+                else:
+                    pnl = (actual_entry_price - adjusted_exit_price) * actual_position_size * multiplier
+                
+                # 计算平仓手续费 (使用统一规则，基于实际成交仓位)
+                exit_fee = self._calculate_fee(symbol, adjusted_exit_price, actual_position_size, instrument_type)
+                
+                # 扣除手续费 (总盈亏 = 差价盈亏 - 开仓费 - 平仓费)
+                total_fee = position.get('entry_fee', 0) + exit_fee
+                pnl -= total_fee
+                
+                # 更新交易记录
+                position['exit_price'] = adjusted_exit_price
+                position['exit_time'] = datetime.now()
+                position['pnl'] = pnl
+                position['exit_fee'] = exit_fee
+                position['total_fee'] = total_fee
+                position['exit_reason'] = exit_reason
+                position['status'] = "closed"
+                
+                # 使用结构化日志记录仓位平仓
+                log_position_closed(position, pnl)
+                
+                # 从持仓中移除（加锁保护共享状态）
+                with self.lock:
+                    if symbol in self.positions:
+                        del self.positions[symbol]
+                    
+                    # 从交易入场日期记录中移除
+                    if symbol in self.trade_entry_dates:
+                        del self.trade_entry_dates[symbol]
+                
+                return position
+            except Exception as e:
+                retry_count += 1
+                # 使用结构化日志记录错误
+                log_error("平仓", e, {"symbol": symbol, "exit_price": exit_price, "exit_reason": exit_reason})
+                
+                # 分级错误处理
+                if isinstance(e, (ConnectionError, TimeoutError, OSError)):
+                    # 网络或系统错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"网络错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(1)  # 等待1秒后重试
+                        continue
+                    else:
+                        logger.error(f"平仓失败，已重试{max_retries}次: {str(e)}")
+                        return position
+                elif isinstance(e, ValueError):
+                    # 数据错误，不重试
+                    logger.error(f"数据错误: {str(e)}")
+                    return position
+                else:
+                    # 其他错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"未知错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(0.5)  # 等待0.5秒后重试
+                        continue
+                    else:
+                        logger.error(f"平仓失败，已重试{max_retries}次: {str(e)}")
+                        return position
 
 # ==================== 复盘分析模块 ====================
 
@@ -1179,6 +2060,11 @@ class TradeAnalyzer:
         win_rate = winning_trades / total_trades if total_trades > 0 else 0
         profit_factor = abs(closed_trades[closed_trades['pnl'] > 0]['pnl'].sum() /
                             closed_trades[closed_trades['pnl'] <= 0]['pnl'].sum()) if losing_trades > 0 else float('inf')
+        
+        # 部分成交统计
+        filled_trades = len(closed_trades[closed_trades['filled_percentage'] >= 100])
+        partial_filled_trades = len(closed_trades[closed_trades['filled_percentage'] < 100])
+        avg_filled_percentage = closed_trades['filled_percentage'].mean() if 'filled_percentage' in closed_trades.columns else 100
         
         # 按市场阶段分析
         stage_stats = {}
@@ -1224,6 +2110,9 @@ class TradeAnalyzer:
             '平均亏损': avg_loss,
             '盈亏比': profit_factor,
             '最大回撤': max_drawdown,
+            '完全成交次数': filled_trades,
+            '部分成交次数': partial_filled_trades,
+            '平均成交比例': avg_filled_percentage,
             '按市场阶段统计': stage_stats,
             '按交易角色统计': role_stats,
             '最佳动态系数范围': self._optimize_dynamic_coefficients(closed_trades)
@@ -1253,6 +2142,139 @@ class TradeAnalyzer:
         
         return coeff_stats
 
+# ==================== 系统状态监控模块 ====================
+
+class SystemMonitor:
+    """系统状态监控器"""
+    
+    def __init__(self):
+        self.metrics = {
+            'trade_execution': {
+                'total_trades': 0,
+                'successful_trades': 0,
+                'failed_trades': 0,
+                'last_trade_time': None
+            },
+            'data_acquisition': {
+                'total_requests': 0,
+                'successful_requests': 0,
+                'failed_requests': 0,
+                'last_data_time': None
+            },
+            'risk_management': {
+                'total_stop_losses': 0,
+                'total_take_profits': 0,
+                'max_drawdown': 0,
+                'current_drawdown': 0
+            },
+            'system_health': {
+                'uptime': 0,
+                'error_count': 0,
+                'last_error_time': None
+            }
+        }
+        self.start_time = datetime.now()
+        self.alert_thresholds = {
+            'failed_trades': 3,  # 连续失败交易数
+            'failed_requests': 5,  # 连续失败请求数
+            'max_drawdown': 0.2,  # 最大回撤20%
+            'error_count': 10  # 错误数
+        }
+        logger.info("初始化系统状态监控器")
+    
+    def update_trade_execution(self, status):
+        """更新交易执行状态"""
+        self.metrics['trade_execution']['total_trades'] += 1
+        if status == 'executed':
+            self.metrics['trade_execution']['successful_trades'] += 1
+        else:
+            self.metrics['trade_execution']['failed_trades'] += 1
+        self.metrics['trade_execution']['last_trade_time'] = datetime.now()
+        self.check_alerts('trade_execution')
+    
+    def update_data_acquisition(self, status):
+        """更新数据获取状态"""
+        self.metrics['data_acquisition']['total_requests'] += 1
+        if status == 'success':
+            self.metrics['data_acquisition']['successful_requests'] += 1
+        else:
+            self.metrics['data_acquisition']['failed_requests'] += 1
+        self.metrics['data_acquisition']['last_data_time'] = datetime.now()
+        self.check_alerts('data_acquisition')
+    
+    def update_risk_management(self, event_type, value=None):
+        """更新风险管理状态"""
+        if event_type == 'stop_loss':
+            self.metrics['risk_management']['total_stop_losses'] += 1
+        elif event_type == 'take_profit':
+            self.metrics['risk_management']['total_take_profits'] += 1
+        elif event_type == 'drawdown':
+            if value is not None:
+                self.metrics['risk_management']['current_drawdown'] = value
+                if value > self.metrics['risk_management']['max_drawdown']:
+                    self.metrics['risk_management']['max_drawdown'] = value
+        self.check_alerts('risk_management')
+    
+    def update_system_health(self, event_type, error=None):
+        """更新系统健康状态"""
+        if event_type == 'error':
+            self.metrics['system_health']['error_count'] += 1
+            self.metrics['system_health']['last_error_time'] = datetime.now()
+        self.metrics['system_health']['uptime'] = (datetime.now() - self.start_time).total_seconds()
+        self.check_alerts('system_health')
+    
+    def check_alerts(self, category):
+        """检查告警"""
+        if category == 'trade_execution':
+            if self.metrics['trade_execution']['failed_trades'] >= self.alert_thresholds['failed_trades']:
+                logger.warning(f"告警: 连续失败交易数达到 {self.metrics['trade_execution']['failed_trades']}")
+        elif category == 'data_acquisition':
+            if self.metrics['data_acquisition']['failed_requests'] >= self.alert_thresholds['failed_requests']:
+                logger.warning(f"告警: 连续失败请求数达到 {self.metrics['data_acquisition']['failed_requests']}")
+        elif category == 'risk_management':
+            if self.metrics['risk_management']['max_drawdown'] >= self.alert_thresholds['max_drawdown']:
+                logger.warning(f"告警: 最大回撤达到 {self.metrics['risk_management']['max_drawdown']:.2%}")
+        elif category == 'system_health':
+            if self.metrics['system_health']['error_count'] >= self.alert_thresholds['error_count']:
+                logger.warning(f"告警: 系统错误数达到 {self.metrics['system_health']['error_count']}")
+    
+    def get_status(self):
+        """获取系统状态"""
+        return {
+            'timestamp': datetime.now(),
+            'metrics': self.metrics,
+            'uptime': self.metrics['system_health']['uptime']
+        }
+    
+    def reset_metrics(self):
+        """重置指标"""
+        self.metrics = {
+            'trade_execution': {
+                'total_trades': 0,
+                'successful_trades': 0,
+                'failed_trades': 0,
+                'last_trade_time': None
+            },
+            'data_acquisition': {
+                'total_requests': 0,
+                'successful_requests': 0,
+                'failed_requests': 0,
+                'last_data_time': None
+            },
+            'risk_management': {
+                'total_stop_losses': 0,
+                'total_take_profits': 0,
+                'max_drawdown': 0,
+                'current_drawdown': 0
+            },
+            'system_health': {
+                'uptime': self.metrics['system_health']['uptime'],
+                'error_count': 0,
+                'last_error_time': None
+            }
+        }
+        logger.info("重置系统监控指标")
+
 # ==================== 主交易系统类 ====================
 
 class TradingSystem:
@@ -1267,6 +2289,7 @@ class TradingSystem:
         self.position_manager = DynamicPositionManager(total_capital)
         self.executor = TradeExecutor(self.position_manager, is_backtest, is_simulation)
         self.analyzer = TradeAnalyzer()
+        self.monitor = SystemMonitor()  # 系统状态监控器
         self.trade_log = []
         # 品种系数
         self.liquidity_coeff = 1.0
@@ -1322,8 +2345,12 @@ class TradingSystem:
                 # 更新持仓大小为调整后的仓位
                 result["trade_record"]["position_size"] = adjusted_position
                 print(f"  ✅ 交易已执行")
+                # 更新系统监控指标
+                self.monitor.update_trade_execution('executed')
             else:
                 print(f"  ❌ 交易被拒绝: {result['reason']}")
+                # 更新系统监控指标
+                self.monitor.update_trade_execution('failed')
         
         print(f"{'='*60}\n")
         return signals
@@ -1337,47 +2364,25 @@ class TradingSystem:
         
         logger.info(f"【回测开始】{symbol} - 总K线数: {len(df)}, 开始时间: {df.index[0]}, 结束时间: {df.index[-1]}")
         
-        # 预计算技术指标，避免重复计算
-        close = df['close']
-        high = df['high']
-        low = df['low']
-        volume = df['volume']
-        
-        # 预计算移动平均线
-        ma20 = close.rolling(20).mean()
-        ma60 = close.rolling(60).mean()
-        ma120 = close.rolling(120).mean()
-        
-        # 预计算RSI
-        delta = close.diff()
-        gain = (delta.where(delta > 0, 0)).rolling(14).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
-        rsi = 100 - (100 / (1 + (gain / loss)))
-        rsi = rsi.fillna(50)  # 填充NaN值
-        
-        # 预计算成交量移动平均线
-        volume_ma = volume.rolling(20).mean()
-        
         # 从第 min_data_length 根K线开始逐根执行
         trade_count = 0
         total_k_lines = len(df) - min_data_length + 1
         
+        # 执行回测
         for i in range(min_data_length, len(df) + 1):
             # 记录回测进度
             if i % 100 == 0 or i == len(df):
                 progress = ((i - min_data_length + 1) / total_k_lines) * 100
                 logger.info(f"【回测进度】{symbol} - {progress:.1f}% ({i - min_data_length + 1}/{total_k_lines})")
             
-            # 获取到当前K线为止的历史数据（使用视图，避免创建新DataFrame）
+            # 获取当前K线数据
             current_df = df.iloc[:i]
             current_time = current_df.index[-1]
             current_price = current_df['close'].iloc[-1]
             current_date = current_time.date()
             
-            # 诊断市场阶段
+            # 惰性计算：只在需要时计算当前K线的诊断结果和信号
             diagnosis = self.diagnoser.diagnose(current_df)
-            
-            # 检测交易信号
             signals = self.signal_detector.detect_signals(current_df, diagnosis)
             
             # 执行交易
@@ -1392,13 +2397,24 @@ class TradingSystem:
                     trade_record['entry_date'] = current_date
                     self.executor.trade_entry_dates[symbol] = current_date
                     trade_count += 1
-                    logger.debug(f"[{current_time}] 【回测交易】{symbol} - {signal.direction} {signal.signal_type} @ {current_price:.2f} | 仓位: {result['trade_record']['position_size']:.2f}手")
+                    
+                    # 记录部分成交情况
+                    actual_position = trade_record.get("actual_position_size", trade_record.get("target_position_size"))
+                    target_position = trade_record.get("target_position_size")
+                    filled_percentage = trade_record.get("filled_percentage", 100)
+                    
+                    if verbose:
+                        if filled_percentage < 100:
+                            logger.debug(f"[{current_time}] 【回测交易】{symbol} - {signal.direction} {signal.signal_type} @ {current_price:.2f} | 目标仓位: {target_position:.2f}手, 实际成交: {actual_position:.2f}手 ({filled_percentage:.1f}%)")
+                        else:
+                            logger.debug(f"[{current_time}] 【回测交易】{symbol} - {signal.direction} {signal.signal_type} @ {current_price:.2f} | 仓位: {actual_position:.2f}手")
             
             # 监控持仓并平仓
             # 在回测中，传入K线日期而不是系统时间
             closed_trades = self.executor.monitor_and_close(current_price, symbol, current_date)
             for trade in closed_trades:
-                logger.debug(f"[{current_time}] 【回测平仓】{symbol} - {trade['direction']} @ {trade['exit_price']:.2f} | 盈亏: ¥{trade['pnl']:.2f} | 原因: {trade['exit_reason']}")
+                if verbose:
+                    logger.debug(f"[{current_time}] 【回测平仓】{symbol} - {trade['direction']} @ {trade['exit_price']:.2f} | 盈亏: ¥{trade['pnl']:.2f} | 原因: {trade['exit_reason']}")
         
         # 回测结束
         total_trades = len(self.executor.trade_log)
@@ -1423,6 +2439,10 @@ class TradingSystem:
         print(f"盈亏比: {analysis['盈亏比']:.2f}")
         print(f"最大回撤: {analysis['最大回撤']:.2%}")
         
+        # 更新风险监控指标
+        if '最大回撤' in analysis:
+            self.monitor.update_risk_management('drawdown', analysis['最大回撤'])
+        
         print("\n=== 按市场阶段统计 ===")
         for stage, stats in analysis['按市场阶段统计'].items():
             print(f"{stage}:")
@@ -1436,6 +2456,43 @@ class TradingSystem:
             print(f"  交易次数: {stats['交易次数']}")
             print(f"  胜率: {stats['胜率']:.2%}")
             print(f"  总盈亏: ¥{stats['总盈亏']:.2f}")
+    
+    def get_system_status(self):
+        """获取系统状态"""
+        # 先同步状态
+        self.executor.sync_status()
+        
+        status = self.monitor.get_status()
+        print("=== 系统状态 ===")
+        print(f"系统运行时间: {status['uptime']/3600:.1f} 小时")
+        print(f"交易执行: 总交易 {status['metrics']['trade_execution']['total_trades']}, 成功 {status['metrics']['trade_execution']['successful_trades']}, 失败 {status['metrics']['trade_execution']['failed_trades']}")
+        print(f"数据获取: 总请求 {status['metrics']['data_acquisition']['total_requests']}, 成功 {status['metrics']['data_acquisition']['successful_requests']}, 失败 {status['metrics']['data_acquisition']['failed_requests']}")
+        print(f"风险管理: 止损 {status['metrics']['risk_management']['total_stop_losses']}, 止盈 {status['metrics']['risk_management']['total_take_profits']}, 最大回撤 {status['metrics']['risk_management']['max_drawdown']:.2%}")
+        print(f"系统健康: 错误数 {status['metrics']['system_health']['error_count']}")
+        
+        # 添加交易状态信息
+        trade_log = self.executor.get_trade_status()
+        open_trades_count = len([t for t in trade_log if t['status'] == 'open'])
+        closed_trades_count = len([t for t in trade_log if t['status'] == 'closed'])
+        print(f"交易状态: 开仓 {open_trades_count}, 平仓 {closed_trades_count}")
+        
+        return status
+    
+    def get_trade_status(self, trade_id=None):
+        """获取交易状态
+        
+        Args:
+            trade_id: 交易ID，如果为None则返回所有交易状态
+        
+        Returns:
+            交易状态或交易状态列表
+        """
+        return self.executor.get_trade_status(trade_id)
+    
+    def reset_system_monitor(self):
+        """重置系统监控指标"""
+        self.monitor.reset_metrics()
+        print("系统监控指标已重置")
 
 # ==================== 中国市场特性处理 ====================
 
@@ -1914,88 +2971,199 @@ class AKShareDataAdapter(DataAdapter):
     
     def fetch_klines(self, symbol: str, duration: int, count: int = 200) -> pd.DataFrame:
         """从 AKShare 获取股票 K 线数据"""
-        try:
-            if not self.ak_initialized:
-                print("[WARN] AKShare 未初始化")
-                return None
-            
-            # 转换时间周期
-            if duration == 60:  # 1分钟
-                period = "1"
-            elif duration == 300:  # 5分钟
-                period = "5"
-            elif duration == 900:  # 15分钟
-                period = "15"
-            elif duration == 1800:  # 30分钟
-                period = "30"
-            elif duration == 3600:  # 1小时
-                period = "60"
-            elif duration == 86400:  # 1天
-                period = "1"
-            else:
-                period = "15"  # 默认15分钟
-            
-            # 获取 K 线数据
-            if duration >= 86400:
-                # 日线数据
-                df = self.ak.stock_zh_a_hist(
-                    symbol=symbol,
-                    period="daily",
-                    start_date=(datetime.now() - timedelta(days=count*2)).strftime("%Y%m%d"),
-                    end_date=datetime.now().strftime("%Y%m%d"),
-                    adjust="qfq"
-                )
-            else:
-                # 分钟线数据
-                df = self.ak.stock_zh_a_minute(
-                    symbol=symbol,
-                    period=period
-                )
-            
-            # 转换为标准格式
-            df = df.rename(columns={
-                '日期': 'datetime',
-                '开盘': 'open',
-                '最高': 'high',
-                '最低': 'low',
-                '收盘': 'close',
-                '成交量': 'volume'
-            })
-            
-            # 处理日期格式
-            df['datetime'] = pd.to_datetime(df['datetime'])
-            df.set_index('datetime', inplace=True)
-            
-            # 按时间排序
-            df = df.sort_index()
-            
-            # 取最近的 count 条数据
-            df = df.tail(count)
-            
-            print(f"[OK] 获取 {len(df)} 根 K 线数据: {symbol}")
-            return df
+        max_retries = 3
+        retry_count = 0
         
-        except Exception as e:
-            print(f"[ERROR] 获取 K 线数据失败: {e}")
-            return None
+        while retry_count < max_retries:
+            try:
+                if not self.ak_initialized:
+                    logger.warning("AKShare 未初始化")
+                    return None
+                
+                # 转换时间周期
+                if duration == 60:  # 1分钟
+                    period = "1"
+                elif duration == 300:  # 5分钟
+                    period = "5"
+                elif duration == 900:  # 15分钟
+                    period = "15"
+                elif duration == 1800:  # 30分钟
+                    period = "30"
+                elif duration == 3600:  # 1小时
+                    period = "60"
+                elif duration == 86400:  # 1天
+                    period = "1"
+                else:
+                    period = "15"  # 默认15分钟
+                
+                # 获取 K 线数据
+                if duration >= 86400:
+                    # 日线数据
+                    df = self.ak.stock_zh_a_hist(
+                        symbol=symbol,
+                        period="daily",
+                        start_date=(datetime.now() - timedelta(days=count*2)).strftime("%Y%m%d"),
+                        end_date=datetime.now().strftime("%Y%m%d"),
+                        adjust="qfq"
+                    )
+                else:
+                    # 分钟线数据
+                    df = self.ak.stock_zh_a_minute(
+                        symbol=symbol,
+                        period=period
+                    )
+                
+                # 转换为标准格式
+                df = df.rename(columns={
+                    '日期': 'datetime',
+                    '开盘': 'open',
+                    '最高': 'high',
+                    '最低': 'low',
+                    '收盘': 'close',
+                    '成交量': 'volume'
+                })
+                
+                # 数据完整性检查
+                required_columns = ['datetime', 'open', 'high', 'low', 'close', 'volume']
+                for col in required_columns:
+                    if col not in df.columns:
+                        logger.error(f"数据缺少必要列: {col}")
+                        return None
+                
+                # 处理日期格式
+                df['datetime'] = pd.to_datetime(df['datetime'])
+                df.set_index('datetime', inplace=True)
+                
+                # 按时间排序
+                df = df.sort_index()
+                
+                # 异常数据过滤
+                # 1. 检查价格数据是否合理（非负数，非零）
+                price_columns = ['open', 'high', 'low', 'close']
+                for col in price_columns:
+                    # 过滤负数和零值
+                    df = df[df[col] > 0]
+                    # 过滤异常值（使用3σ法则）
+                    mean = df[col].mean()
+                    std = df[col].std()
+                    if std > 0:
+                        df = df[(df[col] >= mean - 3 * std) & (df[col] <= mean + 3 * std)]
+                
+                # 2. 检查成交量是否合理（非负数）
+                df = df[df['volume'] >= 0]
+                
+                # 3. 检查数据连续性
+                if len(df) > 1:
+                    time_diff = df.index.diff().dropna()
+                    expected_diff = pd.Timedelta(seconds=duration)
+                    # 允许一定的时间误差（±10%）
+                    min_diff = expected_diff * 0.9
+                    max_diff = expected_diff * 1.1
+                    # 过滤时间间隔异常的数据
+                    valid_indices = time_diff.between(min_diff, max_diff)
+                    # 确保至少保留一条数据
+                    if valid_indices.sum() > 0:
+                        df = df.iloc[1:][valid_indices]
+                
+                # 4. 处理缺失值
+                df = df.dropna()
+                
+                # 取最近的 count 条数据
+                df = df.tail(count)
+                
+                # 检查数据量是否足够
+                if len(df) < count * 0.8:  # 至少要有80%的数据
+                    logger.warning(f"数据量不足: {len(df)} 条，期望: {count} 条")
+                
+                logger.info(f"获取 {len(df)} 根 K 线数据: {symbol}")
+                return df
+            
+            except Exception as e:
+                retry_count += 1
+                error_msg = f"获取 K 线数据失败: {e}"
+                logger.error(error_msg)
+                
+                # 分级错误处理
+                if isinstance(e, (ConnectionError, TimeoutError, OSError)):
+                    # 网络或系统错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"网络错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(1)  # 等待1秒后重试
+                        continue
+                    else:
+                        logger.error(f"获取数据失败，已重试{max_retries}次: {str(e)}")
+                        return None
+                else:
+                    # 其他错误，不重试
+                    logger.error(f"数据获取错误: {str(e)}")
+                    return None
     
     def get_current_price(self, symbol: str) -> float:
         """获取当前价格"""
-        try:
-            if not self.ak_initialized:
-                return None
-            
-            # 获取实时行情
-            df = self.ak.stock_zh_a_spot_em()
-            stock_data = df[df['代码'] == symbol]
-            if not stock_data.empty:
-                return stock_data['最新价'].iloc[0]
-            else:
-                return None
+        max_retries = 3
+        retry_count = 0
         
-        except Exception as e:
-            print(f"[ERROR] 获取当前价格失败: {e}")
-            return None
+        while retry_count < max_retries:
+            try:
+                if not self.ak_initialized:
+                    logger.warning("AKShare 未初始化")
+                    return None
+                
+                # 获取实时行情
+                df = self.ak.stock_zh_a_spot_em()
+                
+                # 数据完整性检查
+                if '代码' not in df.columns or '最新价' not in df.columns:
+                    logger.error("实时行情数据缺少必要列")
+                    return None
+                
+                # 查找指定股票
+                stock_data = df[df['代码'] == symbol]
+                if stock_data.empty:
+                    logger.warning(f"未找到股票数据: {symbol}")
+                    return None
+                
+                # 获取最新价
+                current_price = stock_data['最新价'].iloc[0]
+                
+                # 价格合理性检查
+                if pd.isna(current_price) or current_price <= 0:
+                    logger.warning(f"价格数据异常: {current_price}")
+                    return None
+                
+                # 检查价格是否在合理范围内（使用3σ法则）
+                all_prices = df['最新价'].dropna()
+                if len(all_prices) > 10:
+                    mean_price = all_prices.mean()
+                    std_price = all_prices.std()
+                    if std_price > 0:
+                        if current_price < mean_price - 3 * std_price or current_price > mean_price + 3 * std_price:
+                            logger.warning(f"价格异常偏离: {current_price}, 均值: {mean_price}, 标准差: {std_price}")
+                
+                logger.info(f"获取当前价格: {symbol} = {current_price}")
+                return current_price
+            
+            except Exception as e:
+                retry_count += 1
+                error_msg = f"获取当前价格失败: {e}"
+                logger.error(error_msg)
+                
+                # 分级错误处理
+                if isinstance(e, (ConnectionError, TimeoutError, OSError)):
+                    # 网络或系统错误，可重试
+                    if retry_count < max_retries:
+                        logger.info(f"网络错误，第{retry_count}次重试...")
+                        import time
+                        time.sleep(1)  # 等待1秒后重试
+                        continue
+                    else:
+                        logger.error(f"获取价格失败，已重试{max_retries}次: {str(e)}")
+                        return None
+                else:
+                    # 其他错误，不重试
+                    logger.error(f"价格获取错误: {str(e)}")
+                    return None
 
 # ==================== TQSDK 交易系统 ====================
 
@@ -2146,9 +3314,9 @@ class StockTradingSystem(TradingSystem):
             # 模拟执行
             result = self.executor.execute_trade(signal, diagnosis)
             if result["status"] == "executed":
-                # 更新持仓为股数
-                result["trade_record"]["position_size"] = stock_position
-                print(f"  ✅ 交易已执行")
+                # 更新持仓为股数（使用实际成交仓位）
+                actual_position = result["trade_record"].get("actual_position_size", stock_position)
+                print(f"  ✅ 交易已执行 | 实际成交: {actual_position} 股")
             else:
                 print(f"  ❌ 交易被拒绝: {result['reason']}")
         
@@ -2206,7 +3374,9 @@ def main():
             "entry_price": 3550,
             "stop_loss": 3520,
             "take_profit": 3610,
-            "position_size": 10,
+            "target_position_size": 10,
+            "actual_position_size": 10,
+            "filled_percentage": 100,
             "risk_amount": 300,
             "risk_percentage": 0.002,
             "dynamic_coefficient": 1.1,
@@ -2226,7 +3396,9 @@ def main():
             "entry_price": 3580,
             "stop_loss": 3610,
             "take_profit": 3520,
-            "position_size": 5,
+            "target_position_size": 5,
+            "actual_position_size": 5,
+            "filled_percentage": 100,
             "risk_amount": 150,
             "risk_percentage": 0.001,
             "dynamic_coefficient": 0.4,

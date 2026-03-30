@@ -7,7 +7,7 @@ import os
 
 BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
 TEST_USERNAME = os.getenv("TEST_USERNAME", "admin")
-TEST_PASSWORD = os.getenv("TEST_PASSWORD", "your-password-here")
+TEST_PASSWORD = os.getenv("TEST_PASSWORD", "test_password_123")
 
 def test_health():
     """测试健康检查接口"""

@@ -82,6 +82,7 @@ def get_exchange_prefix(symbol: str) -> str:
         'fg': 'CZCE',  # 玻璃
         'ma': 'CZCE',  # 甲醇
         'ta': 'CZCE',  # PTA
+        'pta': 'CZCE',  # PTA
         'zc': 'CZCE',  # 动力煤
         'sp': 'CZCE',  # 棉纱
         'ri': 'CZCE',  # 早籼稻
@@ -131,15 +132,24 @@ def get_main_contract_code(symbol: str) -> str:
         return symbol
     
     import re
-    # 匹配类似 rb2605 -> rb888
-    # 匹配字母部分（1-2个字母，后面跟数字
+    
+    # 特殊处理 pta 品种
+    if symbol.lower().startswith('pta'):
+        return "KQ.m@CZCE.pta"
+    
+    # 匹配类似 rb2605 -> 提取 rb 部分
     match = re.match(r'^([a-zA-Z]{1,2})\d+', symbol)
     if match:
-        product_code = match.group(1).upper()
-        # 返回主连代码，例如：rb888
-        return f"{product_code}888"
+        product_code = match.group(1).lower()
+        # 获取交易所代码
+        exchange = get_exchange_prefix(symbol)
+        # 返回 TqSdk 格式的主连代码，例如：KQ.m@SHFE.ag
+        return f"KQ.m@{exchange}.{product_code}"
     
-    return symbol
+    # 如果不是带数字的合约代码，直接使用品种代码
+    product_code = symbol.lower()
+    exchange = get_exchange_prefix(symbol)
+    return f"KQ.m@{exchange}.{product_code}"
 
 
 class BacktestEngine:
@@ -151,11 +161,9 @@ class BacktestEngine:
     
     def get_future_data(self, symbol: str, start_date: str, end_date: str, account_id: str = "", password: str = "") -> pd.DataFrame:
         """获取期货数据，如果TQSDK不可用则生成模拟数据"""
-        # 转换为主连代码
-        main_contract_symbol = get_main_contract_code(symbol)
-        # 格式化为TQSDK格式（添加交易所前缀）
-        tqsdk_symbol = format_tqsdk_symbol(main_contract_symbol)
-        print(f"品种 {symbol} 映射为 {main_contract_symbol} -> {tqsdk_symbol}")
+        # 转换为主连代码（直接返回TQSDK格式）
+        tqsdk_symbol = get_main_contract_code(symbol)
+        print(f"品种 {symbol} 映射为 {tqsdk_symbol}")
         
         # 生成缓存键
         cache_key = f"future_data:{tqsdk_symbol}:{start_date}:{end_date}"
@@ -519,7 +527,9 @@ class BacktestEngine:
                 all_trades.sort(key=lambda x: x.get('timestamp', datetime.now()))
                 
                 for trade in all_trades:
-                    f.write(f"| {trade.get('timestamp', '')} | {trade.get('symbol', '')} | {trade.get('direction', '')} | {trade.get('entry_price', '')} | {trade.get('stop_loss', '')} | {trade.get('take_profit', '')} | {trade.get('position_size', '')} | {trade.get('pnl', '')} | {trade.get('exit_reason', '')} | {trade.get('market_stage', '')} | {trade.get('trade_role', '')} |\n")
+                    # 使用实际成交仓位，如果没有则使用目标仓位
+                    position_size = trade.get('actual_position_size', trade.get('target_position_size', ''))
+                    f.write(f"| {trade.get('timestamp', '')} | {trade.get('symbol', '')} | {trade.get('direction', '')} | {trade.get('entry_price', '')} | {trade.get('stop_loss', '')} | {trade.get('take_profit', '')} | {position_size} | {trade.get('pnl', '')} | {trade.get('exit_reason', '')} | {trade.get('market_stage', '')} | {trade.get('trade_role', '')} |\n")
             
             print(f"回测报告生成成功: {file_path}")
             return True
@@ -535,7 +545,7 @@ class BacktestEngine:
             with open(file_path, 'w', newline='', encoding='utf-8-sig') as f:
                 writer = csv.writer(f)
                 # 写入表头
-                writer.writerow(['datetime', 'symbol', 'direction', 'entry_price', 'stop_loss', 'take_profit', 'position_size', 'pnl', 'exit_reason', 'market_stage', 'trade_role'])
+                writer.writerow(['datetime', 'symbol', 'direction', 'entry_price', 'stop_loss', 'take_profit', 'target_position_size', 'actual_position_size', 'filled_percentage', 'pnl', 'exit_reason', 'market_stage', 'trade_role'])
                 # 写入交易数据
                 for trade in trades:
                     writer.writerow([
@@ -545,7 +555,9 @@ class BacktestEngine:
                         trade.get('entry_price', ''),
                         trade.get('stop_loss', ''),
                         trade.get('take_profit', ''),
-                        trade.get('position_size', ''),
+                        trade.get('target_position_size', ''),
+                        trade.get('actual_position_size', ''),
+                        trade.get('filled_percentage', ''),
                         trade.get('pnl', ''),
                         trade.get('exit_reason', ''),
                         trade.get('market_stage', ''),

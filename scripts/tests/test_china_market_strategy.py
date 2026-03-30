@@ -14,10 +14,14 @@ def create_china_market_data():
     dates = []
     for i in range(100):
         # 模拟中国市场交易时间：上午9:30-11:30，下午13:00-15:00
-        if i % 2 == 0:
+        if i < 12:
             # 上午交易时间
-            hour = 9 + (i % 4)  # 9-12点
-            minute = 30 + (i % 6) * 10  # 30, 40, 50, 0, 10, 20
+            hour = 9 + (i // 6)
+            minute = 30 + (i % 6) * 10
+            # 确保分钟数在0-59之间
+            if minute >= 60:
+                hour += 1
+                minute -= 60
             if hour == 11 and minute > 30:
                 hour = 13
                 minute = 0
@@ -25,6 +29,10 @@ def create_china_market_data():
             # 下午交易时间
             hour = 13 + (i % 4)
             minute = (i % 6) * 10
+            # 确保分钟数在0-59之间
+            if minute >= 60:
+                hour += 1
+                minute -= 60
             if hour >= 15:
                 hour = 9
                 minute = 30

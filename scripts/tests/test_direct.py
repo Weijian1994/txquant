@@ -5,9 +5,9 @@ import requests
 import json
 import os
 
-BASE_URL = os.getenv("API_BASE_URL", "http://127.0.0.1:8000")
+BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000")
 TEST_USERNAME = os.getenv("TEST_USERNAME", "admin")
-TEST_PASSWORD = os.getenv("TEST_PASSWORD", "your-password-here")
+TEST_PASSWORD = os.getenv("TEST_PASSWORD", "test_password_123")
 
 def test_login():
     """测试登录接口"""

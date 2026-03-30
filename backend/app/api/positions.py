@@ -79,18 +79,21 @@ def get_positions(
         # 判断是否为今日开仓
         is_today_open = r.created_at and r.created_at.date() == now.date()
 
+        # 使用实际成交价格（如果存在），否则使用下单价格
+        actual_entry_price = r.actual_entry_price if r.actual_entry_price is not None else r.entry_price
+        
         # 计算开平双边手续费 (基于名义价值)
-        open_fee = TradingRules.calculate_fee(symbol, r.volume, r.entry_price or 0.0, is_open=True)
+        open_fee = TradingRules.calculate_fee(symbol, r.volume, actual_entry_price or 0.0, is_open=True)
         close_fee = TradingRules.calculate_fee(symbol, r.volume, current_price, is_open=False, is_today=is_today_open)
         
         total_fees_to_deduct = (open_fee + close_fee) if is_today_open else close_fee
         
         raw_pnl = 0.0
-        if r.entry_price and current_price:
+        if actual_entry_price and current_price:
             if direction == "long":
-                raw_pnl = (current_price - r.entry_price) * r.volume * multiplier
+                raw_pnl = (current_price - actual_entry_price) * r.volume * multiplier
             else:
-                raw_pnl = (r.entry_price - current_price) * r.volume * multiplier
+                raw_pnl = (actual_entry_price - current_price) * r.volume * multiplier
         
         net_unrealized_pnl = raw_pnl - total_fees_to_deduct
 
@@ -100,7 +103,9 @@ def get_positions(
                 "symbol": symbol,
                 "direction": direction,
                 "volume": r.volume,
-                "entry_price_sum": (r.entry_price or 0.0) * r.volume,
+                "target_volume": r.target_volume,
+                "filled_percentage": r.filled_percentage,
+                "entry_price_sum": (actual_entry_price or 0.0) * r.volume,
                 "current_price": current_price,
                 "unrealized_pnl": net_unrealized_pnl,
                 "fee": open_fee,
@@ -108,16 +113,17 @@ def get_positions(
                 "mode": r.mode,
                 "created_at": r.created_at,
                 "ids": [r.id], # 记录所有被合并的ID
-                "margin_sum": TradingRules.calculate_margin(symbol, r.volume, r.entry_price or 0.0)
+                "margin_sum": TradingRules.calculate_margin(symbol, r.volume, actual_entry_price or 0.0)
             }
         else:
             item = merged_map[key]
             item["volume"] += r.volume
-            item["entry_price_sum"] += (r.entry_price or 0.0) * r.volume
+            item["target_volume"] = (item.get("target_volume", 0) or 0) + (r.target_volume or 0)
+            item["entry_price_sum"] += (actual_entry_price or 0.0) * r.volume
             item["unrealized_pnl"] += net_unrealized_pnl
             item["fee"] += open_fee
             item["ids"].append(r.id)
-            item["margin_sum"] += TradingRules.calculate_margin(symbol, r.volume, r.entry_price or 0.0)
+            item["margin_sum"] += TradingRules.calculate_margin(symbol, r.volume, actual_entry_price or 0.0)
             # 时间取最早的
             if r.created_at and (not item["created_at"] or r.created_at < item["created_at"]):
                 item["created_at"] = r.created_at
@@ -153,11 +159,17 @@ def get_positions(
             except Exception as e:
                     logger.warning(f"获取交割月信息失败: {e}")
             
+        # 计算目标仓位和成交比例
+        target_volume = item.get("target_volume")
+        filled_percentage = item.get("filled_percentage", 100.0)
+        
         data.append({
             "id": item["id"],
             "symbol": item["symbol"],
             "direction": item["direction"],
             "volume": item["volume"],
+            "target_volume": target_volume,
+            "filled_percentage": filled_percentage,
             "entry_price": avg_entry_price,
             "current_price": item["current_price"],
             "unrealized_pnl": item["unrealized_pnl"],

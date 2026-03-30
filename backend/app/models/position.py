@@ -22,8 +22,11 @@ class Position(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     symbol = Column(String(20), nullable=False, index=True)
     direction = Column(Enum(PositionDirection), nullable=False)
-    volume = Column(Float, nullable=False)
-    entry_price = Column(Float)
+    volume = Column(Float, nullable=False)  # 实际成交仓位
+    target_volume = Column(Float, nullable=True)  # 目标仓位
+    filled_percentage = Column(Float, default=100.0)  # 成交比例
+    entry_price = Column(Float)  # 下单价格
+    actual_entry_price = Column(Float, nullable=True)  # 实际成交价格
     current_price = Column(Float)
     unrealized_pnl = Column(Float)
     fee = Column(Float, default=0.0)  # 手续费
