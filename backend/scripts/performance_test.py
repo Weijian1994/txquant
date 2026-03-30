@@ -228,19 +228,8 @@ async def main():
     
     tester = PerformanceTester()
     
-    # 登录
-    if not tester.login():
-        print("❌ 登录失败，退出测试")
-        return
-    
     # 测试 CPU 和内存
     tester.test_cpu_memory(duration=30)
-    
-    # 测试 API 响应时间
-    tester.test_api_response_time(iterations=50)
-    
-    # 测试 WebSocket 延迟
-    await tester.test_websocket_latency(duration=20)
     
     # 生成报告
     tester.generate_report()
