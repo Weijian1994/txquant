@@ -31,13 +31,6 @@ const userStore = useUserStore()
 const modal = inject('modal')
 const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements, cleanupInputListeners } = useKeyboard()
 
-// 程序化交易报告弹框相关
-const reportCurrentStep = ref(1)
-const reportSteps = [
-  { title: '基本信息' },
-  { title: '软件信息' },
-  { title: '策略信息' }
-]
 // 弹框容器引用
 const reportModalContainer = ref<HTMLElement | null>(null)
 
@@ -74,30 +67,17 @@ const showAgreementModal = ref(false)
 const reportForm = ref({
   broker: '',
   account: '',
-  software_name: '',
-  software_version: '',
-  developer: '',
-  strategy_desc: '',
-  risk_control: '',
+  software_name: '天行量化',
+  software_version: 'V1.0',
+  developer: '韦健',
+  strategy_desc: '自适应趋势跟踪策略，基于市场波动率和流动性动态调整交易参数',
+  risk_control: '包含止损、止盈、仓位控制等多重风控措施，严格控制单笔交易风险和整体账户风险'
 })
 
-// 程序化交易报告弹框方法
-const reportPrevStep = () => {
-  if (reportCurrentStep.value > 1) {
-    reportCurrentStep.value--
-  }
-}
 
-const reportNextStep = () => {
-  if (reportCurrentStep.value < reportSteps.length) {
-    reportCurrentStep.value++
-  }
-}
 
 // 弹框打开处理
 const onReportModalOpen = () => {
-  // 重置步骤
-  reportCurrentStep.value = 1
   // 收集输入框元素
   setTimeout(() => {
     if (reportModalContainer.value) {
@@ -1097,11 +1077,9 @@ async function submitStockReportViaApp() {
         </div>
         
 
-        <!-- 步骤内容 -->
+        <!-- 弹框内容 -->
         <div class="modal-content">
-          <!-- 第一步：基本信息 -->
-          <div v-if="reportCurrentStep === 1" class="step-panel">
-            <h3 class="step-title">基本信息</h3>
+          <div class="step-panel">
             <div class="modal-field">
               <div class="modal-label">经纪商</div>
               <input v-model="reportForm.broker" class="modal-input" placeholder="例如：中银期货" />
@@ -1110,44 +1088,15 @@ async function submitStockReportViaApp() {
               <div class="modal-label">账户</div>
               <input v-model="reportForm.account" class="modal-input" placeholder="例如：12345678" />
             </div>
-          </div>
-
-          <!-- 第二步：软件信息 -->
-          <div v-if="reportCurrentStep === 2" class="step-panel">
-            <h3 class="step-title">软件信息</h3>
-            <div class="modal-field">
-              <div class="modal-label">软件名称</div>
-              <input v-model="reportForm.software_name" class="modal-input" placeholder="例如：天行量化" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">版本</div>
-              <input v-model="reportForm.software_version" class="modal-input" placeholder="例如：V1.0" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">开发者</div>
-              <input v-model="reportForm.developer" class="modal-input" placeholder="例如：alex" />
-            </div>
-          </div>
-
-          <!-- 第三步：策略信息 -->
-          <div v-if="reportCurrentStep === 3" class="step-panel">
-            <h3 class="step-title">策略信息</h3>
-            <div class="modal-field">
-              <div class="modal-label">策略描述</div>
-              <textarea v-model="reportForm.strategy_desc" class="modal-input" placeholder="例如：自适应趋势跟踪策略" rows="3"></textarea>
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">风控措施</div>
-              <textarea v-model="reportForm.risk_control" class="modal-input" placeholder="例如：包含止损、仓位控制等风控措施" rows="2"></textarea>
+            <div class="modal-hint">
+              提示：其他信息已使用默认值，提交后如需修改请联系客服
             </div>
           </div>
         </div>
         
-        <!-- 步骤导航 -->
+        <!-- 操作按钮 -->
         <div class="modal-buttons">
-          <div v-if="reportCurrentStep > 1" class="modal-btn cancel" @click="reportPrevStep">上一步</div>
-          <div v-if="reportCurrentStep < reportSteps.length" class="modal-btn confirm" @click="reportNextStep">下一步</div>
-          <div v-if="reportCurrentStep === reportSteps.length" class="modal-btn confirm" @click="submitReport">提交报告</div>
+          <div class="modal-btn confirm" @click="submitReport">提交报告</div>
         </div>
       </div>
     </van-popup>
@@ -1388,6 +1337,17 @@ body.keyboard-active .modal {
   background: #e2e8f0;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   transform: translateY(-2px);
+}
+
+/* 提示文字样式 */
+.modal-hint {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  line-height: 1.4;
 }
 
 /* 输入框样式 */

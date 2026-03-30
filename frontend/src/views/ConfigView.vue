@@ -17,12 +17,6 @@ const { isKeyboardActive, keyboardHeight, isLandscape } = useKeyboard()
 const showPassword = ref(false)
 const showAddModal = ref(false)
 const hasRealAccount = ref(false) // 实盘账户绑定状态
-const currentStep = ref(1)
-const addSteps = [
-  { title: '基本信息' },
-  { title: '策略参数' },
-  { title: '风险控制' }
-]
 const newSymbol = ref<Partial<SymbolConfig>>({
   code: '',
   market: 'future',
@@ -229,7 +223,6 @@ function remove(i: number) {
 }
 
 function openAdd() {
-  currentStep.value = 1
   newSymbol.value = {
     code: '',
     market: 'future',
@@ -247,18 +240,6 @@ function openAdd() {
   showAddModal.value = true
 }
 
-function nextStep() {
-  if (currentStep.value < addSteps.length) {
-    currentStep.value++
-  }
-}
-
-function prevStepModal() {
-  if (currentStep.value > 1) {
-    currentStep.value--
-  }
-}
-
 function confirmAdd() {
   const s = newSymbol.value
   // 表单校验
@@ -269,37 +250,6 @@ function confirmAdd() {
   
   if (!s.market) {
     showToast('请选择市场')
-    return
-  }
-  
-  if (s.liquidity === undefined || s.liquidity < 0.1 || s.liquidity > 2.0) {
-    showToast('请输入有效的流动性系数（0.1-2.0）')
-    return
-  }
-  
-  if (s.trend === undefined || s.trend < 0.1 || s.trend > 2.0) {
-    showToast('请输入有效的趋势性系数（0.1-2.0）')
-    return
-  }
-  
-  if (s.volatility === undefined || s.volatility < 0.1 || s.volatility > 2.0) {
-    showToast('请输入有效的波动性系数（0.1-2.0）')
-    return
-  }
-  
-  // 风险控制参数校验
-  if (s.risk?.max_position === undefined || s.risk.max_position < 1 || s.risk.max_position > 100) {
-    showToast('请输入有效的最大持仓（1-100）')
-    return
-  }
-  
-  if (s.risk?.stop_loss === undefined || s.risk.stop_loss < 0.1 || s.risk.stop_loss > 50) {
-    showToast('请输入有效的止损百分比（0.1-50）')
-    return
-  }
-  
-  if (s.risk?.take_profit === undefined || s.risk.take_profit < 0.1 || s.risk.take_profit > 100) {
-    showToast('请输入有效的止盈百分比（0.1-100）')
     return
   }
   
@@ -346,6 +296,11 @@ function confirmAdd() {
     volatility: s.volatility ?? 1.0,
     enabled: false,
     mode: 'sim',
+    risk: {
+      max_position: 10,
+      stop_loss: 2,
+      take_profit: 5
+    }
   })
   showAddModal.value = false
   showToast('添加成功')
@@ -839,11 +794,9 @@ watch([showPassword, showAddModal], (values) => {
           </div>
         </div>
         
-        <!-- 步骤内容 -->
+        <!-- 弹框内容 -->
         <div class="modal-content">
-          <!-- 第一步：基本信息 -->
-          <div v-if="currentStep === 1" class="step-panel">
-            <h3 class="step-title">基本信息</h3>
+          <div class="step-panel">
             <div class="modal-field">
               <div class="modal-label">市场</div>
               <select v-model="newSymbol.market" class="modal-input">
@@ -855,48 +808,15 @@ watch([showPassword, showAddModal], (values) => {
               <div class="modal-label">品种代码</div>
               <input v-model="newSymbol.code" class="modal-input" :placeholder="newSymbol.market === 'stock' ? '例如 600000' : '例如 rb2605'" />
             </div>
-          </div>
-          
-          <!-- 第二步：策略参数 -->
-          <div v-if="currentStep === 2" class="step-panel">
-            <h3 class="step-title">策略参数</h3>
-            <div class="modal-field">
-              <div class="modal-label">流动性系数</div>
-              <input v-model.number="newSymbol.liquidity" class="modal-input" placeholder="0.1-2.0" step="0.1" min="0.1" max="2.0" type="number" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">趋势性系数</div>
-              <input v-model.number="newSymbol.trend" class="modal-input" placeholder="0.1-2.0" step="0.1" min="0.1" max="2.0" type="number" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">波动性系数</div>
-              <input v-model.number="newSymbol.volatility" class="modal-input" placeholder="0.1-2.0" step="0.1" min="0.1" max="2.0" type="number" />
-            </div>
-          </div>
-
-          <!-- 第三步：风险控制 -->
-          <div v-if="currentStep === 3" class="step-panel">
-            <h3 class="step-title">风险控制</h3>
-            <div class="modal-field">
-              <div class="modal-label">最大持仓(手)</div>
-              <input v-model.number="newSymbol.risk.max_position" class="modal-input" placeholder="1-100" step="1" min="1" max="100" type="number" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">止损百分比</div>
-              <input v-model.number="newSymbol.risk.stop_loss" class="modal-input" placeholder="0.1-50" step="0.1" min="0.1" max="50" type="number" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">止盈百分比</div>
-              <input v-model.number="newSymbol.risk.take_profit" class="modal-input" placeholder="0.1-100" step="0.1" min="0.1" max="100" type="number" />
+            <div class="modal-hint">
+              提示：添加成功后，您可以在页面上修改其他参数
             </div>
           </div>
         </div>
         
-        <!-- 步骤导航 -->
+        <!-- 操作按钮 -->
         <div class="modal-buttons">
-          <div v-if="currentStep > 1" class="modal-btn cancel" @click="prevStepModal">上一步</div>
-          <div v-if="currentStep < addSteps.length" class="modal-btn confirm" @click="nextStep">下一步</div>
-          <div v-if="currentStep === addSteps.length" class="modal-btn confirm" @click="confirmAdd">确认添加</div>
+          <div class="modal-btn confirm" @click="confirmAdd">确认添加</div>
         </div>
       </div>
     </van-popup>
@@ -1718,27 +1638,72 @@ select.modal-input:hover {
 .step-panel {
 }
 
-/* 步骤按钮样式 */
-.modal-btn.prev {
-  background: var(--color-bg-light);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
+/* 按钮样式 */
+.modal-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 14px;
+  text-align: center;
+  cursor: pointer;
+  border: none;
+  padding: 12px 0;
+  flex: 1;
+  position: relative;
 }
 
-.modal-btn.prev:active {
-  background: var(--color-border);
-  transform: scale(0.98);
+.modal-btn::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
 }
 
-.modal-btn.next {
-  background: var(--color-primary);
+.modal-btn:hover::before {
+  left: 100%;
+}
+
+.modal-btn:active {
+  transform: scale(0.96);
+}
+
+.modal-btn.confirm {
+  background: linear-gradient(145deg, #2563eb, #3b82f6);
   color: white;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.3);
 }
 
-.modal-btn.next:active {
-  background: var(--color-primary-dark);
-  transform: scale(0.98);
+.modal-btn.confirm:hover {
+  background: linear-gradient(145deg, #1d4ed8, #2563eb);
+  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.4);
+  transform: translateY(-2px);
+}
+
+.modal-btn.cancel {
+  background: #f1f5f9;
+  color: #475569;
+  margin-right: 12px;
+}
+
+.modal-btn.cancel:hover {
+  background: #e2e8f0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+
+/* 提示文字样式 */
+.modal-hint {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  line-height: 1.4;
 }
 
 /* 按钮布局调整 */
