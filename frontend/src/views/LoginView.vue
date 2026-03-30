@@ -129,7 +129,7 @@ function urlBase64ToUint8Array(base64String: string) {
           <h2 class="login-title">天行量化</h2>
           <p class="login-subtitle">专业程序化交易 · 极致体验</p>
         </div>
-        <div class="login-form">
+        <form class="login-form" @submit.prevent="handleLogin">
           <div class="form-field">
             <label class="field-label">用户名</label>
             <input v-model="username" type="text" class="form-input" :class="{ 'input-error': showUsernameError }" placeholder="请输入用户名" maxlength="20" @blur="usernameTouched = true" />
@@ -151,10 +151,10 @@ function urlBase64ToUint8Array(base64String: string) {
             </div>
             <p v-if="showPasswordError" class="error-message">{{ passwordError }}</p>
           </div>
-          <button class="login-button" :disabled="!canSubmit" @click="handleLogin">
+          <button type="submit" class="login-button" :disabled="!canSubmit">
             {{ loading ? '登录中...' : '登录' }}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   </div>
