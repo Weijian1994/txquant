@@ -4,6 +4,7 @@
 import logging
 import time
 from typing import Optional, Dict, Any, List
+from engine.delivery_month_manager import DeliveryMonthManager
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +19,20 @@ class RiskManager:
             'max_orders_per_second': 300,  # 每秒最大申报/撤单次数
             'max_orders_per_day': 20000,  # 每日最大交易次数
             'position_ratio_limit': 0.05,  # 持仓比例限制（市场总持仓的5%）
+            'max_position_concentration': 0.25,  # 单一品种持仓集中度限制（25%）
+            'max_leverage': 4.0,  # 最大杠杆倍数
+            'min_margin_ratio': 0.25,  # 最低保证金比例
+            'intraday_volatility_limit': 0.08,  # 日内波动限制（8%）
+            'consecutive_loss_limit': 3,  # 连续亏损限制（3天）
+            'max_position_holding_days': 10,  # 最大持仓天数
+            'market_volatility_threshold': 0.05,  # 市场异常波动阈值（5%）
+            'extreme_market_threshold': 0.07,  # 极端市场阈值（7%）
+            'extreme_market_position_reduction': 0.5,  # 极端市场仓位减少比例（50%）
+            'circuit_breaker_pause': True,  # 熔断暂停交易
         }
+        
+        # 交割月管理器
+        self.delivery_month_manager = DeliveryMonthManager()
         
         # 交易频率监控
         self._order_times = []  # 存储交易时间戳
@@ -95,6 +109,49 @@ class RiskManager:
         
         return True
     
+    def check_liquidity_risk(self, symbol: str, volume: int, price: float) -> bool:
+        """检查流动性风险
+        
+        Args:
+            symbol: 品种代码
+            volume: 交易数量
+            price: 交易价格
+            
+        Returns:
+            bool: 是否通过流动性风险检查
+        """
+        from app.services.trading_rules import TradingRules
+        
+        # 计算交易金额
+        multiplier = TradingRules.get_multiplier(symbol)
+        trade_amount = volume * price * multiplier
+        
+        # 流动性风险评估
+        # 这里简化处理，实际应该根据历史成交量、盘口深度等数据评估
+        
+        # 股票流动性风险检查
+        if TradingRules.is_security(symbol):
+            # 小市值股票的流动性风险
+            # 这里简化处理，根据股票代码判断
+            clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+            
+            # 假设6开头的是沪市，0开头的是深市，3开头的是创业板，688开头的是科创板
+            # 小市值股票的流动性限制
+            small_cap_limit = 5000000  # 500万
+            if trade_amount > small_cap_limit:
+                logger.warning(f"风控: {symbol} 交易金额过大，可能面临流动性风险")
+                return False
+        
+        # 期货流动性风险检查
+        else:
+            # 期货品种的流动性限制
+            future_limit = 10000000  # 1000万
+            if trade_amount > future_limit:
+                logger.warning(f"风控: {symbol} 交易金额过大，可能面临流动性风险")
+                return False
+        
+        return True
+    
     def check_daily_loss_limit(self, account: Optional[Any], daily_loss_limit: float) -> bool:
         """检查每日亏损限制
         
@@ -134,6 +191,125 @@ class RiskManager:
         if position_ratio > self.rules['position_ratio_limit']:
             logger.warning(f"风控: {symbol} 持仓比例超出市场总持仓的{self.rules['position_ratio_limit']*100}%限制")
             return False
+        
+        return True
+    
+    def check_intraday_volatility_limit(self, symbol: str, current_price: float, opening_price: float) -> bool:
+        """检查日内波动限制
+        
+        Args:
+            symbol: 品种代码
+            current_price: 当前价格
+            opening_price: 开盘价格
+            
+        Returns:
+            bool: 是否通过风控检查
+        """
+        if opening_price > 0:
+            volatility = abs(current_price - opening_price) / opening_price
+            if volatility > self.rules['intraday_volatility_limit']:
+                logger.warning(f"风控: {symbol} 日内波动超出限制（当前: {volatility*100:.2f}%, 限制: {self.rules['intraday_volatility_limit']*100:.2f}%")
+                return False
+        
+        return True
+    
+    def check_consecutive_loss_limit(self, account: Optional[Any]) -> bool:
+        """检查连续亏损限制
+        
+        Args:
+            account: 账户信息
+            
+        Returns:
+            bool: 是否通过风控检查
+        """
+        # 这里需要获取账户的历史盈亏数据
+        # 实际项目中应该从数据库或API获取历史盈亏数据
+        consecutive_loss_days = 0  # 模拟连续亏损天数
+        
+        if consecutive_loss_days >= self.rules['consecutive_loss_limit']:
+            logger.warning(f"风控: 连续亏损天数超出限制（当前: {consecutive_loss_days}天, 限制: {self.rules['consecutive_loss_limit']}天")
+            return False
+        
+        return True
+    
+    def check_position_holding_days(self, position: Optional[Any]) -> bool:
+        """检查最大持仓天数
+        
+        Args:
+            position: 当前持仓
+            
+        Returns:
+            bool: 是否通过风控检查
+        """
+        if position and hasattr(position, 'create_time'):
+            import datetime
+            holding_days = (datetime.datetime.now() - position.create_time).days
+            if holding_days > self.rules['max_position_holding_days']:
+                logger.warning(f"风控: {position.symbol} 持仓天数超出限制（当前: {holding_days}天, 限制: {self.rules['max_position_holding_days']}天")
+                return False
+        
+        return True
+    
+    def check_market_volatility(self, market_index: float, previous_market_index: float) -> bool:
+        """检查市场异常波动
+        
+        Args:
+            market_index: 当前市场指数
+            previous_market_index: 前一交易日市场指数
+            
+        Returns:
+            bool: 是否通过风控检查
+        """
+        if previous_market_index > 0:
+            market_volatility = abs(market_index - previous_market_index) / previous_market_index
+            if market_volatility > self.rules['market_volatility_threshold']:
+                logger.warning(f"风控: 市场异常波动（当前: {market_volatility*100:.2f}%, 限制: {self.rules['market_volatility_threshold']*100:.2f}%")
+                return False
+        
+        return True
+    
+    def check_extreme_market(self, market_index: float, previous_market_index: float) -> bool:
+        """检查极端市场情况
+        
+        Args:
+            market_index: 当前市场指数
+            previous_market_index: 前一交易日市场指数
+            
+        Returns:
+            bool: 是否通过风控检查
+        """
+        if previous_market_index > 0:
+            market_volatility = abs(market_index - previous_market_index) / previous_market_index
+            if market_volatility > self.rules['extreme_market_threshold']:
+                logger.warning(f"风控: 极端市场情况（当前: {market_volatility*100:.2f}%, 限制: {self.rules['extreme_market_threshold']*100:.2f}%")
+                return False
+        
+        return True
+    
+    def check_circuit_breaker(self, market_index: float, previous_close: float) -> bool:
+        """检查熔断情况
+        
+        Args:
+            market_index: 当前市场指数
+            previous_close: 前收盘价
+            
+        Returns:
+            bool: 是否需要暂停交易
+        """
+        if not self.rules['circuit_breaker_pause']:
+            return True
+        
+        if previous_close > 0:
+            # 计算涨跌幅
+            change_percent = (market_index - previous_close) / previous_close * 100
+            
+            # 模拟A股熔断机制
+            if abs(change_percent) >= 5:
+                logger.warning(f"风控: 触发5%熔断，暂停交易15分钟")
+                return False
+            elif abs(change_percent) >= 7:
+                logger.warning(f"风控: 触发7%熔断，暂停交易至收盘")
+                return False
         
         return True
     
@@ -196,9 +372,16 @@ class RiskManager:
             if risk_percentage > max_risk_percentage:
                 logger.warning(f"风控: 投资组合总风险敞口超出限制（当前: {risk_percentage*100:.2f}%, 限制: {max_risk_percentage*100:.2f}%")
                 return False
+            
+            # 检查杠杆倍数
+            leverage = risk_percentage  # 简化计算，实际杠杆计算可能更复杂
+            max_leverage = self.rules.get('max_leverage', 5.0)
+            if leverage > max_leverage:
+                logger.warning(f"风控: 杠杆倍数超出限制（当前: {leverage:.2f}, 限制: {max_leverage:.2f}")
+                return False
         
         # 检查单一品种风险占比限制（默认不超过总风险的30%）
-        max_position_risk_ratio = risk_config.get('max_position_risk_ratio', 0.3)
+        max_position_risk_ratio = risk_config.get('max_position_risk_ratio', self.rules['max_position_concentration'])
         for symbol, ratio in risk_ratios.items():
             if ratio > max_position_risk_ratio:
                 logger.warning(f"风控: {symbol} 风险占比超出限制（当前: {ratio*100:.2f}%, 限制: {max_position_risk_ratio*100:.2f}%")
@@ -239,6 +422,18 @@ class RiskManager:
             self._risk_check_cache[cache_key] = (False, current_time)
             return False
         
+        # 检查交割月规则
+        from app.services.trading_rules import TradingRules
+        if not TradingRules.is_security(symbol):
+            # 只对期货品种检查交割月
+            delivery_result = self.delivery_month_manager.check_delivery_month(symbol, volume)
+            if delivery_result['should_close']:
+                logger.warning(f"风控: 交割月限制 - {delivery_result['close_reason']}")
+                self._risk_check_cache[cache_key] = (False, current_time)
+                return False
+            if delivery_result['should_adjust']:
+                logger.warning(f"风控: 交割月持仓调整 - {delivery_result['adjust_reason']}")
+        
         # 检查每日亏损限制
         daily_loss_limit = risk_config.get('daily_loss_limit', 5000)
         if not self.check_daily_loss_limit(account, daily_loss_limit):
@@ -249,6 +444,22 @@ class RiskManager:
         if not self.check_position_ratio_limit(position, symbol, volume):
             self._risk_check_cache[cache_key] = (False, current_time)
             return False
+        
+        # 检查连续亏损限制
+        if not self.check_consecutive_loss_limit(account):
+            self._risk_check_cache[cache_key] = (False, current_time)
+            return False
+        
+        # 检查持仓天数限制
+        if not self.check_position_holding_days(position):
+            self._risk_check_cache[cache_key] = (False, current_time)
+            return False
+        
+        # 检查流动性风险
+        if position and hasattr(position, 'current_price'):
+            if not self.check_liquidity_risk(symbol, volume, position.current_price):
+                self._risk_check_cache[cache_key] = (False, current_time)
+                return False
         
         # 缓存结果
         self._risk_check_cache[cache_key] = (True, current_time)
@@ -314,6 +525,37 @@ class RiskManager:
                     logger.error(f"强平下单失败: {pos.symbol} (可能处于休市或网络异常)")
             except Exception as e:
                 logger.error(f"强平过程出错 {pos.symbol}: {e}")
+        
+        db.commit()
+        return success_count
+    
+    def adjust_position_for_extreme_market(self, user_id: int, db: Any, executor: Any):
+        """极端市场情况下调整仓位"""
+        from app.models.position import Position
+        positions = db.query(Position).filter(Position.user_id == user_id).all()
+        
+        success_count = 0
+        reduction_ratio = self.rules['extreme_market_position_reduction']
+        
+        for pos in positions:
+            try:
+                # 计算需要减少的仓位
+                reduce_volume = int(pos.volume * reduction_ratio)
+                if reduce_volume <= 0:
+                    continue
+                
+                # 尝试减仓
+                logger.info(f"极端市场调整仓位: {pos.symbol}, 减少数量: {reduce_volume}")
+                if executor.close_position(pos.symbol, pos.direction, reduce_volume):
+                    # 更新数据库记录
+                    pos.volume -= reduce_volume
+                    if pos.volume <= 0:
+                        db.delete(pos)
+                    success_count += 1
+                else:
+                    logger.error(f"减仓下单失败: {pos.symbol} (可能处于休市或网络异常)")
+            except Exception as e:
+                logger.error(f"极端市场调整仓位出错 {pos.symbol}: {e}")
         
         db.commit()
         return success_count

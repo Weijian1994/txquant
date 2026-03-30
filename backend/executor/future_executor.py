@@ -62,6 +62,9 @@ class FutureExecutor:
         self._order_times = []  # 存储交易时间戳
         self._today = time.strftime('%Y-%m-%d')  # 当前日期
         self._daily_order_count = 0  # 每日交易次数
+        # 夜盘风险管理
+        self._night_trading_limit = 0.5  # 夜盘仓位限制（正常仓位的50%）
+        self._night_trading_stop_loss_multiplier = 1.5  # 夜盘止损倍数（更保守）
     
     def _check_order_rate_limit(self) -> bool:
         """检查交易频率限制"""
@@ -90,6 +93,56 @@ class FutureExecutor:
         # 记录本次交易
         self._order_times.append(current_time)
         self._daily_order_count += 1
+        
+        return True
+    
+    def is_night_trading(self) -> bool:
+        """判断当前是否处于夜盘交易时间
+        
+        Returns:
+            bool: 是否处于夜盘交易时间
+        """
+        from datetime import datetime, time
+        now = datetime.now()
+        current_time = now.time()
+        
+        # 夜盘交易时间：21:00 - 次日02:30
+        if (time(21, 0) <= current_time <= time(23, 59)) or \
+           (time(0, 0) <= current_time <= time(2, 30)):
+            return True
+        
+        return False
+    
+    def _check_night_trading_limit(self, symbol: str, volume: int) -> bool:
+        """检查夜盘交易仓位限制
+        
+        Args:
+            symbol: 品种代码
+            volume: 交易数量
+            
+        Returns:
+            bool: 是否通过夜盘仓位限制检查
+        """
+        if not self.is_night_trading():
+            return True
+        
+        # 获取当前持仓
+        positions = self.get_positions()
+        current_volume = 0
+        if positions and symbol in positions:
+            current_volume = positions[symbol].volume
+        
+        # 计算新的仓位
+        new_volume = current_volume + volume
+        
+        # 夜盘仓位限制：不超过正常仓位的50%
+        # 这里简化处理，正常仓位限制为10手
+        normal_limit = 10
+        night_limit = normal_limit * self._night_trading_limit
+        
+        if new_volume > night_limit:
+            logger.warning(f"夜盘交易仓位超出限制: {new_volume}手，限制: {night_limit}手")
+            return False
         
         return True
     
@@ -239,48 +292,59 @@ class FutureExecutor:
         self.connected = False
         return False
     
-    def place_order(self, symbol: str, direction: str, offset: str, volume: int, price: float = None, timeout: int = 30):
+    def place_order(self, symbol: str, direction: str, offset: str, volume: int, price: float = None, timeout: int = 30, max_retries: int = 3):
         """下单"""
         # 检查交易频率限制
         if not self._check_order_rate_limit():
             logger.error("交易频率超出限制")
             return None
         
+        # 检查夜盘交易仓位限制
+        if not self._check_night_trading_limit(symbol, volume):
+            logger.error("夜盘交易仓位超出限制")
+            return None
+        
         if not self.connected:
             logger.error("执行器未连接")
             return None
         
-        try:
-            if price is None:
-                order = self.api.insert_order(
-                    symbol=symbol,
-                    direction=direction,
-                    offset=offset,
-                    volume=volume
-                )
-            else:
-                order = self.api.insert_order(
-                    symbol=symbol,
-                    direction=direction,
-                    offset=offset,
-                    volume=volume,
-                    limit_price=price
-                )
-            
-            start_time = time.time()
-            while order.status == "ALIVE":
-                if time.time() - start_time > timeout:
-                    logger.warning(f"下单超时: {order.order_id}")
-                    break
-                # 非阻塞等待，减少CPU占用
-                self.api.wait_update(0.1)  # 等待100ms
-            
-            self.orders[order.order_id] = order
-            logger.info(f"下单成功: {order.order_id}, 状态: {order.status}")
-            return order
-        except Exception as e:
-            logger.error(f"下单失败: {e}")
-            return None
+        # 交易失败重试逻辑
+        for attempt in range(max_retries):
+            try:
+                if price is None:
+                    order = self.api.insert_order(
+                        symbol=symbol,
+                        direction=direction,
+                        offset=offset,
+                        volume=volume
+                    )
+                else:
+                    order = self.api.insert_order(
+                        symbol=symbol,
+                        direction=direction,
+                        offset=offset,
+                        volume=volume,
+                        limit_price=price
+                    )
+                
+                start_time = time.time()
+                while order.status == "ALIVE":
+                    if time.time() - start_time > timeout:
+                        logger.warning(f"下单超时: {order.order_id}")
+                        break
+                    # 非阻塞等待，减少CPU占用
+                    self.api.wait_update(0.1)  # 等待100ms
+                
+                self.orders[order.order_id] = order
+                logger.info(f"下单成功: {order.order_id}, 状态: {order.status}")
+                return order
+            except Exception as e:
+                logger.error(f"下单失败: {e}")
+                if attempt < max_retries - 1:
+                    logger.info(f"下单失败，{attempt + 1}/{max_retries} 尝试重新下单...")
+                    time.sleep(1)
+                    continue
+                return None
     
     def cancel_order(self, order_id: str, timeout: int = 10):
         """撤单"""

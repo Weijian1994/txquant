@@ -629,6 +629,15 @@ function toggleAssetVisibility() {
                   <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
                     {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
                   </span>
+                  <span v-if="pos.delivery_info && (pos.delivery_info.should_close || pos.delivery_info.should_adjust || pos.delivery_info.is_warning)" 
+                        class="delivery-warning" 
+                        :class="{
+                          'critical': pos.delivery_info.should_close,
+                          'warning': pos.delivery_info.is_warning && !pos.delivery_info.should_close
+                        }"
+                        :title="pos.delivery_info.close_reason || pos.delivery_info.adjust_reason || `交割月倒计时: ${pos.delivery_info.warning_days}天`">
+                    ⚠️
+                  </span>
                   <span class="expand-icon" :class="{ 'rotated': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }">▼</span>
                 </div>
                 <!-- 核心信息：盈亏 -->
@@ -1174,6 +1183,41 @@ function toggleAssetVisibility() {
   background: rgba(220, 38, 38, 0.1);
   color: #dc2626;
   border: 1px solid rgba(220, 38, 38, 0.2);
+}
+
+/* 交割月提醒样式 */
+.delivery-warning {
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  flex-shrink: 0;
+  margin-left: 4px;
+  cursor: help;
+  animation: pulse-warning 2s infinite;
+}
+
+.delivery-warning.critical {
+  background: rgba(220, 38, 38, 0.15);
+  color: #dc2626;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+}
+
+.delivery-warning.warning {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+@keyframes pulse-warning {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.8;
+  }
 }
 
 .pos-pnl {

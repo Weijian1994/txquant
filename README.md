@@ -12,16 +12,19 @@
 - **账户绑定**：期货账户信息填写、测试连接、保存
 - **股票交易**：股票账户支持、股票品种配置、股票持仓管理
 - **合规管理**：期货合规四步流程（报告、协议、测试记录、确认函）
-- **回测任务**：选择品种、日期、资金、运行回测、查看结果
+- **回测任务管理**：选择品种、日期、资金、运行回测、查看详细回测报告
 - **个人设置**：头像上传、修改用户名、修改密码
 - **实时数据推送**：WebSocket推送资产、持仓变动
+- **系统监控**：实时监控系统状态、交易执行、策略运行
+- **告警通知**：系统异常、风险度过高、交易执行失败等告警
 
 ### 技术栈
 
-- **后端**：FastAPI、SQLAlchemy、JWT、WebSocket、TQSDK
+- **后端**：FastAPI、SQLAlchemy、JWT、WebSocket、TQSDK、AKShare
 - **前端**：Vue 3、TypeScript、Vant、Pinia、Vue Router
 - **数据库**：SQLite（支持其他数据库）
 - **缓存**：Redis（支持内存缓存降级）
+- **数据科学**：Pandas、NumPy、Matplotlib、Seaborn
 - **部署**：Docker、Nginx
 
 ## 快速开始
@@ -35,17 +38,20 @@
 ### 后端安装
 
 1. 进入后端目录
+
 ```bash
 cd backend
 ```
 
-2. 安装依赖
+1. 安装依赖
+
 ```bash
 pip install -r requirements.txt
 ```
 
-3. 配置环境变量
-创建 `.env` 文件，填写以下内容：
+1. 配置环境变量
+   创建 `.env` 文件，填写以下内容：
+
 ```env
 # 数据库连接字符串
 DATABASE_URL=sqlite:///./txquant.db
@@ -71,7 +77,8 @@ ALERT_WEBHOOK_URL=
 LOGIN_RATE_LIMIT_ENABLED=false
 ```
 
-4. 启动后端服务
+1. 启动后端服务
+
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -79,16 +86,19 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 ### 前端安装
 
 1. 进入前端目录
+
 ```bash
 cd frontend
 ```
 
-2. 安装依赖
+1. 安装依赖
+
 ```bash
 npm install
 ```
 
-3. 启动开发服务器
+1. 启动开发服务器
+
 ```bash
 npm run dev
 ```
@@ -96,16 +106,16 @@ npm run dev
 ### Docker部署
 
 1. 进入项目根目录
-
 2. 启动容器
+
 ```bash
 docker-compose -f deploy/docker-compose.yml up -d
 ```
 
-3. 访问系统
-   - 前端：http://localhost
-   - 后端API：http://localhost/api
-   - API文档：http://localhost/docs
+1. 访问系统
+   - 前端：<http://localhost>
+   - 后端API：<http://localhost/api>
+   - API文档：<http://localhost/docs>
 
 ## 使用指南
 
@@ -143,11 +153,16 @@ docker-compose -f deploy/docker-compose.yml up -d
 
 ### 5. 运行回测
 
-1. 进入「回测任务」页面
+1. 进入「回测任务管理」页面
 2. 选择要回测的品种
 3. 设置回测日期范围和初始资金
 4. 点击「运行回测」，输入密码确认
-5. 等待回测完成，查看回测结果
+5. 等待回测完成，查看详细回测报告
+6. 分析回测结果，包括：
+   - 基本统计指标（胜率、盈亏比、总盈亏等）
+   - 高级统计指标（夏普比率、索提诺比率、卡马比率等）
+   - 按市场阶段和交易角色的分析
+   - 可视化图表（累计盈亏曲线、盈亏分布等）
 
 ### 6. 完成合规流程
 
@@ -215,17 +230,39 @@ docker-compose -f deploy/docker-compose.yml up -d
 txquant/
 ├── backend/          # 后端代码
 │   ├── app/          # FastAPI应用
+│   │   ├── api/       # API路由
+│   │   ├── core/      # 核心功能（监控、告警、安全等）
+│   │   ├── db/        # 数据库配置
+│   │   ├── models/    # 数据模型
+│   │   ├── services/  # 业务服务
+│   │   └── main.py    # 应用入口
 │   ├── akshare/      # 数据接口库
+│   ├── executor/      # 交易执行器
+│   ├── engine/        # 策略引擎和回测引擎
+│   │   ├── backtest_analyzer.py  # 回测结果分析工具
 │   ├── tests/        # 测试代码
 │   └── requirements.txt
 ├── frontend/         # 前端代码
 │   ├── src/          # Vue源代码
+│   │   ├── api/       # API调用
+│   │   ├── components/  # 组件
+│   │   ├── views/     # 页面
+│   │   ├── store/     # 状态管理
+│   │   └── main.ts    # 应用入口
 │   └── package.json
 ├── deploy/           # 部署配置
 │   ├── docker-compose.yml
 │   └── nginx.conf
+├── strategy/         # 交易策略
 └── docs/             # 项目文档
 ```
+
+## 数据版本
+
+- **品种特性数据版本**：2026-03-30
+- **覆盖品种**：40个常见期货品种（上期所、大商所、郑商所、广期所、能源中心）
+- **数据更新**：由开发团队定期维护，用户只需执行 `git pull` 和重新初始化数据库
+- **详细说明**：见 `docs/品种数据维护计划.md`
 
 ## 注意事项
 

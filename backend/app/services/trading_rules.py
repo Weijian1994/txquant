@@ -2,6 +2,10 @@
 交易规则服务：集中管理手续费、保证金率和乘数等业务规则。
 """
 from typing import Dict, Any, Optional
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class TradingRules:
     """集中管理各种品种的交易规则"""
@@ -54,7 +58,10 @@ class TradingRules:
 
     @classmethod
     def get_rules(cls, symbol: str) -> Dict[str, Any]:
-        """获取品种对应的交易规则"""
+        """获取品种对应的交易规则
+        
+        优先从数据库读取，如果数据库中没有则使用内置规则
+        """
         # 处理可能的交易所前缀 (如 SHFE.ag2606 -> ag2606)
         clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
         
@@ -62,6 +69,37 @@ class TradingRules:
         import re
         match = re.match(r'^([a-zA-Z]+)', clean_symbol)
         prefix = match.group(1).lower() if match else clean_symbol.lower()
+        
+        # 尝试从数据库读取
+        try:
+            from app.db import SessionLocal
+            from app.models.instrument import Instrument
+            
+            db = SessionLocal()
+            try:
+                instrument = db.query(Instrument).filter(
+                    Instrument.symbol == prefix,
+                    Instrument.is_active == True
+                ).first()
+                
+                if instrument:
+                    logger.debug(f"从数据库读取品种规则: {prefix}")
+                    return {
+                        'fee_type': 'fixed',  # 数据库中暂无手续费类型，使用默认值
+                        'fee': cls.DEFAULT_FUTURE_FEE,
+                        'close_today_fee': None,
+                        'multiplier': instrument.multiplier,
+                        'margin_rate': instrument.margin_rate,
+                        'tick_size': instrument.price_tick,
+                        'slippage_ticks': 1,
+                        'limit_up_down': instrument.limit_up_down,
+                        'volatility_level': instrument.volatility_level,
+                        'has_night_session': instrument.has_night_session,
+                    }
+            finally:
+                db.close()
+        except Exception as e:
+            logger.debug(f"从数据库读取品种规则失败: {e}")
         
         # 优先匹配大写 (如 IF)
         if prefix.upper() in cls.RULES:
@@ -271,3 +309,83 @@ class TradingRules:
         if time(0, 0) <= current_time <= time(2, 30): return True # 黄金白银等品种
         
         return False
+    
+    @classmethod
+    def get_price_limit(cls, symbol: str, previous_close: float) -> Dict[str, float]:
+        """获取涨跌停板价格
+        
+        Args:
+            symbol: 品种代码
+            previous_close: 前收盘价
+            
+        Returns:
+            Dict[str, float]: 包含涨停价和跌停价的字典
+        """
+        # 处理 symbol
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        
+        # 证券 (股票、基金、债券)
+        if len(clean_symbol) == 6 and clean_symbol.isdigit():
+            # 科创板和创业板 (涨跌幅限制 ±20%)
+            if clean_symbol.startswith('688') or clean_symbol.startswith('300'):
+                limit = 0.2
+            # 北交所 (涨跌幅限制 ±30%)
+            elif clean_symbol.startswith('8'):
+                limit = 0.3
+            # 其他股票 (涨跌幅限制 ±10%)
+            else:
+                limit = 0.1
+            
+            # ST股票 (涨跌幅限制 ±5%)
+            # 这里简化处理，实际需要根据股票名称判断
+            # 假设symbol不包含ST信息，默认为非ST
+            
+            upper_price = previous_close * (1 + limit)
+            lower_price = previous_close * (1 - limit)
+            
+            # 价格精度处理
+            if previous_close >= 10:
+                return {
+                    'upper_limit': round(upper_price, 2),
+                    'lower_limit': round(lower_price, 2)
+                }
+            else:
+                return {
+                    'upper_limit': round(upper_price, 3),
+                    'lower_limit': round(lower_price, 3)
+                }
+        
+        # 期货 (不同品种涨跌幅限制不同)
+        # 这里简化处理，实际需要根据具体品种设置
+        rules = cls.get_rules(clean_symbol)
+        # 默认涨跌幅限制 ±4%
+        limit = 0.04
+        
+        upper_price = previous_close * (1 + limit)
+        lower_price = previous_close * (1 - limit)
+        
+        return {
+            'upper_limit': round(upper_price, 2),
+            'lower_limit': round(lower_price, 2)
+        }
+    
+    @classmethod
+    def is_price_valid(cls, symbol: str, price: float, previous_close: float) -> bool:
+        """检查价格是否在涨跌停板范围内
+        
+        Args:
+            symbol: 品种代码
+            price: 当前价格
+            previous_close: 前收盘价
+            
+        Returns:
+            bool: 价格是否有效
+        """
+        if previous_close <= 0:
+            return True
+        
+        price_limit = cls.get_price_limit(symbol, previous_close)
+        upper_limit = price_limit['upper_limit']
+        lower_limit = price_limit['lower_limit']
+        
+        return lower_limit <= price <= upper_limit

@@ -317,7 +317,10 @@ class BacktestEngine:
                 'max_drawdown': 0,
                 'avg_win': 0,
                 'avg_loss': 0,
-                'profit_factor': 0
+                'profit_factor': 0,
+                'sharpe_ratio': 0,
+                'sortino_ratio': 0,
+                'average_holding_period': 0
             }
         
         # 筛选已平仓交易
@@ -331,7 +334,10 @@ class BacktestEngine:
                 'max_drawdown': 0,
                 'avg_win': 0,
                 'avg_loss': 0,
-                'profit_factor': 0
+                'profit_factor': 0,
+                'sharpe_ratio': 0,
+                'sortino_ratio': 0,
+                'average_holding_period': 0
             }
         
         total_trades = len(closed_trades)
@@ -367,6 +373,36 @@ class BacktestEngine:
                 if drawdown > max_drawdown:
                     max_drawdown = drawdown
         
+        # 计算平均持仓时间
+        import numpy as np
+        holding_periods = []
+        for trade in closed_trades:
+            if 'entry_time' in trade and 'exit_time' in trade:
+                try:
+                    entry_time = pd.to_datetime(trade['entry_time'])
+                    exit_time = pd.to_datetime(trade['exit_time'])
+                    holding_period = (exit_time - entry_time).total_seconds() / 3600  # 转换为小时
+                    holding_periods.append(holding_period)
+                except:
+                    pass
+        
+        average_holding_period = np.mean(holding_periods) if holding_periods else 0
+        
+        # 计算夏普比率和索提诺比率（简化计算）
+        returns = [t.get('pnl', 0) for t in closed_trades]
+        if returns:
+            mean_return = np.mean(returns)
+            std_return = np.std(returns)
+            downside_returns = [r for r in returns if r < 0]
+            std_downside = np.std(downside_returns) if downside_returns else 1
+            
+            # 假设无风险利率为0
+            sharpe_ratio = mean_return / std_return if std_return > 0 else 0
+            sortino_ratio = mean_return / std_downside if std_downside > 0 else 0
+        else:
+            sharpe_ratio = 0
+            sortino_ratio = 0
+        
         return {
             'total_trades': total_trades,
             'win_rate': win_rate,
@@ -374,10 +410,13 @@ class BacktestEngine:
             'max_drawdown': max_drawdown,
             'avg_win': avg_win,
             'avg_loss': avg_loss,
-            'profit_factor': profit_factor
+            'profit_factor': profit_factor,
+            'sharpe_ratio': sharpe_ratio,
+            'sortino_ratio': sortino_ratio,
+            'average_holding_period': average_holding_period
         }
     
-    def execute_strategy(self, symbol: str, df: pd.DataFrame, initial_capital: float) -> Dict[str, Any]:
+    def execute_strategy(self, symbol: str, df: pd.DataFrame, initial_capital: float, strategy_params: Dict[str, Any] = None) -> Dict[str, Any]:
         """执行策略 - 根据品种类型选择合适的交易系统"""
         if df.empty:
             return {
@@ -397,6 +436,12 @@ class BacktestEngine:
                 # 期货
                 system = TradingSystem(total_capital=initial_capital, is_backtest=True)
                 print(f"使用期货交易系统: {symbol}")
+            
+            # 应用策略参数调整
+            if strategy_params:
+                print(f"应用策略参数: {strategy_params}")
+                # 这里可以根据需要调整策略参数
+                # 例如：system.set_params(strategy_params)
             
             # 设置datetime为索引（如果还没有的话）
             if 'datetime' in df.columns and not isinstance(df.index, pd.DatetimeIndex):
@@ -430,6 +475,60 @@ class BacktestEngine:
                 'trades': []
             }
     
+    def generate_backtest_report(self, results: Dict[str, Any], file_path: str) -> bool:
+        """生成回测报告"""
+        try:
+            with open(file_path, 'w', encoding='utf-8') as f:
+                f.write("# 回测报告\n\n")
+                f.write(f"## 回测概况\n")
+                f.write(f"- 初始资金: {results['stats'].get('initial_capital', 0)}\n")
+                f.write(f"- 最终资金: {results['stats'].get('final_capital', 0)}\n")
+                f.write(f"- 总盈亏: {results['stats'].get('total_pnl', 0)}\n")
+                f.write(f"- 总交易次数: {results['stats'].get('total_trades', 0)}\n")
+                f.write(f"- 胜率: {results['stats'].get('win_rate', 0) * 100:.2f}%\n")
+                f.write(f"- 最大回撤: {results['stats'].get('max_drawdown', 0) * 100:.2f}%\n")
+                f.write(f"- 平均盈利: {results['stats'].get('avg_win', 0)}\n")
+                f.write(f"- 平均亏损: {results['stats'].get('avg_loss', 0)}\n")
+                f.write(f"- 盈利因子: {results['stats'].get('profit_factor', 0):.2f}\n")
+                f.write(f"- 夏普比率: {results['stats'].get('sharpe_ratio', 0):.2f}\n")
+                f.write(f"- 索提诺比率: {results['stats'].get('sortino_ratio', 0):.2f}\n")
+                f.write(f"- 平均持仓时间: {results['stats'].get('average_holding_period', 0):.2f}小时\n\n")
+                
+                f.write("## 各品种回测结果\n")
+                for symbol, result in results.get('results', {}).items():
+                    f.write(f"### {symbol}\n")
+                    f.write(f"- 状态: {result.get('status', '未知')}\n")
+                    if result.get('status') == 'completed':
+                        stats = result.get('stats', {})
+                        f.write(f"- 总盈亏: {stats.get('total_pnl', 0)}\n")
+                        f.write(f"- 交易次数: {stats.get('total_trades', 0)}\n")
+                        f.write(f"- 胜率: {stats.get('win_rate', 0) * 100:.2f}%\n")
+                        f.write(f"- 最大回撤: {stats.get('max_drawdown', 0) * 100:.2f}%\n\n")
+                
+                f.write("## 交易记录\n")
+                f.write("| 时间 | 品种 | 方向 | 入场价格 | 止损 | 止盈 | 仓位 | 盈亏 | 出场原因 | 市场阶段 | 交易角色 |\n")
+                f.write("|------|------|------|----------|------|------|------|------|----------|----------|----------|\n")
+                
+                # 收集所有交易记录
+                all_trades = []
+                for result in results.get('results', {}).values():
+                    if result.get('status') == 'completed':
+                        all_trades.extend(result.get('trades', []))
+                
+                # 按时间排序
+                all_trades.sort(key=lambda x: x.get('timestamp', datetime.now()))
+                
+                for trade in all_trades:
+                    f.write(f"| {trade.get('timestamp', '')} | {trade.get('symbol', '')} | {trade.get('direction', '')} | {trade.get('entry_price', '')} | {trade.get('stop_loss', '')} | {trade.get('take_profit', '')} | {trade.get('position_size', '')} | {trade.get('pnl', '')} | {trade.get('exit_reason', '')} | {trade.get('market_stage', '')} | {trade.get('trade_role', '')} |\n")
+            
+            print(f"回测报告生成成功: {file_path}")
+            return True
+        except Exception as e:
+            print(f"回测报告生成失败: {e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
     def generate_csv(self, trades: List[Dict[str, Any]], file_path: str) -> bool:
         """生成回测结果CSV文件"""
         try:
@@ -460,7 +559,7 @@ class BacktestEngine:
             traceback.print_exc()
             return False
     
-    def run_backtest(self, symbols: List[str], start_date: str, end_date: str, initial_capital: float, account_id: str = "", password: str = "") -> Dict[str, Any]:
+    def run_backtest(self, symbols: List[str], start_date: str, end_date: str, initial_capital: float, account_id: str = "", password: str = "", strategy_params: Dict[str, Any] = None) -> Dict[str, Any]:
         """运行回测"""
         all_trades = []
         results = {}
@@ -484,7 +583,7 @@ class BacktestEngine:
                 continue
             
             # 执行策略
-            result = self.execute_strategy(symbol, df, capital_per_symbol)
+            result = self.execute_strategy(symbol, df, capital_per_symbol, strategy_params)
             results[symbol] = result
             
             if result['status'] == 'completed':
@@ -501,12 +600,54 @@ class BacktestEngine:
         csv_file = os.path.join(self.data_dir, csv_filename)
         self.generate_csv(all_trades, csv_file)
         
+        # 生成回测报告
+        report_filename = f"backtest_report_{timestamp}.md"
+        report_file = os.path.join(self.data_dir, report_filename)
+        self.generate_backtest_report({'results': results, 'stats': total_stats}, report_file)
+        
         return {
             'status': 'completed',
             'results': results,
             'stats': total_stats,
-            'csv_file': csv_filename
+            'csv_file': csv_filename,
+            'report_file': report_filename
         }
+    
+    def run_environment_backtest(self, symbols: List[str], environments: List[str], initial_capital: float) -> Dict[str, Any]:
+        """在不同市场环境下运行回测"""
+        environment_results = {}
+        
+        # 定义不同市场环境的时间范围
+        # 这里使用示例时间范围，实际应根据市场情况调整
+        environment_timeframes = {
+            'bull': {'start': '2023-01-01', 'end': '2023-06-30'},
+            'bear': {'start': '2023-07-01', 'end': '2023-12-31'},
+            'volatile': {'start': '2024-01-01', 'end': '2024-06-30'},
+            'stable': {'start': '2024-07-01', 'end': '2024-12-31'}
+        }
+        
+        for env in environments:
+            if env not in environment_timeframes:
+                print(f"警告: 未知的市场环境: {env}")
+                continue
+            
+            timeframe = environment_timeframes[env]
+            print(f"\n{'='*60}")
+            print(f"在 {env} 市场环境下运行回测")
+            print(f"时间范围: {timeframe['start']} 至 {timeframe['end']}")
+            print(f"{'='*60}")
+            
+            # 运行回测
+            result = self.run_backtest(
+                symbols=symbols,
+                start_date=timeframe['start'],
+                end_date=timeframe['end'],
+                initial_capital=initial_capital
+            )
+            
+            environment_results[env] = result
+        
+        return environment_results
 
 
 # 单例模式

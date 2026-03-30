@@ -13,14 +13,25 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///./test_txquant.db")
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.db import SessionLocal
+from app.db import engine, Base, SessionLocal
 from app.models.user import User
 from app.core.security import get_password_hash
 
 
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_database():
+    """测试会话开始前创建所有数据库表"""
+    # 创建所有表
+    Base.metadata.create_all(bind=engine)
+    yield
+    # 测试会话结束后清理
+    Base.metadata.drop_all(bind=engine)
+
+
 @pytest.fixture
 def client():
+    from app.main import app
+    
     # 确保测试数据库包含初始测试用户
     db = SessionLocal()
     try:

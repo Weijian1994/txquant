@@ -20,21 +20,18 @@ except ImportError:
     # 兼容回测环境直接运行
     import sys
     import os
-    # 尝试将项目根目录添加到路径中
+    # 尝试将项目根目录和后端服务目录添加到路径中
     current_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(current_dir)
-    if project_root not in sys.path:
-        sys.path.append(project_root)
-    
-    # 再次尝试导入后端服务目录中的 TradingRules
     backend_path = os.path.join(project_root, 'backend')
-    if backend_path not in sys.path:
-        sys.path.append(backend_path)
-        
+    
+    for path in [project_root, backend_path]:
+        if path not in sys.path:
+            sys.path.append(path)
+    
     try:
         from app.services.trading_rules import TradingRules
     except ImportError:
-        # 最后的保底，如果环境极其特殊，打印警告
         print("警告: 无法导入 app.services.trading_rules，请确保 PYTHONPATH 包含 backend 目录")
         raise
 
@@ -105,7 +102,7 @@ class MarketStageDiagnoser:
     基于技术指标和价格行为进行判断
     """
     
-    def __init__(self, window=20):
+    def __init__(self, window=15):
         """初始化市场阶段诊断器
         
         Args:
@@ -519,17 +516,25 @@ class BreakoutPullbackDetector:
         
         # 向上突破检测 - 中国市场调整：更符合A股特点，降低突破阈值
         if current_price > resistance * 1.001 and higher_highs and higher_lows:
-            signals.extend(self._generate_buy_signal(
-                current_price, resistance, support, range_width, 
-                ma20, ma60, ma120, rsi
-            ))
+            # 增加均线排列确认
+            if ma20 > ma60 > ma120:
+                # 增加成交量确认
+                if current_volume > avg_volume * 1.5:
+                    signals.extend(self._generate_buy_signal(
+                        current_price, resistance, support, range_width, 
+                        ma20, ma60, ma120, rsi
+                    ))
         
         # 向下跌破检测 - 中国市场调整：更符合A股特点，降低突破阈值
         elif current_price < support * 0.999 and lower_lows and lower_highs:
-            signals.extend(self._generate_sell_signal(
-                current_price, resistance, support, range_width, 
-                ma20, ma60, ma120, rsi
-            ))
+            # 增加均线排列确认
+            if ma20 < ma60 < ma120:
+                # 增加成交量确认
+                if current_volume > avg_volume * 1.5:
+                    signals.extend(self._generate_sell_signal(
+                        current_price, resistance, support, range_width, 
+                        ma20, ma60, ma120, rsi
+                    ))
         
         return signals
     
@@ -634,51 +639,59 @@ class BreakoutPullbackDetector:
             loss = (-delta.where(delta < 0, 0)).rolling(14).mean().iloc[-1]
             rsi = 100 - (100 / (1 + (gain / loss))) if loss > 0 else 70
             
+            # 移动平均线确认
+            ma20 = close.rolling(20).mean().iloc[-1]
+            ma60 = close.rolling(60).mean().iloc[-1]
+            
             # 成交量确认
-            if current_volume > avg_volume * 1.1:
+            if current_volume > avg_volume * 1.3:
                 # 接近支撑位的买入信号
-                if current_price < support + range_width * 0.1 and rsi < 35:
+                if current_price < support + range_width * 0.1 and rsi < 30:
                     # 检查是否有反转K线
                     if self._is_reversal_candle(df, 'BUY'):
-                        stop_loss = support - range_width * 0.1
-                        take_profit = resistance
-                        risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
-                        
-                        if risk_reward_ratio > 1.5:
-                            signal = TradingSignal(
-                                symbol="SYMBOL",
-                                direction='BUY',
-                                entry_price=current_price,
-                                stop_loss=stop_loss,
-                                take_profit=take_profit,
-                                risk_reward_ratio=risk_reward_ratio,
-                                confidence=0.65,
-                                market_stage=MarketStage.RANGING,
-                                signal_type='震荡反转'
-                            )
-                            signals.append(signal)
+                        # 增加均线支撑确认
+                        if current_price > ma20:
+                            stop_loss = support - range_width * 0.1
+                            take_profit = resistance
+                            risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
+                            
+                            if risk_reward_ratio > 1.5:
+                                signal = TradingSignal(
+                                    symbol="SYMBOL",
+                                    direction='BUY',
+                                    entry_price=current_price,
+                                    stop_loss=stop_loss,
+                                    take_profit=take_profit,
+                                    risk_reward_ratio=risk_reward_ratio,
+                                    confidence=0.7,
+                                    market_stage=MarketStage.RANGING,
+                                    signal_type='震荡反转'
+                                )
+                                signals.append(signal)
                 
                 # 接近阻力位的卖出信号
-                elif current_price > resistance - range_width * 0.1 and rsi > 65:
+                elif current_price > resistance - range_width * 0.1 and rsi > 70:
                     # 检查是否有反转K线
                     if self._is_reversal_candle(df, 'SELL'):
-                        stop_loss = resistance + range_width * 0.1
-                        take_profit = support
-                        risk_reward_ratio = (current_price - take_profit) / (stop_loss - current_price)
-                        
-                        if risk_reward_ratio > 1.5:
-                            signal = TradingSignal(
-                                symbol="SYMBOL",
-                                direction='SELL',
-                                entry_price=current_price,
-                                stop_loss=stop_loss,
-                                take_profit=take_profit,
-                                risk_reward_ratio=risk_reward_ratio,
-                                confidence=0.65,
-                                market_stage=MarketStage.RANGING,
-                                signal_type='震荡反转'
-                            )
-                            signals.append(signal)
+                        # 增加均线压力确认
+                        if current_price < ma20:
+                            stop_loss = resistance + range_width * 0.1
+                            take_profit = support
+                            risk_reward_ratio = (current_price - take_profit) / (stop_loss - current_price)
+                            
+                            if risk_reward_ratio > 1.5:
+                                signal = TradingSignal(
+                                    symbol="SYMBOL",
+                                    direction='SELL',
+                                    entry_price=current_price,
+                                    stop_loss=stop_loss,
+                                    take_profit=take_profit,
+                                    risk_reward_ratio=risk_reward_ratio,
+                                    confidence=0.7,
+                                    market_stage=MarketStage.RANGING,
+                                    signal_type='震荡反转'
+                                )
+                                signals.append(signal)
         
         return signals
     
@@ -716,26 +729,26 @@ class BreakoutPullbackDetector:
 class DynamicPositionManager:
     """动态仓位管理器"""
     
-    def __init__(self, total_capital=100000, base_risk_percent=0.015):
+    def __init__(self, total_capital=100000, base_risk_percent=0.012):
         """初始化动态仓位管理器
         
         Args:
             total_capital: 总资金
-            base_risk_percent: 基础风险百分比（中国市场调整为0.015，即1.5%）
+            base_risk_percent: 基础风险百分比（优化为0.012，即1.2%）
         """
         self.total_capital = total_capital
         self.base_risk_percent = base_risk_percent
         # 中国市场特定参数
         self.china_market_params = {
             'stock': {
-                'base_risk': 0.015,  # 股票基础风险
-                'max_position_ratio': 0.08,  # 单只股票最大仓位比例
-                'liquidity_threshold': 1000000000  # 流动性阈值
+                'base_risk': 0.012,  # 股票基础风险（优化）
+                'max_position_ratio': 0.10,  # 单只股票最大仓位比例（优化）
+                'liquidity_threshold': 800000000  # 流动性阈值（优化）
             },
             'futures': {
-                'base_risk': 0.02,  # 期货基础风险
-                'max_position_ratio': 0.12,  # 单个期货最大仓位比例
-                'liquidity_threshold': 500000000  # 流动性阈值
+                'base_risk': 0.018,  # 期货基础风险（优化）
+                'max_position_ratio': 0.15,  # 单个期货最大仓位比例（优化）
+                'liquidity_threshold': 400000000  # 流动性阈值（优化）
             }
         }
     

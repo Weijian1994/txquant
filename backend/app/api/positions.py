@@ -141,6 +141,17 @@ def get_positions(
 
         # 策略信息
         ma_info = cache.get(f"strategy:ma_diff:{item['symbol']}")
+        
+        # 交割月信息
+        delivery_info = None
+        from app.services.trading_rules import TradingRules
+        if not TradingRules.is_security(item["symbol"]):
+            try:
+                from engine.delivery_month_manager import DeliveryMonthManager
+                dm_manager = DeliveryMonthManager()
+                delivery_info = dm_manager.check_delivery_month(item["symbol"], item["volume"])
+            except Exception as e:
+                    logger.warning(f"获取交割月信息失败: {e}")
             
         data.append({
             "id": item["id"],
@@ -157,7 +168,8 @@ def get_positions(
             "created_at": item["created_at"].isoformat() if item["created_at"] else None,
             "hold_time": hold_time_str,
             "ma_info": ma_info,
-            "merged_ids": item["ids"]
+            "merged_ids": item["ids"],
+            "delivery_info": delivery_info
         })
     
     return ApiResponse(code=0, msg="success", data=data)

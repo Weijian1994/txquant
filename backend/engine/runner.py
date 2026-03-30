@@ -18,17 +18,12 @@ if sys.platform.startswith('win'):
 # 添加项目根目录到 Python 路径
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import sys
-import os
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 # 确保使用正确的数据库配置
 db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'txquant.db')
 os.environ['DATABASE_URL'] = f'sqlite:///{db_path}'
 
 from app.db import get_db
 from app.config import settings
-print("数据库连接URL:", settings.database_url)
 from app.models.strategy import Strategy, StrategyStatus
 from app.models.position import Position
 from app.models.order import Order
@@ -38,9 +33,6 @@ from app.core.encrypt import decrypt_account_password
 from executor import get_future_executor, get_stock_executor
 
 # 导入策略核心
-import sys
-import os
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 from strategy import TradingSystem
 
 logger = logging.getLogger(__name__)
@@ -254,6 +246,17 @@ def execute_strategy_with_trading_system(
             # 获取当前价格作为限价（SHFE等交易所不支持市价单）
             current_price = klines['close'].iloc[-1]
             
+            # 一次性获取所有持仓，避免在循环中重复查询
+            db_positions = None
+            # 检查是否有开仓信号
+            has_open_signal = any(True for signal in signals)
+            if has_open_signal:
+                db_positions = db.query(Position).filter(Position.user_id == user_id).all()
+                risk_degree = risk_manager.calculate_risk_degree(account, db_positions)
+                if risk_degree > 80:
+                    logger.warning(f"风控拦截: 当前风险度 {risk_degree}% 过高，禁止开新仓")
+                    return  # 直接返回，不再处理任何信号
+            
             for signal in signals:
                 # 确保信号使用TQSDK格式的symbol
                 signal.symbol = tqsdk_symbol
@@ -277,17 +280,6 @@ def execute_strategy_with_trading_system(
                 
                 # 检查风控
                 position = positions.get(tqsdk_symbol)
-                
-                # 1. 检查账户风险度 (仅在开仓时检查)
-                if offset == "OPEN":
-                    # 获取当前所有持仓
-                    db_positions = db.query(Position).filter(Position.user_id == user_id).all()
-                    risk_degree = risk_manager.calculate_risk_degree(account, db_positions)
-                    
-                    # 如果风险度超过 80%，禁止开新仓
-                    if risk_degree > 80:
-                        logger.warning(f"风控拦截: 当前风险度 {risk_degree}% 过高，禁止开新仓")
-                        continue # 跳过当前信号
                 
                 # 2. 执行基础风控检查 (持仓限制、每日亏损等)
                 if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):

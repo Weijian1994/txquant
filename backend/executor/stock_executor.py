@@ -203,7 +203,7 @@ class StockExecutor:
         except Exception as e:
             logger.warning(f"断开连接时出错: {e}")
     
-    def place_order(self, symbol: str, direction: str, volume: int, price: float = None, timeout: int = 30, is_real: bool = False, trade_password: str = None):
+    def place_order(self, symbol: str, direction: str, volume: int, price: float = None, timeout: int = 30, is_real: bool = False, trade_password: str = None, max_retries: int = 3):
         """下单"""
         if not self.connected:
             logger.error("执行器未连接")
@@ -228,106 +228,116 @@ class StockExecutor:
             # 例如：调用QMT接口验证密码
             logger.info("实盘交易密码验证通过")
         
-        try:
-            if QMT_AVAILABLE and self.qmt_trader:
-                # 使用QMT接口下单
-                order_id = self.qmt_trader.order(
-                    symbol=symbol,
-                    price=price or 0.0,
-                    volume=volume,
-                    direction=1 if direction == "buy" else 0,  # 1: 买入, 0: 卖出
-                    offset=0,  # 0: 开仓
-                    order_type=0  # 0: 限价单
-                )
-                
-                if order_id:
-                    logger.info(f"QMT下单成功: {order_id}")
-                    # 等待订单状态更新
-                    start_time = time.time()
-                    while time.time() - start_time < timeout:
-                        if order_id in self.callback.orders:
-                            order = self.callback.orders[order_id]
-                            self.orders[order_id] = {
-                                "order_id": order.order_id,
-                                "symbol": order.symbol,
-                                "direction": "buy" if order.direction == 1 else "sell",
-                                "volume": order.volume,
-                                "price": order.price,
-                                "status": order.status,
-                                "filled_volume": order.filled_volume,
-                                "filled_price": order.filled_price
+        # 交易失败重试逻辑
+        for attempt in range(max_retries):
+            try:
+                if QMT_AVAILABLE and self.qmt_trader:
+                    # 使用QMT接口下单
+                    order_id = self.qmt_trader.order(
+                        symbol=symbol,
+                        price=price or 0.0,
+                        volume=volume,
+                        direction=1 if direction == "buy" else 0,  # 1: 买入, 0: 卖出
+                        offset=0,  # 0: 开仓
+                        order_type=0  # 0: 限价单
+                    )
+                    
+                    if order_id:
+                        logger.info(f"QMT下单成功: {order_id}")
+                        # 等待订单状态更新
+                        start_time = time.time()
+                        while time.time() - start_time < timeout:
+                            if order_id in self.callback.orders:
+                                order = self.callback.orders[order_id]
+                                self.orders[order_id] = {
+                                    "order_id": order.order_id,
+                                    "symbol": order.symbol,
+                                    "direction": "buy" if order.direction == 1 else "sell",
+                                    "volume": order.volume,
+                                    "price": order.price,
+                                    "status": order.status,
+                                    "filled_volume": order.filled_volume,
+                                    "filled_price": order.filled_price
+                                }
+                                # 更新持仓
+                                if direction == "buy":
+                                    if symbol in self.positions:
+                                        pos = self.positions[symbol]
+                                        total_volume = pos["volume"] + volume
+                                        total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
+                                        pos["volume"] = total_volume
+                                        pos["entry_price"] = total_cost / total_volume
+                                    else:
+                                        self.positions[symbol] = {
+                                            "symbol": symbol,
+                                            "direction": "long",
+                                            "volume": volume,
+                                            "entry_price": price or 0.0,
+                                            "current_price": price or 0.0,
+                                            "unrealized_pnl": 0.0
+                                        }
+                                elif direction == "sell":
+                                    if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
+                                        pos = self.positions[symbol]
+                                        pos["volume"] -= volume
+                                        if pos["volume"] <= 0:
+                                            del self.positions[symbol]
+                                return self.orders[order_id]
+                            time.sleep(0.1)
+                        logger.warning(f"QMT下单超时: {order_id}")
+                        if attempt < max_retries - 1:
+                            logger.info(f"下单超时，{attempt + 1}/{max_retries} 尝试重新下单...")
+                            time.sleep(1)
+                            continue
+                        return None
+                else:
+                    # 模拟下单
+                    order_id = f"stock_order_{int(time.time() * 1000)}"
+                    order = {
+                        "order_id": order_id,
+                        "symbol": symbol,
+                        "direction": direction,
+                        "volume": volume,
+                        "price": price or 0.0,
+                        "status": "filled",
+                        "filled_volume": volume,
+                        "filled_price": price or 0.0
+                    }
+                    
+                    self.orders[order_id] = order
+                    logger.info(f"模拟下单成功: {order_id}, 状态: {order['status']}")
+                    
+                    # 更新持仓
+                    if direction == "buy":
+                        if symbol in self.positions:
+                            pos = self.positions[symbol]
+                            total_volume = pos["volume"] + volume
+                            total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
+                            pos["volume"] = total_volume
+                            pos["entry_price"] = total_cost / total_volume
+                        else:
+                            self.positions[symbol] = {
+                                "symbol": symbol,
+                                "direction": "long",
+                                "volume": volume,
+                                "entry_price": price or 0.0,
+                                "current_price": price or 0.0,
+                                "unrealized_pnl": 0.0
                             }
-                            # 更新持仓
-                            if direction == "buy":
-                                if symbol in self.positions:
-                                    pos = self.positions[symbol]
-                                    total_volume = pos["volume"] + volume
-                                    total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
-                                    pos["volume"] = total_volume
-                                    pos["entry_price"] = total_cost / total_volume
-                                else:
-                                    self.positions[symbol] = {
-                                        "symbol": symbol,
-                                        "direction": "long",
-                                        "volume": volume,
-                                        "entry_price": price or 0.0,
-                                        "current_price": price or 0.0,
-                                        "unrealized_pnl": 0.0
-                                    }
-                            elif direction == "sell":
-                                if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
-                                    pos = self.positions[symbol]
-                                    pos["volume"] -= volume
-                                    if pos["volume"] <= 0:
-                                        del self.positions[symbol]
-                            return self.orders[order_id]
-                        time.sleep(0.1)
-                    logger.warning(f"QMT下单超时: {order_id}")
-                    return None
-            else:
-                # 模拟下单
-                order_id = f"stock_order_{int(time.time() * 1000)}"
-                order = {
-                    "order_id": order_id,
-                    "symbol": symbol,
-                    "direction": direction,
-                    "volume": volume,
-                    "price": price or 0.0,
-                    "status": "filled",
-                    "filled_volume": volume,
-                    "filled_price": price or 0.0
-                }
-                
-                self.orders[order_id] = order
-                logger.info(f"模拟下单成功: {order_id}, 状态: {order['status']}")
-                
-                # 更新持仓
-                if direction == "buy":
-                    if symbol in self.positions:
-                        pos = self.positions[symbol]
-                        total_volume = pos["volume"] + volume
-                        total_cost = pos["volume"] * pos["entry_price"] + volume * (price or 0.0)
-                        pos["volume"] = total_volume
-                        pos["entry_price"] = total_cost / total_volume
-                    else:
-                        self.positions[symbol] = {
-                            "symbol": symbol,
-                            "direction": "long",
-                            "volume": volume,
-                            "entry_price": price or 0.0,
-                            "current_price": price or 0.0,
-                            "unrealized_pnl": 0.0
-                        }
-                elif direction == "sell":
-                    if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
-                        pos = self.positions[symbol]
-                        pos["volume"] -= volume
-                        if pos["volume"] <= 0:
-                            del self.positions[symbol]
-                return order
-        except Exception as e:
-            logger.error(f"下单失败: {e}")
-            return None
+                    elif direction == "sell":
+                        if symbol in self.positions and self.positions[symbol]["volume"] >= volume:
+                            pos = self.positions[symbol]
+                            pos["volume"] -= volume
+                            if pos["volume"] <= 0:
+                                del self.positions[symbol]
+                    return order
+            except Exception as e:
+                logger.error(f"下单失败: {e}")
+                if attempt < max_retries - 1:
+                    logger.info(f"下单失败，{attempt + 1}/{max_retries} 尝试重新下单...")
+                    time.sleep(1)
+                    continue
+                return None
     
     def cancel_order(self, order_id: str, timeout: int = 10):
         """撤单"""
@@ -548,7 +558,6 @@ class StockExecutor:
                     db_account.available_asset = account.get('available', 0.0)
                     db_account.unrealized_pnl = account.get('float_profit', 0.0)
                     db_account.update_time = datetime.now()
-                    db.commit()
             
             # 2. 同步持仓
             positions = self.get_positions()
