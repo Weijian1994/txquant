@@ -1873,22 +1873,23 @@ function toggleAssetVisibility() {
 .error-message {
   background: #fee2e2;
   color: #dc2626;
-  padding: 16px;
-  border-radius: 12px;
-  margin-bottom: 16px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  margin-bottom: 12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
   border: 1px solid #fecaca;
+  min-height: 40px;
 }
 
 .retry-button {
   background: #dc2626;
   color: white;
   border: none;
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 14px;
+  padding: 4px 10px;
+  border-radius: 16px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s;
