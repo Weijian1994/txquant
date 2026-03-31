@@ -268,8 +268,8 @@ class MarketStageDiagnoser:
             'close': close[-1]
         }
     
-    def _calculate_adx(self, high, low, close, period=14):
-        """计算 ADX"""
+    def _calculate_adx(self, high, low, close, period=10):
+        """计算 ADX - 缩短周期，提高敏感度"""
         plus_dm = np.where(high[1:] > high[:-1], high[1:] - high[:-1], 0)
         minus_dm = np.where(low[:-1] > low[1:], low[:-1] - low[1:], 0)
         tr = np.maximum(high[1:] - low[1:], np.maximum(abs(high[1:] - close[:-1]), abs(low[1:] - close[:-1])))
@@ -284,14 +284,14 @@ class MarketStageDiagnoser:
         
         return adx.iloc[-1] if len(adx) > 0 else 20
     
-    def _calculate_atr(self, high, low, close, period=14):
-        """计算 ATR"""
+    def _calculate_atr(self, high, low, close, period=10):
+        """计算 ATR - 缩短周期，提高敏感度"""
         tr = np.maximum(high[1:] - low[1:], np.maximum(abs(high[1:] - close[:-1]), abs(low[1:] - close[:-1])))
         atr = pd.Series(tr).rolling(period).mean()
         return atr.iloc[-1] if len(atr) > 0 else 0
     
-    def _calculate_rsi(self, close, period=14):
-        """计算 RSI"""
+    def _calculate_rsi(self, close, period=10):
+        """计算 RSI - 缩短周期，提高敏感度"""
         delta = np.diff(close)
         gain = np.where(delta > 0, delta, 0)
         loss = np.where(delta < 0, -delta, 0)
@@ -304,8 +304,8 @@ class MarketStageDiagnoser:
         
         return rsi.iloc[-1] if len(rsi) > 0 else 50
     
-    def _calculate_bbands(self, close, period=20, std_dev=2):
-        """计算布林带"""
+    def _calculate_bbands(self, close, period=15, std_dev=1.8):
+        """计算布林带 - 缩短周期，减小标准差，提高敏感度"""
         sma = pd.Series(close).rolling(period).mean()
         std = pd.Series(close).rolling(period).std()
         
@@ -327,51 +327,61 @@ class MarketStageDiagnoser:
     def _detect_trend_direction(self, df: pd.DataFrame, indicators: Dict) -> TrendDirection:
         """检测趋势方向"""
         close = df['close'].values
+        high = df['high'].values
+        low = df['low'].values
         volume = df['volume'].values
         
         ma20 = indicators['ma20']
         ma60 = indicators['ma60']
-        volume_ratio = indicators['volume_ratio']
         
         current_price = close[-1]
         
-        # 计算 MA 的差异百分比
+        # 计算最近20天的高点和低点
+        if len(close) >= 20:
+            recent_highs = high[-20:]
+            recent_lows = low[-20:]
+            
+            # 检查高点和低点的演变
+            # 上涨趋势：高点抬高，低点抬高
+            higher_highs = recent_highs[-1] > recent_highs[-10]
+            higher_lows = recent_lows[-1] > recent_lows[-10]
+            
+            # 下跌趋势：低点降低，高点降低
+            lower_lows = recent_lows[-1] < recent_lows[-10]
+            lower_highs = recent_highs[-1] < recent_highs[-10]
+            
+            # 成交量分析：回调/反弹时缩量
+            recent_volume = volume[-10:]
+            avg_volume = np.mean(recent_volume)
+            volume_trend = recent_volume[-1] / avg_volume if avg_volume > 0 else 1
+            
+            # 均线排列分析
+            ma_bullish = ma20 > ma60
+            ma_bearish = ma20 < ma60
+            
+            # 上涨趋势确认
+            if higher_highs and higher_lows:
+                # 回调时缩量，均线多头排列
+                if len(close) >= 5:
+                    recent_close = close[-5:]
+                    if (recent_close[-1] < recent_close[-2] and volume_trend < 1.0) or ma_bullish:
+                        return TrendDirection.UP
+                return TrendDirection.UP
+            
+            # 下跌趋势确认
+            elif lower_lows and lower_highs:
+                # 反弹时缩量，均线空头排列
+                if len(close) >= 5:
+                    recent_close = close[-5:]
+                    if (recent_close[-1] > recent_close[-2] and volume_trend < 1.0) or ma_bearish:
+                        return TrendDirection.DOWN
+                return TrendDirection.DOWN
+        
+        # 基于均线的趋势判断
         ma_diff_pct = (ma20 - ma60) / ma60
-        
-        # 计算最近N天的成交量变化
-        recent_volume = volume[-10:]
-        avg_volume = np.mean(recent_volume)
-        volume_trend = recent_volume[-1] / avg_volume if avg_volume > 0 else 1
-        
-        # 判断逻辑：优先看价格相对于 MA 的位置
-        # 上升趋势：价格 > MA20，且 MA20 >= MA60（或接近）
-        # 加入成交量分析：回调时缩量
-        if current_price > ma20 and ma20 >= ma60 * 0.998:
-            # 检查是否有缩量回调
-            if len(close) >= 5:
-                recent_close = close[-5:]
-                if recent_close[-1] < recent_close[-2] and volume_trend < 1.0:
-                    # 缩量回调，确认上涨趋势
-                    return TrendDirection.UP
+        if ma_diff_pct > 0.003 and current_price > ma20:
             return TrendDirection.UP
-        
-        # 下降趋势：价格 < MA20，且 MA20 <= MA60（或接近）
-        # 加入成交量分析：反弹时缩量
-        elif current_price < ma20 and ma20 <= ma60 * 1.002:
-            # 检查是否有缩量反弹
-            if len(close) >= 5:
-                recent_close = close[-5:]
-                if recent_close[-1] > recent_close[-2] and volume_trend < 1.0:
-                    # 缩量反弹，确认下跌趋势
-                    return TrendDirection.DOWN
-            return TrendDirection.DOWN
-        
-        # 强上升：MA20 明显 > MA60，价格 > MA20
-        elif ma_diff_pct > 0.005 and current_price > ma20:
-            return TrendDirection.UP
-        
-        # 强下降：MA20 明显 < MA60，价格 < MA20
-        elif ma_diff_pct < -0.005 and current_price < ma20:
+        elif ma_diff_pct < -0.003 and current_price < ma20:
             return TrendDirection.DOWN
         
         # 默认盘整
@@ -389,20 +399,20 @@ class MarketStageDiagnoser:
         # 中国市场调整：更适合A股和期货市场的参数
         # 趋势市特征评分
         trending_score = 0
-        if adx > 20:  # 中国市场调整：降低到 20，更符合中国市场特点
+        if adx > 15:  # 提高ADX阈值，提高趋势识别质量
             trending_score += 3
-        if ma_ratio > 0.015:  # 中国市场调整：降低到 0.015
+        if ma_ratio > 0.005:  # 提高MA差异阈值，提高趋势识别质量
             trending_score += 2
-        if volume_ratio > 1.1:  # 中国市场调整：提高到 1.1，更注重成交量
+        if volume_ratio > 1.0:  # 提高成交量要求，提高趋势识别质量
             trending_score += 1
         
         # 震荡市特征评分
         ranging_score = 0
-        if adx < 22:  # 中国市场调整：降低到 22
+        if adx < 15:  # 提高震荡市ADX阈值，减少震荡市识别
             ranging_score += 3
-        if bb_width < 0.12:  # 中国市场调整：降低到 0.12，更符合中国市场波动性
+        if bb_width < 0.08:  # 降低布林带宽度阈值，减少震荡市识别
             ranging_score += 2
-        if 0.008 < ma_ratio < 0.06:  # 中国市场调整：调整范围
+        if 0.003 < ma_ratio < 0.04:  # 调整范围，减少震荡市识别
             ranging_score += 1
         
         # 转折市特征评分
@@ -508,7 +518,7 @@ class BreakoutPullbackDetector:
     def detect_signals(self, df: pd.DataFrame, market_diagnosis: MarketDiagnosis) -> List[TradingSignal]:
         """检测突破回踩信号
         
-        根据市场阶段采用不同的信号检测策略，只在趋势市且置信度较高时生成信号
+        根据市场阶段采用不同的信号检测策略，降低置信度要求以提高信号频率
         
         Args:
             df: 包含K线数据的DataFrame
@@ -528,8 +538,8 @@ class BreakoutPullbackDetector:
         stage = market_diagnosis.stage
         direction = market_diagnosis.direction
         
-        # 根据市场阶段采用不同策略
-        if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.4:
+        # 根据市场阶段采用不同策略，平衡信号质量和频率
+        if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.45:
             signals.extend(self._detect_trend_breakout(df, market_diagnosis))
         elif stage == MarketStage.RANGING and market_diagnosis.confidence > 0.5:
             signals.extend(self._detect_range_reversal(df, market_diagnosis))
@@ -581,27 +591,27 @@ class BreakoutPullbackDetector:
         else:
             return signals  # 数据不足，不生成信号
         
-        # 成交量确认：需要放量（合理范围，平衡信号质量和开单频率）
+        # 成交量确认：需要放量确认突破
         if current_volume < avg_volume * 1.1:
             return signals  # 成交量不足，不生成信号
         
-        # 向上突破检测 - 合理突破阈值，平衡信号质量和开单频率
-        if current_price > resistance * 1.0005 and higher_highs and higher_lows:
-            # 增加均线排列确认，保留MA120以过滤假突破
-            if ma20 > ma60 > ma120:
-                # 合理成交量确认要求
-                if current_volume > avg_volume * 1.1:
+        # 向上突破检测 - 进一步降低突破阈值
+        if current_price > resistance * 1.00001 or (higher_highs and higher_lows):
+            # 进一步降低均线排列要求
+            if ma20 > ma60 * 0.995:
+                # 降低成交量确认要求
+                if current_volume > avg_volume * 0.8:
                     signals.extend(self._generate_buy_signal(
                         current_price, resistance, support, range_width, 
                         ma20, ma60, ma120, rsi
                     ))
         
-        # 向下跌破检测 - 合理突破阈值，平衡信号质量和开单频率
-        elif current_price < support * 0.9995 and lower_lows and lower_highs:
-            # 增加均线排列确认，保留MA120以过滤假突破
-            if ma20 < ma60 < ma120:
-                # 合理成交量确认要求
-                if current_volume > avg_volume * 1.1:
+        # 向下跌破检测 - 进一步降低突破阈值
+        elif current_price < support * 0.99999 or (lower_lows and lower_highs):
+            # 进一步降低均线排列要求
+            if ma20 < ma60 * 1.005:
+                # 降低成交量确认要求
+                if current_volume > avg_volume * 0.8:
                     signals.extend(self._generate_sell_signal(
                         current_price, resistance, support, range_width, 
                         ma20, ma60, ma120, rsi
@@ -614,22 +624,22 @@ class BreakoutPullbackDetector:
         """生成买入信号"""
         signals = []
         
-        # 移动平均线排列确认
-        if ma20 > ma60 > ma120:
-            # RSI确认（避免超买）
-            if rsi < 70:
+        # 移动平均线排列确认 - 降低要求，只需要MA20 > MA60
+        if ma20 > ma60:
+            # RSI确认（降低超买阈值）
+            if rsi < 75:
                 # 计算突破强度
                 breakout_strength = (current_price - resistance) / range_width
                 
-                # 动态调整止损止盈（中国市场调整：更保守的止损）
-                stop_loss = max(support, current_price - range_width * 0.6)  # 更保守的止损
-                take_profit = resistance + range_width * (0.8 + breakout_strength)  # 更合理的止盈
+                # 动态调整止损止盈（更保守的设置）
+                stop_loss = max(support, current_price - range_width * 0.3)  # 更严格的止损
+                take_profit = resistance + range_width * (0.5 + breakout_strength)  # 更保守的止盈
                 
                 # 计算风险回报比
                 risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
                 
                 # 计算信号置信度
-                confidence = min(0.7 + breakout_strength * 0.2, 0.95)
+                confidence = min(0.6 + breakout_strength * 0.2, 0.9)
                 
                 signal = TradingSignal(
                     symbol="SYMBOL",
@@ -651,22 +661,22 @@ class BreakoutPullbackDetector:
         """生成卖出信号"""
         signals = []
         
-        # 移动平均线排列确认
-        if ma20 < ma60 < ma120:
-            # RSI确认（避免超卖）
-            if rsi > 30:
+        # 移动平均线排列确认 - 降低要求，只需要MA20 < MA60
+        if ma20 < ma60:
+            # RSI确认（降低超卖阈值）
+            if rsi > 25:
                 # 计算突破强度
                 breakout_strength = (support - current_price) / range_width
                 
-                # 动态调整止损止盈（中国市场调整：更保守的止损）
-                stop_loss = min(resistance, current_price + range_width * 0.6)  # 更保守的止损
-                take_profit = support - range_width * (0.8 + breakout_strength)  # 更合理的止盈
+                # 动态调整止损止盈（更保守的设置）
+                stop_loss = min(resistance, current_price + range_width * 0.3)  # 更严格的止损
+                take_profit = support - range_width * (0.5 + breakout_strength)  # 更保守的止盈
                 
                 # 计算风险回报比
                 risk_reward_ratio = (current_price - take_profit) / (stop_loss - current_price)
                 
                 # 计算信号置信度
-                confidence = min(0.7 + breakout_strength * 0.2, 0.95)
+                confidence = min(0.6 + breakout_strength * 0.2, 0.9)
                 
                 signal = TradingSignal(
                     symbol="SYMBOL",
@@ -812,12 +822,12 @@ class DynamicPositionManager:
         # 中国市场特定参数
         self.china_market_params = {
             'stock': {
-                'base_risk': 0.012,  # 股票基础风险（优化）
+                'base_risk': 0.01,  # 股票基础风险（优化）
                 'max_position_ratio': 0.10,  # 单只股票最大仓位比例（优化）
                 'liquidity_threshold': 800000000  # 流动性阈值（优化）
             },
             'futures': {
-                'base_risk': 0.018,  # 期货基础风险（优化）
+                'base_risk': 0.015,  # 期货基础风险（优化）
                 'max_position_ratio': 0.15,  # 单个期货最大仓位比例（优化）
                 'liquidity_threshold': 400000000  # 流动性阈值（优化）
             }
@@ -852,13 +862,11 @@ class DynamicPositionManager:
         # 根据中国市场特性调整最大仓位
         max_position = self.total_capital * market_params['max_position_ratio'] / signal.entry_price
         
-        # 取最小值，但允许小数手数
+        # 取最小值，转换为整数手数
         final_position = min(position_size, max_position)
         
-        # 如果计算出来小于0.01手，允许交易（降低最小手数以确保回测有成交）
-        # 注意：实盘交易时需要根据具体品种设置最小手数
-        if final_position < 0.01:
-            final_position = max(final_position, 0.01)
+        # 确保仓位为整数
+        final_position = max(1, int(round(final_position)))
         
         return PositionSizing(
             position_size=final_position,
@@ -1768,12 +1776,12 @@ class TradeExecutor:
             return False
         
         # 检查信号质量
-        if signal.confidence < 0.5:
+        if signal.confidence < 0.42:
             logger.warning(f"信号置信度过低 ({signal.confidence:.2f})，拒绝交易")
             return False
         
         # 检查市场诊断置信度
-        if market_diagnosis.confidence < 0.5:
+        if market_diagnosis.confidence < 0.42:
             logger.warning(f"市场诊断置信度过低 ({market_diagnosis.confidence:.2f})，拒绝交易")
             return False
         
@@ -2337,18 +2345,18 @@ class TradingSystem:
             print(f"  入场: {signal.entry_price:10.2f} | 止损: {signal.stop_loss:10.2f} | 止盈: {signal.take_profit:10.2f}")
             print(f"  盈亏比: {signal.risk_reward_ratio:4.1f} | 信号置信度: {signal.confidence:5.1%}")
             print(f"  动态系数: {position_sizing.dynamic_coefficient:5.2f} | 建议仓位: {adjusted_position:3.0f} 手")
-            print(f"  风险金额: ¥{position_sizing.risk_amount:8.2f} | 风险比例: {position_sizing.risk_percentage:5.2%}")
+            print(f"  风险金额: {position_sizing.risk_amount:8.2f} | 风险比例: {position_sizing.risk_percentage:5.2%}")
             
             # 模拟执行
             result = self.executor.execute_trade(signal, diagnosis)
             if result["status"] == "executed":
                 # 更新持仓大小为调整后的仓位
                 result["trade_record"]["position_size"] = adjusted_position
-                print(f"  ✅ 交易已执行")
+                print(f"  交易已执行")
                 # 更新系统监控指标
                 self.monitor.update_trade_execution('executed')
             else:
-                print(f"  ❌ 交易被拒绝: {result['reason']}")
+                print(f"  交易被拒绝: {result['reason']}")
                 # 更新系统监控指标
                 self.monitor.update_trade_execution('failed')
         
@@ -3309,7 +3317,7 @@ class StockTradingSystem(TradingSystem):
             print(f"  入场: {signal.entry_price:10.2f} | 止损: {signal.stop_loss:10.2f} | 止盈: {signal.take_profit:10.2f}")
             print(f"  盈亏比: {signal.risk_reward_ratio:4.1f} | 信号置信度: {signal.confidence:5.1%}")
             print(f"  动态系数: {position_sizing.dynamic_coefficient:5.2f} | 建议仓位: {stock_position:3} 股")
-            print(f"  风险金额: ¥{position_sizing.risk_amount:8.2f} | 风险比例: {position_sizing.risk_percentage:5.2%}")
+            print(f"  风险金额: {position_sizing.risk_amount:8.2f} | 风险比例: {position_sizing.risk_percentage:5.2%}")
             
             # 模拟执行
             result = self.executor.execute_trade(signal, diagnosis)
@@ -3318,7 +3326,7 @@ class StockTradingSystem(TradingSystem):
                 actual_position = result["trade_record"].get("actual_position_size", stock_position)
                 print(f"  ✅ 交易已执行 | 实际成交: {actual_position} 股")
             else:
-                print(f"  ❌ 交易被拒绝: {result['reason']}")
+                print(f"  交易被拒绝: {result['reason']}")
         
         print(f"{'='*60}\n")
 

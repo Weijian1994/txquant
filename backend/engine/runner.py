@@ -195,10 +195,10 @@ def execute_strategy_with_trading_system(
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        # 获取K线数据 - 使用TQSDK格式的合约代码，改为5分钟周期以提高信号频率
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*5, data_length=300)
+        # 获取K线数据 - 使用TQSDK格式的合约代码，改为1分钟周期以提高信号频率
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=600)
         
-        if len(klines) < 60:
+        if len(klines) < 120:
             logger.warning(f"K线数据不足: {symbol}")
             return None
         
@@ -359,7 +359,7 @@ def execute_strategy_with_trading_system(
                 if len(klines) > 0:
                     current_price = klines['close'][-1]
                     # 模拟环境中手动注入 current_price
-                    if mode == 'sim' and current_price == 0:
+                    if symbol_config.get('mode') == 'sim' and current_price == 0:
                         current_price = system.executor.positions[tqsdk_symbol]['entry_price'] # 兜底
                     
                     # 监控止盈止损
