@@ -581,27 +581,27 @@ class BreakoutPullbackDetector:
         else:
             return signals  # 数据不足，不生成信号
         
-        # 成交量确认：需要放量（中国市场调整：更注重成交量）
-        if current_volume < avg_volume * 1.3:
+        # 成交量确认：需要放量（合理范围，平衡信号质量和开单频率）
+        if current_volume < avg_volume * 1.1:
             return signals  # 成交量不足，不生成信号
         
-        # 向上突破检测 - 中国市场调整：更符合A股特点，降低突破阈值
-        if current_price > resistance * 1.001 and higher_highs and higher_lows:
-            # 增加均线排列确认
+        # 向上突破检测 - 合理突破阈值，平衡信号质量和开单频率
+        if current_price > resistance * 1.0005 and higher_highs and higher_lows:
+            # 增加均线排列确认，保留MA120以过滤假突破
             if ma20 > ma60 > ma120:
-                # 增加成交量确认
-                if current_volume > avg_volume * 1.5:
+                # 合理成交量确认要求
+                if current_volume > avg_volume * 1.1:
                     signals.extend(self._generate_buy_signal(
                         current_price, resistance, support, range_width, 
                         ma20, ma60, ma120, rsi
                     ))
         
-        # 向下跌破检测 - 中国市场调整：更符合A股特点，降低突破阈值
-        elif current_price < support * 0.999 and lower_lows and lower_highs:
-            # 增加均线排列确认
+        # 向下跌破检测 - 合理突破阈值，平衡信号质量和开单频率
+        elif current_price < support * 0.9995 and lower_lows and lower_highs:
+            # 增加均线排列确认，保留MA120以过滤假突破
             if ma20 < ma60 < ma120:
-                # 增加成交量确认
-                if current_volume > avg_volume * 1.5:
+                # 合理成交量确认要求
+                if current_volume > avg_volume * 1.1:
                     signals.extend(self._generate_sell_signal(
                         current_price, resistance, support, range_width, 
                         ma20, ma60, ma120, rsi

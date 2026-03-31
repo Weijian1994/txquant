@@ -15,11 +15,14 @@ if sys.platform.startswith('win'):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
-# 添加项目根目录到 Python 路径
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# 添加项目根目录和 backend 目录到 Python 路径
+backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+project_root = os.path.dirname(backend_dir)
+sys.path.append(project_root)
+sys.path.append(backend_dir)
 
 # 确保使用正确的数据库配置
-db_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'txquant.db')
+db_path = os.path.join(backend_dir, 'txquant.db')
 os.environ['DATABASE_URL'] = f'sqlite:///{db_path}'
 
 from app.db import get_db
@@ -155,7 +158,7 @@ def format_tqsdk_symbol(symbol: str) -> str:
 
 
 # 导入风控管理器
-from .risk_manager import get_risk_manager
+from engine.risk_manager import get_risk_manager
 
 # 延迟导入推送服务
 push_service = None
@@ -192,8 +195,8 @@ def execute_strategy_with_trading_system(
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        # 获取K线数据 - 使用TQSDK格式的合约代码
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*15, data_length=200)
+        # 获取K线数据 - 使用TQSDK格式的合约代码，改为5分钟周期以提高信号频率
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60*5, data_length=300)
         
         if len(klines) < 60:
             logger.warning(f"K线数据不足: {symbol}")
