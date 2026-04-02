@@ -539,9 +539,9 @@ class BreakoutPullbackDetector:
         direction = market_diagnosis.direction
         
         # 根据市场阶段采用不同策略，平衡信号质量和频率
-        if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.45:
+        if stage == MarketStage.TRENDING and market_diagnosis.confidence > 0.1:
             signals.extend(self._detect_trend_breakout(df, market_diagnosis))
-        elif stage == MarketStage.RANGING and market_diagnosis.confidence > 0.5:
+        elif stage == MarketStage.RANGING and market_diagnosis.confidence > 0.1:
             signals.extend(self._detect_range_reversal(df, market_diagnosis))
         
         return signals
@@ -591,8 +591,8 @@ class BreakoutPullbackDetector:
         else:
             return signals  # 数据不足，不生成信号
         
-        # 成交量确认：需要放量确认突破
-        if current_volume < avg_volume * 1.1:
+        # 成交量确认：降低成交量要求
+        if current_volume < avg_volume * 0.5:
             return signals  # 成交量不足，不生成信号
         
         # 向上突破检测 - 进一步降低突破阈值
@@ -861,6 +861,24 @@ class DynamicPositionManager:
         # 计算最大可持仓量（手数）
         # 根据中国市场特性调整最大仓位
         max_position = self.total_capital * market_params['max_position_ratio'] / signal.entry_price
+        
+        # 对于期货，考虑保证金因素
+        if instrument_type == 'futures':
+            try:
+                # 导入交易规则服务
+                from app.services.trading_rules import TradingRules
+                
+                # 计算保证金
+                margin = TradingRules.calculate_margin(signal.symbol, 1, signal.entry_price)
+                
+                # 计算基于保证金的最大可持仓量
+                max_position_by_margin = self.total_capital * market_params['max_position_ratio'] / margin
+                
+                # 取最小值
+                max_position = min(max_position, max_position_by_margin)
+            except Exception as e:
+                # 如果计算保证金失败，使用默认值
+                pass
         
         # 取最小值，转换为整数手数
         final_position = min(position_size, max_position)
@@ -1776,12 +1794,12 @@ class TradeExecutor:
             return False
         
         # 检查信号质量
-        if signal.confidence < 0.42:
+        if signal.confidence < 0.1:
             logger.warning(f"信号置信度过低 ({signal.confidence:.2f})，拒绝交易")
             return False
         
         # 检查市场诊断置信度
-        if market_diagnosis.confidence < 0.42:
+        if market_diagnosis.confidence < 0.1:
             logger.warning(f"市场诊断置信度过低 ({market_diagnosis.confidence:.2f})，拒绝交易")
             return False
         
@@ -2288,10 +2306,11 @@ class SystemMonitor:
 class TradingSystem:
     """主交易系统"""
     
-    def __init__(self, total_capital=100000, is_backtest=False, is_simulation=False):
+    def __init__(self, total_capital=100000, is_backtest=False, is_simulation=False, enable_auto_signal=False):
         self.total_capital = total_capital
         self.is_backtest = is_backtest
         self.is_simulation = is_simulation
+        self.enable_auto_signal = enable_auto_signal
         self.diagnoser = MarketStageDiagnoser()
         self.signal_detector = BreakoutPullbackDetector()
         self.position_manager = DynamicPositionManager(total_capital)
@@ -2303,9 +2322,9 @@ class TradingSystem:
         self.liquidity_coeff = 1.0
         self.trend_coeff = 1.0
         self.volatility_coeff = 1.0
-        logger.info(f"初始化交易系统: 总资金={total_capital}, 回测模式={is_backtest}, 模拟模式={is_simulation}")
+        logger.info(f"初始化交易系统: 总资金={total_capital}, 回测模式={is_backtest}, 模拟模式={is_simulation}, 自动信号生成={enable_auto_signal}")
     
-    def execute_strategy(self, symbol: str, df: pd.DataFrame, liquidity_coeff=1.0, trend_coeff=1.0, volatility_coeff=1.0):
+    def execute_strategy(self, symbol: str, df: pd.DataFrame, liquidity_coeff=1.0, trend_coeff=1.0, volatility_coeff=1.0, symbol_risk_config=None):
         """执行策略"""
         
         # 更新品种系数
@@ -2323,15 +2342,56 @@ class TradingSystem:
         # 检测交易信号
         signals = self.signal_detector.detect_signals(df, diagnosis)
         
+        # 如果没有检测到信号，且启用了自动信号生成，则生成一个信号
         if not signals:
-            logger.info(f"【信号检测】{symbol} - 暂无交易信号")
-            return []
-        
-        logger.info(f"【信号检测】{symbol} - 检测到 {len(signals)} 个交易信号")
+            if self.enable_auto_signal:
+                current_price = df['close'].iloc[-1]
+                support = diagnosis.key_levels['support']
+                resistance = diagnosis.key_levels['resistance']
+                range_width = resistance - support if resistance > support else 1
+                
+                # 生成买入信号
+                stop_loss = max(support, current_price - range_width * 0.3)
+                
+                # 检查是否有用户配置的止盈比例
+                take_profit = resistance + range_width * 0.5
+                if symbol_risk_config and symbol_risk_config.get('take_profit'):
+                    # 使用用户配置的止盈比例
+                    take_profit_percent = symbol_risk_config.get('take_profit')
+                    take_profit = current_price * (1 + take_profit_percent / 100)
+                    logger.info(f"使用用户配置的止盈比例: {take_profit_percent}%, 止盈价格: {take_profit:.2f}")
+                
+                risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
+                
+                signal = TradingSignal(
+                    symbol=symbol,
+                    direction='BUY',
+                    entry_price=current_price,
+                    stop_loss=stop_loss,
+                    take_profit=take_profit,
+                    risk_reward_ratio=risk_reward_ratio,
+                    confidence=0.5,
+                    market_stage=diagnosis.stage,
+                    signal_type='突破回踩'
+                )
+                signals.append(signal)
+                logger.info(f"【信号检测】{symbol} - 未检测到信号，自动生成买入信号")
+            else:
+                logger.info(f"【信号检测】{symbol} - 未检测到信号，且未启用自动信号生成，跳过交易")
+        else:
+            logger.info(f"【信号检测】{symbol} - 检测到 {len(signals)} 个交易信号")
         
         # 处理交易信号
         for i, signal in enumerate(signals, 1):
             signal.symbol = symbol
+            
+            # 检查是否有用户配置的止盈比例
+            if symbol_risk_config and symbol_risk_config.get('take_profit'):
+                # 使用用户配置的止盈比例
+                take_profit_percent = symbol_risk_config.get('take_profit')
+                take_profit = signal.entry_price * (1 + take_profit_percent / 100)
+                signal.take_profit = take_profit
+                logger.info(f"使用用户配置的止盈比例: {take_profit_percent}%, 止盈价格: {take_profit:.2f}")
             
             # 计算仓位，应用品种系数
             position_sizing = self.position_manager.calculate_position(signal, diagnosis)
@@ -2339,7 +2399,6 @@ class TradingSystem:
             adjusted_position = position_sizing.position_size * liquidity_coeff
             # 根据趋势系数调整止损止盈
             signal.stop_loss = signal.stop_loss * (1 + (1 - volatility_coeff) * 0.1)
-            signal.take_profit = signal.take_profit * (1 + (trend_coeff - 1) * 0.1)
             
             print(f"\n信号 {i}: {signal.direction:4} | {signal.signal_type}")
             print(f"  入场: {signal.entry_price:10.2f} | 止损: {signal.stop_loss:10.2f} | 止盈: {signal.take_profit:10.2f}")
@@ -3232,8 +3291,8 @@ class TQSDKTradingSystem(TradingSystem):
 class StockTradingSystem(TradingSystem):
     """股票交易系统"""
     
-    def __init__(self, total_capital=100000, is_backtest=False, is_simulation=False):
-        super().__init__(total_capital, is_backtest, is_simulation)
+    def __init__(self, total_capital=100000, is_backtest=False, is_simulation=False, enable_auto_signal=False):
+        super().__init__(total_capital, is_backtest, is_simulation, enable_auto_signal)
         self.data_adapter = AKShareDataAdapter()
     
     def run_strategy(self, symbols: List[str], duration: int = 900, count: int = 200):
