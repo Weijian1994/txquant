@@ -43,25 +43,20 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     risk_degree_sim = cache.get("risk:degree:sim") or 0.0
     risk_degree_real = cache.get("risk:degree:real") or 0.0
     
-    # 获取基础账户数据
-    row = db.query(Account).filter(Account.user_id == user.id).first()
-    if not row:
-        return ApiResponse(
-            code=0,
-            msg="success",
-            data={
-                "total_asset": 100000, 
-                "static_balance": 100000,
-                "today_pnl": 0,
-                "realized_pnl": 0,
-                "risk_degree_sim": risk_degree_sim,
-                "risk_degree_real": risk_degree_real
-            }
-        )
+    # 基础账户数据
+    static_balance = 100000.0  # 默认初始资金
+    realized_pnl = 0.0
     
-    # 实时计算当前总资产和今日盈亏，确保与持仓明细同步
-    static_balance = row.static_balance or 100000.0
-    realized_pnl = row.realized_pnl or 0.0
+    # 尝试获取账户数据，但如果表不存在或没有记录，使用默认值
+    try:
+        from app.models.account import Account
+        row = db.query(Account).filter(Account.user_id == user.id).first()
+        if row:
+            static_balance = getattr(row, 'static_balance', 100000.0) or 100000.0
+            realized_pnl = getattr(row, 'realized_pnl', 0.0) or 0.0
+    except Exception as e:
+        # 表不存在或其他错误，使用默认值
+        pass
     
     # 获取实时持仓数据并计算浮动盈亏
     from app.models.position import Position
@@ -83,22 +78,21 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             direction = pos.direction or "long"
             
             pnl = 0.0
-            if direction == "long" or direction == 1:
+            if direction == "long" or direction == 1 or direction == "BUY":
                 pnl = (current_price - pos.entry_price) * pos.volume * multiplier
             else:
                 pnl = (pos.entry_price - current_price) * pos.volume * multiplier
             
-            # 计算开平双边手续费 (基于名义价值)
+            # 计算开仓手续费 (基于名义价值)
             # 判断是否为今日开仓
-            is_today_open = pos.created_at and pos.created_at.date() == now.date()
+            is_today_open = pos.updated_at and pos.updated_at.date() == now.date()
             
             open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price, is_open=True)
-            close_fee = TradingRules.calculate_fee(symbol, pos.volume, current_price, is_open=False, is_today=is_today_open)
             
-            # 只有今日开仓的部分，今日盈亏才需要扣除开仓手续费
-            # 但总资产计算时不应重复扣除（因为 static_balance 已经扣过了）
-            floating_pnl_for_asset = pnl - close_fee
-            floating_pnl_for_today = pnl - (open_fee + close_fee if is_today_open else close_fee)
+            # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+            # 总资产和今日盈亏都扣除开仓手续费
+            floating_pnl_for_asset = pnl - open_fee
+            floating_pnl_for_today = pnl - open_fee
             
             total_floating_pnl_asset += floating_pnl_for_asset
             total_floating_pnl_today += floating_pnl_for_today

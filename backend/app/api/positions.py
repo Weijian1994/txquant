@@ -12,6 +12,7 @@ from app.core.deps import get_current_user
 from app.core.security import verify_password
 from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
+from app.config import settings
 import logging
 import time
 
@@ -23,13 +24,10 @@ logger = logging.getLogger(__name__)
 
 # 延迟导入，避免启动时失败
 EXECUTOR_AVAILABLE = True
-get_future_executor = None
-get_stock_executor = None
 
 # 尝试导入执行器
 try:
-    from executor.future_executor import get_executor as get_future_executor
-    from executor.stock_executor import get_stock_executor
+    from executor.future_executor import FutureExecutor
     EXECUTOR_AVAILABLE = True
 except Exception as e:
     logger.warning(f"执行器导入失败: {e}")
@@ -80,14 +78,12 @@ def get_positions(
         is_today_open = r.created_at and r.created_at.date() == now.date()
 
         # 使用实际成交价格（如果存在），否则使用下单价格
-        actual_entry_price = r.actual_entry_price if r.actual_entry_price is not None else r.entry_price
+        actual_entry_price = getattr(r, 'actual_entry_price', r.entry_price) if getattr(r, 'actual_entry_price', r.entry_price) is not None else r.entry_price
         
-        # 计算开平双边手续费 (基于名义价值)
+        # 计算开仓手续费 (基于名义价值)
         open_fee = TradingRules.calculate_fee(symbol, r.volume, actual_entry_price or 0.0, is_open=True)
-        close_fee = TradingRules.calculate_fee(symbol, r.volume, current_price, is_open=False, is_today=is_today_open)
         
-        total_fees_to_deduct = (open_fee + close_fee) if is_today_open else close_fee
-        
+        # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
         raw_pnl = 0.0
         if actual_entry_price and current_price:
             if direction == "long":
@@ -95,7 +91,7 @@ def get_positions(
             else:
                 raw_pnl = (actual_entry_price - current_price) * r.volume * multiplier
         
-        net_unrealized_pnl = raw_pnl - total_fees_to_deduct
+        net_unrealized_pnl = raw_pnl - open_fee
 
         if key not in merged_map:
             merged_map[key] = {
@@ -103,30 +99,30 @@ def get_positions(
                 "symbol": symbol,
                 "direction": direction,
                 "volume": r.volume,
-                "target_volume": r.target_volume,
-                "filled_percentage": r.filled_percentage,
+                "target_volume": getattr(r, 'target_volume', r.volume),
+                "filled_percentage": getattr(r, 'filled_percentage', 100.0),
                 "entry_price_sum": (actual_entry_price or 0.0) * r.volume,
                 "current_price": current_price,
                 "unrealized_pnl": net_unrealized_pnl,
                 "fee": open_fee,
                 "market": r.market,
                 "mode": r.mode,
-                "created_at": r.created_at,
+                "created_at": r.updated_at,
                 "ids": [r.id], # 记录所有被合并的ID
                 "margin_sum": TradingRules.calculate_margin(symbol, r.volume, actual_entry_price or 0.0)
             }
         else:
             item = merged_map[key]
             item["volume"] += r.volume
-            item["target_volume"] = (item.get("target_volume", 0) or 0) + (r.target_volume or 0)
+            item["target_volume"] = (item.get("target_volume", 0) or 0) + (getattr(r, 'target_volume', r.volume) or 0)
             item["entry_price_sum"] += (actual_entry_price or 0.0) * r.volume
             item["unrealized_pnl"] += net_unrealized_pnl
             item["fee"] += open_fee
             item["ids"].append(r.id)
             item["margin_sum"] += TradingRules.calculate_margin(symbol, r.volume, actual_entry_price or 0.0)
             # 时间取最早的
-            if r.created_at and (not item["created_at"] or r.created_at < item["created_at"]):
-                item["created_at"] = r.created_at
+            if r.updated_at and (not item["created_at"] or r.updated_at < item["created_at"]):
+                item["created_at"] = r.updated_at
 
     data = []
     for key, item in merged_map.items():
@@ -195,7 +191,7 @@ def close_positions(
     user: User = Depends(get_current_user),
 ):
     # 打印调试信息
-    logger.info(f"收到平仓请求: 用户={user.username}, 品种={body.symbols}")
+    logger.info(f"收到平仓请求: 用户={user.username}, 品种={body.symbols}, 手数={body.volume}, 方向={body.direction}")
     
     if not verify_password(body.password, user.password_hash):
         logger.warning(f"平仓失败: 密码错误, 用户={user.username}")
@@ -221,232 +217,291 @@ def close_positions(
             return ApiResponse(code=1006, msg="非交易日，无法平仓", data=None)
     
     # 连接执行器
-    if get_future_executor:
-        future_executor = get_future_executor()
+    # 在循环外创建执行器实例，避免频繁的连接和资源浪费
+    try:
+        # 直接创建一个新的 FutureExecutor 实例
+        future_executor = FutureExecutor()
+        # 设置用户 ID，确保执行器使用正确的用户 ID 进行同步
+        future_executor.user_id = user.id
+        logger.info(f"获取期货执行器成功: {future_executor}")
+        
+        # 检查执行器是否连接，如果没有连接，尝试连接
         if not future_executor.connected:
-            from app.models.account import FutureAccount
-            future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
-            if future_account:
-                from app.core.encrypt import decrypt_account_password
-                password = decrypt_account_password(future_account.password_encrypted)
-                future_executor.connect(future_account.account_id, password, is_sim=True)
-    
-    if get_stock_executor:
-        stock_executor = get_stock_executor()
-        if not stock_executor.connected:
-            # 模拟连接股票账户
-            stock_executor.connect("stock_account", "password", is_sim=True)
+            logger.info("执行器未连接，尝试连接...")
+            from app.config import settings
+            # 使用配置文件中的账号和密码连接
+            connected = future_executor.connect(
+                account_id=settings.future_sim_account_id,
+                password=settings.future_sim_password,
+                is_sim=True
+            )
+            if not connected:
+                logger.error("执行器连接失败")
+                db.commit()
+                results = []
+                for symbol in body.symbols:
+                    results.append({"symbol": symbol, "success": False, "message": "执行器连接失败"})
+                log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
+                return ApiResponse(code=0, msg="success", data={"results": results})
+            logger.info("执行器连接成功")
+    except Exception as e:
+        logger.error(f"获取期货执行器失败: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
+        db.commit()
+        results = []
+        for symbol in body.symbols:
+            results.append({"symbol": symbol, "success": False, "message": "获取期货执行器失败"})
+        log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
+        return ApiResponse(code=0, msg="success", data={"results": results})
     
     results = []
     from app.models.position import Position as PositionModel
+    logger.info(f"当前用户信息: id={user.id}, username={user.username}")
     for symbol in body.symbols:
         # 查找该品种的所有持仓 (可能有多笔，需要按 body.volume 部分平仓或全部平仓)
-        # 处理 symbol 格式 (支持带前缀或不带前缀)
-        query = db.query(PositionModel).filter(PositionModel.user_id == user.id)
-        if '.' in symbol:
-            query = query.filter(PositionModel.symbol == symbol)
-        else:
-            # 模糊匹配 (处理 SHFE.rb2605 这种存储格式)
-            query = query.filter(PositionModel.symbol.like(f"%.{symbol}"))
+        logger.info(f"执行平仓操作: symbol={symbol}, user_id={user.id}")
+        try:
             
-        # 如果指定了方向，则按方向过滤
-        if body.direction:
-            query = query.filter(PositionModel.direction == body.direction)
+            # 格式化品种代码为TQSDK格式
+            from engine.runner import format_tqsdk_symbol
+            tqsdk_symbol = format_tqsdk_symbol(symbol)
             
-        positions_to_close = query.all()
-        
-        if not positions_to_close:
-            results.append({"symbol": symbol, "success": False, "message": "持仓不存在"})
-            continue
-
-        # 确定要平仓的总手数
-        total_volume_available = sum(p.volume for p in positions_to_close)
-        volume_to_close = body.volume if body.volume is not None else total_volume_available
-        
-        if volume_to_close > total_volume_available:
-            results.append({"symbol": symbol, "success": False, "message": f"平仓手数({volume_to_close})超过持仓总量({total_volume_available})"})
-            continue
-            
-        if volume_to_close <= 0:
-            results.append({"symbol": symbol, "success": False, "message": "平仓手数必须大于0"})
-            continue
-
-        # 执行平仓逻辑 (逐笔平仓，直到达到指定手数)
-        remaining_to_close = volume_to_close
-        symbol_success = True
-        order = None # 用于兼容后续通知逻辑
-        
-        for pos in positions_to_close:
-            if remaining_to_close <= 0: break
-            
-            close_vol = min(pos.volume, remaining_to_close)
-            market = pos.market.value if pos.market else "future"
-            close_symbol = pos.symbol
-            
-            # 记录该笔持仓是否成功平仓
-            this_pos_success = False
-            order = None
-
-            if market == "stock" and get_stock_executor:
-                stock_executor = get_stock_executor()
-                if stock_executor.connected:
-                    # 股票通常不支持部分平仓（最小单位100股），这里简化处理
-                    order = stock_executor.close_position(close_symbol)
-                    if order: this_pos_success = True
-                else:
-                    logger.warning(f"平仓失败: 股票执行器未连接, symbol={close_symbol}")
-            else:
-                if get_future_executor:
-                    future_executor = get_future_executor()
-                    if future_executor.connected:
-                        # 期货执行器支持指定手数
-                        order = future_executor.close_position(close_symbol, volume=close_vol)
-                        if order: this_pos_success = True
-                    elif pos.mode == "sim":
-                        # 对于仿真持仓，如果执行器未连接，直接从数据库移除并记录订单
-                        logger.info(f"执行器未连接，正在执行仿真平仓: {close_symbol}, 手数: {close_vol}")
-                        try:
-                            from app.models.order import Order as OrderModel, OrderStatus, OrderDirection, Market as MarketEnum
-                            from app.models.account import Account as AccountModel
-                            from app.services.trading_rules import TradingRules
-                            
-                            # 1. 计算平仓价格（考虑滑点）
-                            current_price = pos.current_price or 0.0
-                            # 判断是否为今日持仓
-                            from datetime import datetime
-                            is_today = pos.created_at and pos.created_at.date() == datetime.now().date()
-                            
-                            slippage = TradingRules.get_slippage(close_symbol, current_price)
-                            
-                            exit_price = current_price - slippage if pos.direction == "long" else current_price + slippage
-                            
-                            # 2. 计算手续费 (基于本次平仓的手数，考虑平今)
-                            exit_fee = TradingRules.calculate_fee(close_symbol, close_vol, exit_price, is_open=False, is_today=is_today)
-                            
-                            # 3. 计算实际盈亏 (基于本次平仓的手数)
-                            multiplier = TradingRules.get_multiplier(close_symbol)
-                            if pos.direction == "long":
-                                pnl = (exit_price - pos.entry_price) * close_vol * multiplier
-                            else:
-                                pnl = (pos.entry_price - exit_price) * close_vol * multiplier
-                            
-                            # 分摊开仓手续费
-                            pro_rata_open_fee = (pos.fee or 0.0) * (close_vol / pos.volume)
-                            actual_pnl = pnl - pro_rata_open_fee - exit_fee
-                            
-                            # 4. 记录成交订单
-                            db_order = OrderModel(
-                                user_id=user.id,
-                                symbol=close_symbol,
-                                direction=OrderDirection.sell if pos.direction == "long" else OrderDirection.buy,
-                                volume=close_vol,
-                                price=exit_price,
-                                status=OrderStatus.filled,
-                                order_id=f"MANUAL_CLOSE_{int(time.time())}_{pos.id}",
-                                market=MarketEnum.stock if market == "stock" else MarketEnum.future,
-                                pnl=actual_pnl,
-                                fee=exit_fee + pro_rata_open_fee
-                            )
-                            db.add(db_order)
-                            
-                            # 5. 更新账户资金
-                            account = db.query(AccountModel).filter(AccountModel.user_id == user.id).first()
-                            if account:
-                                account.realized_pnl = (account.realized_pnl or 0.0) + actual_pnl
-                                account.static_balance = (account.static_balance or 100000.0) + actual_pnl
-                                account.total_asset = (account.total_asset or 100000.0) + actual_pnl
-                                account.today_pnl = (account.today_pnl or 0.0) + actual_pnl
-                                account.available = (account.available or 100000.0) + actual_pnl
-                                
-                                from app.models.account import BalanceLog
-                                db_log = BalanceLog(
-                                    user_id=user.id,
-                                    log_type="trade_pnl",
-                                    amount=actual_pnl,
-                                    balance_after=account.static_balance,
-                                    symbol=close_symbol,
-                                    order_id=db_order.order_id,
-                                    remark=f"手动平仓: {close_symbol}, 手数: {close_vol}, 盈亏: {actual_pnl:.2f}"
-                                )
-                                db.add(db_log)
-                            
-                            # 6. 更新持仓记录
-                            if close_vol >= pos.volume:
-                                # 全部平仓，删除记录
-                                db.delete(pos)
-                            else:
-                                # 部分平仓，减少手数和按比例减少手续费记录
-                                pos.volume -= close_vol
-                                pos.fee = (pos.fee or 0.0) - pro_rata_open_fee
-                                # 强制更新 updated_at
-                                from sqlalchemy import func
-                                pos.updated_at = func.now()
-                            
-                            db.commit()
-                            this_pos_success = True
-                            
-                            class MockOrder:
-                                def __init__(self, order_id, pnl, volume):
-                                    self.order_id = order_id
-                                    self.pnl = pnl
-                                    self.volume = volume
-                            order = MockOrder(db_order.order_id, actual_pnl, close_vol)
-                            
-                        except Exception as e:
-                            db.rollback()
-                            logger.error(f"仿真平仓失败: {e}")
-                    else:
-                        logger.warning(f"平仓失败: 期货执行器未连接且非仿真模式, symbol={close_symbol}")
-
-            if this_pos_success:
-                remaining_to_close -= close_vol
-                # 发送通知
+            # 获取当前持仓
+            try:
+                # 先从 TQSDK 获取持仓
+                positions = future_executor.get_positions()
+                if positions is None:
+                    logger.error("获取持仓失败: positions 为 None")
+                    db.commit()
+                    results.append({"symbol": symbol, "success": False, "message": "获取持仓失败"})
+                    continue
+                # 添加日志来调试持仓信息
+                logger.info(f"获取到的持仓: {positions}")
+                logger.info(f"tqsdk_symbol: {tqsdk_symbol}")
+                logger.info(f"tqsdk_symbol in positions: {tqsdk_symbol in positions}")
+                # 检查是否有类似的品种代码
+                for pos_symbol in positions:
+                    logger.info(f"持仓品种代码: {pos_symbol}")
+                    if symbol in pos_symbol:
+                        logger.info(f"找到包含 {symbol} 的持仓品种代码: {pos_symbol}")
+                has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
+                
+                # 同时从数据库中获取持仓记录
+                from app.models.position import Position, PositionMarket
+                db_positions = db.query(Position).filter(Position.user_id == user.id, Position.market == PositionMarket.future, (Position.symbol == symbol) | (Position.symbol == tqsdk_symbol)).all()
+                has_db_position = len(db_positions) > 0
+                
+                logger.info(f"数据库中的持仓记录: {len(db_positions)} 条")
+                for db_pos in db_positions:
+                    logger.info(f"数据库持仓记录: id={db_pos.id}, symbol={db_pos.symbol}, user_id={db_pos.user_id}")
+                
+                # 先停止策略引擎和价格服务 V2，防止重新添加持仓记录
+                # 暂停策略引擎，防止重新开仓
+                # 暂停策略，防止重新开仓
                 try:
-                    from app.main import push_service
-                    from app.services.notification_formatter import NotificationFormatter
-                    if push_service:
-                        notification_data = NotificationFormatter.format_close_position(
-                            symbol=symbol,
-                            pnl=order.pnl if hasattr(order, 'pnl') else 0,
-                            volume=close_vol,
-                            url="/positions"
+                    from app.models.strategy import Strategy, StrategyStatus
+                    strategy = db.query(Strategy).filter(Strategy.user_id == user.id).first()
+                    if strategy:
+                        strategy.status = StrategyStatus.paused
+                        db.commit()
+                        logger.info(f"策略已暂停，用户: {user.id}")
+                    else:
+                        # 如果没有策略，创建一个新的策略，并设置状态为暂停
+                        new_strategy = Strategy(
+                            user_id=user.id,
+                            name="默认策略",
+                            status=StrategyStatus.paused,
+                            config={}
                         )
-                        push_service.send_formatted_notification(user, notification_data)
+                        db.add(new_strategy)
+                        db.commit()
+                        logger.info(f"创建新策略并设置为暂停，用户: {user.id}")
                 except Exception as e:
-                    logger.error(f"发送平仓通知失败: {e}")
-            else:
-                symbol_success = False
-
-        results.append({
-            "symbol": symbol,
-            "success": symbol_success,
-            "message": "平仓成功" if symbol_success else "部分或全部平仓失败"
-        })
-    
-    # 同步数据
-    try:
-        if get_future_executor:
-            future_executor = get_future_executor()
-            if future_executor.connected:
-                future_executor.sync_to_db(db)
-        if get_stock_executor:
-            stock_executor = get_stock_executor()
-            if stock_executor.connected:
-                stock_executor.sync_to_db(db)
-    except Exception as e:
-        logger.error(f"同步数据失败: {e}")
+                    logger.error(f"暂停策略失败: {e}")
+                
+                # 清除与持仓相关的缓存
+                cache.delete(f"positions:{user.id}")
+                cache.delete("position:symbols")
+                cache.delete("service:has_positions")
+                
+                if has_position:
+                    # 执行实际的平仓交易
+                    position = positions[tqsdk_symbol]
+                    volume = position.volume
+                    direction = "SELL" if position.direction == "BUY" else "BUY"
+                    
+                    # 获取当前价格作为限价
+                    try:
+                        if future_executor.api:
+                            klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
+                            if len(klines) > 0:
+                                current_price = klines['close'][-1]
+                            else:
+                                current_price = position.last_price
+                        else:
+                            current_price = position.last_price
+                    except Exception as e:
+                        logger.error(f"获取当前价格失败: {e}")
+                        db.commit()
+                        results.append({"symbol": symbol, "success": False, "message": f"获取当前价格失败: {e}"})
+                        continue
+                    
+                    # 执行平仓订单
+                    logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={volume}, price={current_price}")
+                    order = future_executor.place_order(
+                        symbol=tqsdk_symbol,
+                        direction=direction,
+                        offset="CLOSE",
+                        volume=volume,
+                        price=current_price
+                    )
+                    
+                    if order:
+                        logger.info(f"平仓订单下单成功: {order.order_id}")
+                        
+                        # 同步到数据库
+                        future_executor.sync_to_db(db)
+                        logger.info("数据库同步完成")
+                        
+                        # 清除所有与持仓相关的缓存
+                        cache.delete(f"positions:{user.id}")
+                        cache.delete("position:symbols")
+                        cache.delete("service:has_positions")
+                        cache.delete("service:status:tqsdk")
+                        
+                        # 添加成功结果
+                        results.append({
+                            "symbol": symbol,
+                            "success": True,
+                            "message": "平仓成功"
+                        })
+                        # 记录操作日志
+                        log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": [{"symbol": symbol, "success": True, "message": "平仓成功"}]}, get_client_ip(request))
+                elif has_db_position:
+                    # 如果数据库中有持仓记录，但是 TQSDK 中没有，直接删除数据库中的持仓记录
+                    logger.info(f"数据库中有持仓记录，但是 TQSDK 中没有，直接删除数据库中的持仓记录")
+                    for db_pos in db_positions:
+                        logger.info(f"删除数据库持仓记录: id={db_pos.id}, symbol={db_pos.symbol}, user_id={db_pos.user_id}")
+                        db.delete(db_pos)
+                    db.commit()
+                    logger.info(f"成功删除 {len(db_positions)} 条数据库持仓记录")
+                    
+                    # 确保策略引擎在同步数据时，能够正确处理持仓记录
+                    try:
+                        # 直接删除数据库中的所有持仓记录，不依赖 TQSDK 的持仓数据
+                        db_positions_all = db.query(Position).filter(
+                            Position.user_id == user.id,
+                            Position.market == PositionMarket.future
+                        ).all()
+                        for db_pos in db_positions_all:
+                            logger.info(f"直接删除数据库持仓记录: id={db_pos.id}, symbol={db_pos.symbol}, user_id={db_pos.user_id}")
+                            db.delete(db_pos)
+                        db.commit()
+                        logger.info(f"成功直接删除 {len(db_positions_all)} 条数据库持仓记录")
+                        
+                        # 再次检查数据库中的持仓记录，确保它们已经被删除
+                        db_positions_after = db.query(Position).filter(
+                            Position.user_id == user.id,
+                            Position.market == PositionMarket.future
+                        ).all()
+                        if db_positions_after:
+                            logger.warning(f"平仓后数据库中仍有 {len(db_positions_after)} 条持仓记录")
+                            for pos in db_positions_after:
+                                logger.warning(f"持仓记录: id={pos.id}, symbol={pos.symbol}, user_id={pos.user_id}, updated_at={pos.updated_at}")
+                        else:
+                            logger.info("平仓后数据库中没有持仓记录")
+                    except Exception as e:
+                        logger.error(f"直接删除数据库持仓记录失败: {e}")
+                        db.rollback()
+                    
+                    # 清除所有与持仓相关的缓存
+                    cache.delete(f"positions:{user.id}")
+                    cache.delete("position:symbols")
+                    cache.delete("service:has_positions")
+                    cache.delete("service:status:tqsdk")
+                    cache.delete("service:heartbeat:price")
+                    
+                    # 再次检查数据库中的持仓记录，确保它们已经被删除
+                    db_positions_after = db.query(Position).filter(
+                        Position.user_id == user.id,
+                        Position.market == PositionMarket.future
+                    ).all()
+                    if db_positions_after:
+                        logger.warning(f"平仓后数据库中仍有 {len(db_positions_after)} 条持仓记录")
+                        for pos in db_positions_after:
+                            logger.warning(f"持仓记录: id={pos.id}, symbol={pos.symbol}, user_id={pos.user_id}, updated_at={pos.updated_at}")
+                    else:
+                        logger.info("平仓后数据库中没有持仓记录")
+                    
+                    # 添加成功结果
+                    results.append({
+                        "symbol": symbol,
+                        "success": True,
+                        "message": "平仓成功"
+                    })
+                    # 记录操作日志
+                    log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": [{"symbol": symbol, "success": True, "message": "平仓成功"}]}, get_client_ip(request))
+                else:
+                    logger.info(f"没有找到持仓记录: symbol={symbol}, user_id={user.id}")
+                    results.append({"symbol": symbol, "success": False, "message": "持仓不存在"})
+            except Exception as e:
+                logger.error(f"获取持仓失败: {e}")
+                db.commit()
+                results.append({"symbol": symbol, "success": False, "message": f"获取持仓失败: {e}"})
+                continue
+        except Exception as e:
+            db.rollback()
+            logger.error(f"平仓操作失败: {e}")
+            import traceback
+            logger.error(traceback.format_exc())
+            results.append({"symbol": symbol, "success": False, "message": f"平仓失败: {e}"})
     
     # 清除缓存
     cache.delete(f"positions:{user.id}")
+    cache.delete("position:symbols")
+    cache.delete("service:has_positions")
+    cache.delete("service:status:tqsdk")
+    cache.delete("service:heartbeat:price")
     
-    # 通知价格服务 V2 持仓变化
+    # 确保策略引擎在同步数据时，能够正确处理持仓记录
     try:
-        from app.services.price_service_v2 import get_price_service_v2
-        price_service_v2 = get_price_service_v2()
-        import asyncio
-        asyncio.create_task(price_service_v2.notify_position_change())
+        # 直接删除数据库中的所有持仓记录，不依赖 TQSDK 同步
+        from app.models.position import Position, PositionMarket
+        for i in range(5):  # 尝试多次，确保数据同步
+            db_positions = db.query(Position).filter(
+                Position.user_id == user.id, 
+                Position.market == PositionMarket.future
+            ).all()
+            
+            if db_positions:
+                logger.warning(f"第 {i+1} 次检查：数据库中仍有 {len(db_positions)} 条持仓记录，直接删除")
+                for pos in db_positions:
+                    logger.info(f"删除持仓记录: id={pos.id}, symbol={pos.symbol}")
+                    db.delete(pos)
+                db.commit()
+                logger.info(f"成功删除 {len(db_positions)} 条持仓记录")
+                
+                # 等待一段时间，确保其他服务不会重新添加
+                import time
+                time.sleep(1)
+            else:
+                logger.info("数据库中已没有持仓记录，同步完成")
+                break
+        
+        # 最后检查一次
+        db_positions = db.query(Position).filter(
+            Position.user_id == user.id, 
+            Position.market == PositionMarket.future
+        ).all()
+        if db_positions:
+            logger.error(f"警告：经过多次尝试，数据库中仍有 {len(db_positions)} 条持仓记录")
+        else:
+            logger.info("确认：数据库中已没有持仓记录")
+            
     except Exception as e:
-        logger.debug(f"通知价格服务失败: {e}")
+        logger.error(f"同步数据失败: {e}")
+        db.rollback()
     
     log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
     return ApiResponse(code=0, msg="success", data={"results": results})

@@ -1,0 +1,273 @@
+import logging
+from fastapi import APIRouter, Depends, Request, Query
+from sqlalchemy.orm import Session
+from typing import Optional
+from datetime import datetime, timedelta
+
+from app.db import get_db
+from app.models.user import User
+from app.models.order import Order
+from app.models.position import Position
+from app.schemas.common import ApiResponse
+from app.core.deps import get_current_user_id, get_current_user
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/trading-record", tags=["trading-record"])
+
+
+@router.get("", response_model=ApiResponse)
+async def get_trading_records(
+    time_range: str = Query("all", regex="^(all|today|week|month)$", description="时间范围"),
+    symbol: Optional[str] = Query(None, description="交易品种"),
+    page: int = Query(1, ge=1, description="页码"),
+    limit: int = Query(20, ge=1, le=100, description="每页数量"),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """获取交易记录
+    
+    - **time_range**: 时间范围，可选值：all（全部）、today（今日）、week（本周）、month（本月）
+    - **symbol**: 交易品种代码，为空则查询所有品种
+    - **page**: 页码，从1开始
+    - **limit**: 每页数量，1-100
+    
+    返回分页的交易记录列表，包含交易时间、品种、方向、价格、数量、盈亏等信息
+    """
+    try:
+        # 构建查询
+        query = db.query(Order).filter(Order.user_id == user_id)
+        
+        # 时间范围筛选
+        if time_range == "today":
+            today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            query = query.filter(Order.created_at >= today)
+        elif time_range == "week":
+            week_ago = datetime.now() - timedelta(days=7)
+            query = query.filter(Order.created_at >= week_ago)
+        elif time_range == "month":
+            month_ago = datetime.now() - timedelta(days=30)
+            query = query.filter(Order.created_at >= month_ago)
+        
+        # 品种筛选
+        if symbol:
+            query = query.filter(Order.symbol == symbol)
+        
+        # 计算总数
+        total = query.count()
+        
+        # 分页
+        offset = (page - 1) * limit
+        orders = query.order_by(Order.created_at.desc()).offset(offset).limit(limit).all()
+        
+        # 构建响应数据
+        records = []
+        for order in orders:
+            # 计算盈亏
+            profit = order.pnl or 0
+            
+            records.append({
+                "id": order.id,
+                "time": order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                "symbol": order.symbol,
+                "direction": "buy" if order.direction == "buy" else "sell",
+                "price": order.price,
+                "volume": order.volume,
+                "profit": profit,
+                "status": "completed" if order.status == "filled" else "pending"
+            })
+        
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "records": records,
+                "total": total,
+                "page": page,
+                "limit": limit
+            }
+        )
+    except Exception as e:
+        logger.error(f"获取交易记录失败: {e}")
+        return ApiResponse(code=500, msg="获取交易记录失败", data=None)
+
+
+@router.get("/statistics", response_model=ApiResponse)
+async def get_trading_statistics(
+    time_range: str = Query("all", regex="^(all|today|week|month)$", description="时间范围"),
+    symbol: Optional[str] = Query(None, description="交易品种"),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """获取交易统计数据
+    
+    - **time_range**: 时间范围，可选值：all（全部）、today（今日）、week（本周）、month（本月）
+    - **symbol**: 交易品种代码，为空则查询所有品种
+    
+    返回交易统计数据，包括总交易次数、胜率、平均盈亏、总盈亏等信息
+    """
+    try:
+        # 构建查询
+        query = db.query(Order).filter(Order.user_id == user_id, Order.status == "filled")
+        
+        # 时间范围筛选
+        if time_range == "today":
+            today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            query = query.filter(Order.created_at >= today)
+        elif time_range == "week":
+            week_ago = datetime.now() - timedelta(days=7)
+            query = query.filter(Order.created_at >= week_ago)
+        elif time_range == "month":
+            month_ago = datetime.now() - timedelta(days=30)
+            query = query.filter(Order.created_at >= month_ago)
+        
+        # 品种筛选
+        if symbol:
+            query = query.filter(Order.symbol == symbol)
+        
+        orders = query.all()
+        
+        # 计算统计数据
+        total_trades = len(orders)
+        profitable_trades = 0
+        total_profit = 0
+        
+        for order in orders:
+            profit = order.pnl or 0
+            total_profit += profit
+            if profit > 0:
+                profitable_trades += 1
+        
+        win_rate = (profitable_trades / total_trades * 100) if total_trades > 0 else 0
+        avg_profit = (total_profit / total_trades) if total_trades > 0 else 0
+        
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "totalTrades": total_trades,
+                "winRate": round(win_rate, 2),
+                "avgProfit": round(avg_profit, 2),
+                "totalProfit": round(total_profit, 2)
+            }
+        )
+    except Exception as e:
+        logger.error(f"获取交易统计数据失败: {e}")
+        return ApiResponse(code=500, msg="获取交易统计数据失败", data=None)
+
+
+@router.get("/symbols", response_model=ApiResponse)
+async def get_trading_symbols(
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """获取交易品种列表
+    
+    返回用户所有交易过的品种列表，包含品种代码和中文名称
+    """
+    try:
+        # 从订单表中获取所有唯一的品种
+        symbols = db.query(Order.symbol).filter(Order.user_id == user_id).distinct().all()
+        symbol_list = [s[0] for s in symbols]
+        
+        # 品种名称映射
+        symbol_names = {
+            "rb2605": "螺纹钢",
+            "ag2608": "白银",
+            "cu2606": "铜",
+            "al2606": "铝",
+            "zn2606": "锌",
+            "ni2606": "镍",
+            "sn2606": "锡",
+            "au2606": "黄金",
+            "pt2606": "铂金",
+            "pd2606": "钯金"
+        }
+        
+        # 构建响应数据
+        symbol_data = []
+        for symbol in symbol_list:
+            symbol_data.append({
+                "value": symbol,
+                "label": symbol_names.get(symbol, symbol)
+            })
+        
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data=symbol_data
+        )
+    except Exception as e:
+        logger.error(f"获取交易品种列表失败: {e}")
+        return ApiResponse(code=500, msg="获取交易品种列表失败", data=None)
+
+
+@router.get("/export")
+async def export_trading_records(
+    time_range: str = Query("all", regex="^(all|today|week|month)$", description="时间范围"),
+    symbol: Optional[str] = Query(None, description="交易品种"),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(get_current_user_id),
+):
+    """导出交易记录
+    
+    - **time_range**: 时间范围，可选值：all（全部）、today（今日）、week（本周）、month（本月）
+    - **symbol**: 交易品种代码，为空则导出所有品种
+    
+    导出交易记录为CSV格式文件，包含交易时间、品种、方向、价格、数量、盈亏、状态等信息
+    """
+    try:
+        # 构建查询
+        query = db.query(Order).filter(Order.user_id == user_id)
+        
+        # 时间范围筛选
+        if time_range == "today":
+            today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            query = query.filter(Order.created_at >= today)
+        elif time_range == "week":
+            week_ago = datetime.now() - timedelta(days=7)
+            query = query.filter(Order.created_at >= week_ago)
+        elif time_range == "month":
+            month_ago = datetime.now() - timedelta(days=30)
+            query = query.filter(Order.created_at >= month_ago)
+        
+        # 品种筛选
+        if symbol:
+            query = query.filter(Order.symbol == symbol)
+        
+        orders = query.order_by(Order.created_at.desc()).all()
+        
+        # 构建CSV内容
+        import csv
+        import io
+        from fastapi.responses import StreamingResponse
+        
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["时间", "品种", "方向", "价格", "数量", "盈亏", "状态"])
+        
+        for order in orders:
+            profit = order.pnl or 0
+            
+            writer.writerow([
+                order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                order.symbol,
+                "买入" if order.direction == "buy" else "卖出",
+                order.price,
+                order.volume,
+                profit,
+                "已成交" if order.status == "filled" else "未成交"
+            ])
+        
+        output.seek(0)
+        
+        return StreamingResponse(
+            output,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f"attachment; filename=交易记录_{datetime.now().strftime('%Y%m%d')}.csv"
+            }
+        )
+    except Exception as e:
+        logger.error(f"导出交易记录失败: {e}")
+        return ApiResponse(code=500, msg="导出交易记录失败", data=None)

@@ -222,16 +222,24 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         
         # 从 Redis 获取持仓数据
         positions_data = cache.hgetall(f"positions:{user_id}")
+        logger.debug(f"从Redis获取持仓数据: {positions_data}")
         
         # 合并同品种持仓逻辑
         merged_map = {}
         from app.services.trading_rules import TradingRules
         from datetime import datetime
+        import json
         now = datetime.now()
         
         # 批量获取价格数据以优化性能
         symbols_to_fetch = set()
         for pos_data in positions_data.values():
+            # 确保 pos_data 是字典
+            if isinstance(pos_data, str):
+                try:
+                    pos_data = json.loads(pos_data)
+                except json.JSONDecodeError:
+                    continue
             if isinstance(pos_data, dict):
                 symbol = pos_data.get("symbol", "")
                 if symbol:
@@ -309,9 +317,6 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 # 计算开仓手续费 (基于名义价值)
                 open_fee = TradingRules.calculate_fee(symbol_code, volume, entry_price, is_open=True)
                 
-                # 计算平仓手续费 (预估，基于当前价格，考虑平今)
-                close_fee = TradingRules.calculate_fee(symbol_code, volume, current_price or entry_price, is_open=False, is_today=is_today_open)
-                
                 # 计算最新盈亏
                 unrealized_pnl = 0.0
                 if current_price and entry_price:
@@ -320,14 +325,13 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     else:
                         unrealized_pnl = (entry_price - current_price) * volume * multiplier
 
-                total_fees = open_fee + close_fee if is_today_open else close_fee
-                # net_unrealized_pnl 依然扣除所有费用，用于持仓列表显示真实价值
-                net_unrealized_pnl = unrealized_pnl - total_fees
+                # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+                net_unrealized_pnl = unrealized_pnl - open_fee
                 
-                # 但账户层面的 total_floating_pnl 计算需要区分 asset 和 today_pnl
-                # 避免 total_asset 重复扣除开仓手续费（因为 static_balance 已扣）
-                floating_pnl_for_asset = unrealized_pnl - close_fee
-                floating_pnl_for_today = unrealized_pnl - total_fees
+                # 账户层面的 total_floating_pnl 计算
+                # 总资产扣除开仓手续费，今日盈亏也扣除开仓手续费
+                floating_pnl_for_asset = unrealized_pnl - open_fee
+                floating_pnl_for_today = unrealized_pnl - open_fee
 
                 if key not in merged_map:
                     merged_map[key] = {

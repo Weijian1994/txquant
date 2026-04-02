@@ -77,6 +77,12 @@ def login(request_body: LoginRequest, request: Request, db: Session = Depends(ge
     if not user or not verify_password(request_body.password, user.password_hash):
         record_failure(ip)
         return ApiResponse(code=1003, msg="用户名或密码错误", data=None)
+    
+    # 确保只有admin用户可以登录
+    if user.username != "admin":
+        record_failure(ip)
+        return ApiResponse(code=1003, msg="用户名或密码错误", data=None)
+    
     clear_failures(ip)
     log_operation(db, user.id, "login", {"username": request_body.username}, ip)
     token = create_access_token(data={"sub": str(user.id)})
@@ -95,44 +101,5 @@ def register(request_body: LoginRequest, request: Request, db: Session = Depends
     Returns:
         ApiResponse: 包含JWT令牌的注册响应
     """
-    ip = get_client_ip(request)
-    
-    # 检查注册限流
-    if is_registration_limited(ip):
-        return ApiResponse(code=9001, msg="注册过于频繁，请稍后再试", data=None)
-        
-    # 检查用户名是否已存在
-    existing_user = db.query(User).filter(User.username == request_body.username).first()
-    if existing_user:
-        return ApiResponse(code=1001, msg="username already exists", data=None)
-    
-    # 检查密码复杂度
-    password = request_body.password
-    if len(password) < 8:
-        return ApiResponse(code=1002, msg="密码长度至少为8个字符", data=None)
-    if not any(c.isupper() for c in password):
-        return ApiResponse(code=1002, msg="密码必须包含至少一个大写字母", data=None)
-    if not any(c.islower() for c in password):
-        return ApiResponse(code=1002, msg="密码必须包含至少一个小写字母", data=None)
-    if not any(c.isdigit() for c in password):
-        return ApiResponse(code=1002, msg="密码必须包含至少一个数字", data=None)
-    if not any(c in "!@#$%^&*()_+-=[]{};':\"\\|,.<>/? " for c in password):
-        return ApiResponse(code=1002, msg="密码必须包含至少一个特殊字符", data=None)
-    
-    # 创建新用户
-    new_user = User(
-        username=request_body.username,
-        password_hash=get_password_hash(request_body.password)
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-    
-    # 记录操作日志
-    ip = get_client_ip(request)
-    record_registration(ip)
-    log_operation(db, new_user.id, "register", {"username": request_body.username}, ip)
-    
-    # 生成token
-    token = create_access_token(data={"sub": str(new_user.id)})
-    return ApiResponse(code=0, msg="success", data={"token": token})
+    # 系统只允许admin用户登录，不允许注册新用户
+    return ApiResponse(code=1004, msg="系统不允许注册新用户", data=None)
