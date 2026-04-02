@@ -113,12 +113,35 @@ class FutureExecutor:
         
         return False
     
-    def _check_night_trading_limit(self, symbol: str, volume: int) -> bool:
+    def is_trading_hours(self) -> bool:
+        """判断当前是否处于交易时间
+        
+        Returns:
+            bool: 是否处于交易时间
+        """
+        from datetime import datetime, time
+        now = datetime.now()
+        current_time = now.time()
+        
+        # 夜盘交易时间：21:00 - 次日02:30
+        if self.is_night_trading():
+            return True
+        
+        # 日盘交易时间：09:00 - 11:30, 13:30 - 15:00
+        if (time(9, 0) <= current_time <= time(11, 30)) or \
+           (time(13, 30) <= current_time <= time(15, 0)):
+            return True
+        
+        return False
+    
+    def _check_night_trading_limit(self, symbol: str, volume: int, direction: str, offset: str) -> bool:
         """检查夜盘交易仓位限制
         
         Args:
             symbol: 品种代码
             volume: 交易数量
+            direction: 交易方向
+            offset: 开平方向
             
         Returns:
             bool: 是否通过夜盘仓位限制检查
@@ -133,7 +156,12 @@ class FutureExecutor:
             current_volume = positions[symbol].volume
         
         # 计算新的仓位
-        new_volume = current_volume + volume
+        # 对于开仓操作，增加仓位
+        # 对于平仓操作，减少仓位
+        if offset == "OPEN":
+            new_volume = current_volume + volume
+        else:
+            new_volume = current_volume - volume
         
         # 夜盘仓位限制：不超过正常仓位的50%
         # 这里简化处理，正常仓位限制为10手
@@ -300,7 +328,7 @@ class FutureExecutor:
             return None
         
         # 检查夜盘交易仓位限制
-        if not self._check_night_trading_limit(symbol, volume):
+        if not self._check_night_trading_limit(symbol, volume, direction, offset):
             logger.error("夜盘交易仓位超出限制")
             return None
         
@@ -311,21 +339,24 @@ class FutureExecutor:
         # 交易失败重试逻辑
         for attempt in range(max_retries):
             try:
+                # 如果没有指定价格，获取当前价格作为限价
                 if price is None:
-                    order = self.api.insert_order(
-                        symbol=symbol,
-                        direction=direction,
-                        offset=offset,
-                        volume=volume
-                    )
-                else:
-                    order = self.api.insert_order(
-                        symbol=symbol,
-                        direction=direction,
-                        offset=offset,
-                        volume=volume,
-                        limit_price=price
-                    )
+                    # 获取当前价格
+                    klines = self.api.get_kline_serial(symbol, duration_seconds=60, data_length=1)
+                    if len(klines) > 0:
+                        price = klines['close'].iloc[-1]
+                    else:
+                        logger.error(f"获取当前价格失败: {symbol}")
+                        return None
+                
+                # 使用限价单
+                order = self.api.insert_order(
+                    symbol=symbol,
+                    direction=direction,
+                    offset=offset,
+                    volume=volume,
+                    limit_price=price
+                )
                 
                 start_time = time.time()
                 while order.status == "ALIVE":
@@ -465,13 +496,24 @@ class FutureExecutor:
         
         try:
             positions = self.get_positions()
-            if symbol not in positions:
-                logger.warning(f"持仓不存在: {symbol}")
+            
+            # 检查合约代码是否包含交易所前缀
+            if '.' not in symbol:
+                # 如果不包含，尝试添加交易所前缀
+                from app.services.trading_rules import TradingRules
+                exchange = TradingRules.get_exchange_prefix(symbol)
+                tqsdk_symbol = f"{exchange}.{symbol}"
+                logger.info(f"合约代码格式转换: {symbol} -> {tqsdk_symbol}")
+            else:
+                tqsdk_symbol = symbol
+            
+            if tqsdk_symbol not in positions:
+                logger.warning(f"持仓不存在: {tqsdk_symbol}")
                 return None
             
-            pos = positions[symbol]
+            pos = positions[tqsdk_symbol]
             if pos.volume <= 0:
-                logger.warning(f"持仓为空: {symbol}")
+                logger.warning(f"持仓为空: {tqsdk_symbol}")
                 return None
             
             # 使用指定手数或全部手数
@@ -490,13 +532,21 @@ class FutureExecutor:
             if volume_today > 0 and close_vol <= volume_today:
                 offset = "CLOSETODAY"
             
+            # 获取当前价格作为限价
+            current_price = None
+            if hasattr(pos, 'current_price') and pos.current_price > 0:
+                current_price = pos.current_price
+            elif hasattr(pos, 'last_price') and pos.last_price > 0:
+                current_price = pos.last_price
+            
             order = self.place_order(
-                symbol=symbol,
+                symbol=tqsdk_symbol,
                 direction=close_direction,
                 offset=offset,
-                volume=close_vol
+                volume=close_vol,
+                price=current_price
             )
-            logger.info(f"平仓请求已发送: {symbol}, 手数: {close_vol}")
+            logger.info(f"平仓请求已发送: {tqsdk_symbol}, 手数: {close_vol}")
             return order
         except Exception as e:
             logger.error(f"平仓失败: {e}")
@@ -521,7 +571,9 @@ class FutureExecutor:
             account = self.get_account()
             if account:
                 from app.models.account import Account
-                db_account = db.query(Account).filter(Account.user_id == 1).first()
+                # 从上下文中获取用户 ID，默认为 1
+                user_id = getattr(self, 'user_id', 1)
+                db_account = db.query(Account).filter(Account.user_id == user_id).first()
                 if db_account:
                     # TQSDK 属性: 
                     # balance: 静态权益
@@ -532,8 +584,9 @@ class FutureExecutor:
                     # 如果是模拟模式且当前数据异常，不直接同步 equity，而只同步可用资金
                     # 动态权益由 PriceServiceV2 实时计算以维持 100k 基准
                     if self.is_sim:
-                        # 确保静态余额存在
-                        db_account.static_balance = db_account.static_balance or 100000.0
+                        # 确保静态余额存在，初始值为100000.0
+                        if db_account.static_balance is None:
+                            db_account.static_balance = 100000.0
                         
                         # 计算当前所有持仓的保证金和浮动盈亏
                         from app.services.trading_rules import TradingRules
@@ -551,8 +604,9 @@ class FutureExecutor:
                         # 可用资金 = 动态权益 - 占用保证金
                         db_account.available = db_account.total_asset - total_margin
                         # 当日总盈亏 (简化处理：浮动 + 已实现)
-                        realized_pnl = db_account.realized_pnl or 0.0
-                        db_account.today_pnl = realized_pnl + total_floating_pnl
+                        if db_account.realized_pnl is None:
+                            db_account.realized_pnl = 0.0
+                        db_account.today_pnl = db_account.realized_pnl + total_floating_pnl
                     else:
                         equity = float(account.equity) if hasattr(account, 'equity') else (float(account.balance) + float(account.float_profit) if hasattr(account, 'balance') and hasattr(account, 'float_profit') else float(account.balance))
                         balance = float(account.balance) if hasattr(account, 'balance') else (equity - float(account.float_profit) if hasattr(account, 'float_profit') else equity)
@@ -574,24 +628,49 @@ class FutureExecutor:
             # 2. 同步持仓
             from app.models.position import Position, PositionDirection, PositionMarket
             
-            # 只有当获取到有效持仓数据时才进行同步
+            # 创建一个从简洁代码到 TQSDK 对象的映射
+            # 兼容 db_pos.symbol 为 "rb2605" 或 "SHFE.rb2605" 的情况
+            positions_by_short_code = {}
             if active_positions:
-                # 创建一个从简洁代码到 TQSDK 对象的映射
-                # 兼容 db_pos.symbol 为 "rb2605" 或 "SHFE.rb2605" 的情况
-                positions_by_short_code = {}
                 for full_symbol, pos in active_positions.items():
                     short_code = full_symbol.split('.')[-1] if '.' in full_symbol else full_symbol
                     positions_by_short_code[short_code] = pos
                     positions_by_short_code[full_symbol] = pos
-                
-                # 删除不再持有的持仓
-                db_positions = db.query(Position).filter(Position.user_id == 1, Position.market == PositionMarket.future).all()
-                for db_pos in db_positions:
-                    if db_pos.symbol not in positions_by_short_code:
-                        logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
-                        db.delete(db_pos)
-                
-                # 更新或创建现有持仓
+            
+            # 删除不再持有的持仓
+            # 从上下文中获取用户 ID，默认为 1
+            user_id = getattr(self, 'user_id', 1)
+            db_positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
+            has_closed_positions = False
+            for db_pos in db_positions:
+                if db_pos.symbol not in positions_by_short_code:
+                    logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
+                    # 将浮动盈亏转换为已实现盈亏，并累加到static_balance中
+                    if db_account and db_pos.unrealized_pnl:
+                        if db_account.realized_pnl is None:
+                            db_account.realized_pnl = 0.0
+                        db_account.realized_pnl += db_pos.unrealized_pnl
+                        db_account.static_balance += db_pos.unrealized_pnl
+                        logger.info(f"将浮动盈亏 {db_pos.unrealized_pnl} 转换为已实现盈亏，并累加到静态余额中")
+                        has_closed_positions = True
+                    db.delete(db_pos)
+            
+            # 如果有平仓操作，更新total_asset
+            if has_closed_positions and db_account:
+                # 动态权益 = 静态余额 + 浮动盈亏 (此时浮动盈亏为0)
+                db_account.total_asset = db_account.static_balance
+                # 可用资金 = 动态权益 - 占用保证金 (此时占用保证金为0)
+                db_account.available = db_account.total_asset
+                # 当日总盈亏 (简化处理：浮动 + 已实现)
+                db_account.today_pnl = db_account.realized_pnl
+                # 更新时间
+                from sqlalchemy import func
+                from datetime import datetime
+                db_account.updated_at = datetime.now()
+                db.commit()
+            
+            # 更新或创建现有持仓
+            if active_positions:
                 for symbol, pos in active_positions.items():
                     if pos.volume <= 0:
                         continue
@@ -601,7 +680,7 @@ class FutureExecutor:
                     
                     direction = PositionDirection.long if pos.direction == "BUY" else PositionDirection.short
                     db_pos = db.query(Position).filter(
-                        Position.user_id == 1, 
+                        Position.user_id == user_id, 
                         (Position.symbol == symbol) | (Position.symbol == short_symbol),
                         Position.direction == direction
                     ).first()
@@ -614,9 +693,16 @@ class FutureExecutor:
                     fee = TradingRules.calculate_fee(short_symbol, float(pos.volume), float(pos.open_price))
                     
                     if not db_pos:
+                        # 检查策略状态，如果策略状态为暂停，不添加新的持仓记录
+                        from app.models.strategy import Strategy, StrategyStatus
+                        strategy = db.query(Strategy).filter(Strategy.user_id == user_id).first()
+                        if strategy and strategy.status == StrategyStatus.paused:
+                            logger.info(f"策略状态为暂停，跳过添加新持仓记录: {short_symbol} ({pos.direction})")
+                            continue
+                        
                         logger.info(f"发现新持仓，同步至数据库: {short_symbol} ({pos.direction})")
                         db_pos = Position(
-                            user_id=1,
+                            user_id=user_id,
                             symbol=short_symbol, # 存储简洁代码，与配置保持一致
                             direction=direction,
                             volume=float(pos.volume),
@@ -626,7 +712,6 @@ class FutureExecutor:
                             fee=fee,
                             market=PositionMarket.future,
                             mode="sim" if self.is_sim else "real",
-                            created_at=datetime.now(),
                             updated_at=datetime.now()
                         )
                         db.add(db_pos)
@@ -638,8 +723,90 @@ class FutureExecutor:
                         if not db_pos.fee:
                             db_pos.fee = fee
                         db_pos.updated_at = datetime.now()
+            
+            # 当获取到的持仓数据为空时，删除数据库中的所有持仓记录
+            if not active_positions:
+                # 确保TQSDK连接正常，避免因连接异常导致误删数据
+                if self.connected and self.is_healthy():
+                    logger.info("获取到的持仓数据为空，删除数据库中的所有持仓记录")
+                    # 从上下文中获取用户 ID，默认为 1
+                    user_id = getattr(self, 'user_id', 1)
+                    db_positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
+                    for db_pos in db_positions:
+                        logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
+                        db.delete(db_pos)
+                else:
+                    logger.warning("TQSDK连接异常，跳过删除持仓记录，避免误删数据")
             else:
-                logger.warning("获取到的持仓数据为空，跳过持仓同步，保留现有持仓记录")
+                # 删除数据库中不再持有的持仓记录
+                logger.info("删除数据库中不再持有的持仓记录")
+                # 从上下文中获取用户 ID，默认为 1
+                user_id = getattr(self, 'user_id', 1)
+                db_positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
+                for db_pos in db_positions:
+                    if db_pos.symbol not in positions_by_short_code:
+                        logger.info(f"持仓已平仓，删除数据库记录: {db_pos.symbol}")
+                        db.delete(db_pos)
+            
+            # 3. 同步订单信息
+            from app.models.order import Order, OrderStatus, OrderDirection, Market
+            
+            # 遍历当前订单
+            for order_id, tq_order in self.orders.items():
+                # 检查tq_order是否是一个有效的对象
+                if not isinstance(tq_order, object):
+                    logger.warning(f"订单 {order_id} 不是有效的对象，跳过同步")
+                    continue
+                
+                # 检查订单是否有symbol属性
+                if not hasattr(tq_order, 'symbol') or not tq_order.symbol:
+                    logger.warning(f"订单 {order_id} 没有有效的symbol属性，跳过同步")
+                    continue
+                
+                # 检查订单是否已经存在于数据库中
+                db_order = db.query(Order).filter(Order.order_id == order_id).first()
+                
+                if not db_order:
+                    # 提取简洁代码 (如 rb2605) 用于存储
+                    short_symbol = tq_order.symbol.split('.')[-1] if '.' in tq_order.symbol else tq_order.symbol
+                    
+                    # 获取订单方向
+                    direction = OrderDirection.buy if (hasattr(tq_order, 'direction') and tq_order.direction == "BUY") else OrderDirection.sell
+                    
+                    # 获取订单状态
+                    status = OrderStatus.filled if (hasattr(tq_order, 'status') and tq_order.status == "FINISHED") else OrderStatus.pending
+                    
+                    # 获取订单数量和价格
+                    volume = getattr(tq_order, 'volume', 0)
+                    price = getattr(tq_order, 'price', 0) if hasattr(tq_order, 'price') else getattr(tq_order, 'limit_price', 0)
+                    
+                    # 计算手续费
+                    from app.services.trading_rules import TradingRules
+                    fee = TradingRules.calculate_fee(short_symbol, volume, price)
+                    
+                    # 创建新订单记录
+                    # 从上下文中获取用户 ID，默认为 1
+                    user_id = getattr(self, 'user_id', 1)
+                    new_order = Order(
+                        user_id=user_id,
+                        order_id=order_id,
+                        symbol=short_symbol,
+                        direction=direction,
+                        volume=volume,
+                        price=price,
+                        status=status,
+                        market=Market.future,
+                        pnl=getattr(tq_order, 'pnl', 0),
+                        fee=fee,
+                        created_at=datetime.now()
+                    )
+                    db.add(new_order)
+                    logger.info(f"同步订单到数据库: {order_id} ({short_symbol})")
+                else:
+                    # 更新现有订单记录
+                    db_order.status = OrderStatus.filled if (hasattr(tq_order, 'status') and tq_order.status == "FINISHED") else OrderStatus.pending
+                    db_order.pnl = getattr(tq_order, 'pnl', 0)
+                    db_order.updated_at = datetime.now()
             
             db.commit()
             return True

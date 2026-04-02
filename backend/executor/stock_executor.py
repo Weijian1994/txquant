@@ -98,8 +98,26 @@ class StockExecutor:
         
         return True
 
+    def is_trading_hours(self) -> bool:
+        """判断当前是否处于股票交易时间
+        
+        Returns:
+            bool: 是否处于交易时间
+        """
+        from datetime import datetime, time
+        now = datetime.now()
+        current_time = now.time()
+        
+        # 股票交易时间：09:30 - 11:30, 13:00 - 15:00
+        if (time(9, 30) <= current_time <= time(11, 30)) or \
+           (time(13, 0) <= current_time <= time(15, 0)):
+            return True
+        
+        return False
+    
     def connect(self, account_id: str, password: str, is_sim: bool = True, broker_id: str = "720200"):
         """连接到交易接口"""
+
         try:
             if QMT_AVAILABLE:
                 # 使用QMT接口连接

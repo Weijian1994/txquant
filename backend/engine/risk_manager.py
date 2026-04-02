@@ -482,8 +482,14 @@ class RiskManager:
         from app.services.trading_rules import TradingRules
         
         for pos in positions:
-            if hasattr(pos, 'symbol') and hasattr(pos, 'volume') and hasattr(pos, 'entry_price'):
-                margin = TradingRules.calculate_margin(pos.symbol, pos.volume, pos.entry_price)
+            if hasattr(pos, 'symbol') and hasattr(pos, 'volume'):
+                # 优先使用当前价格计算保证金，这样更准确
+                if hasattr(pos, 'current_price') and pos.current_price > 0:
+                    margin = TradingRules.calculate_margin(pos.symbol, pos.volume, pos.current_price)
+                elif hasattr(pos, 'entry_price') and pos.entry_price > 0:
+                    margin = TradingRules.calculate_margin(pos.symbol, pos.volume, pos.entry_price)
+                else:
+                    continue  # 没有价格信息，跳过
                 total_margin += margin
                 
         # 风险度 = 占用保证金 / 动态权益

@@ -31,6 +31,7 @@ from app.models.strategy import Strategy, StrategyStatus
 from app.models.position import Position
 from app.models.order import Order
 from app.models.account import Account, FutureAccount
+from app.models.user import User
 from app.core.security import get_password_hash
 from app.core.encrypt import decrypt_account_password
 from executor import get_future_executor, get_stock_executor
@@ -214,25 +215,33 @@ def execute_strategy_with_trading_system(
         })
         
         # 初始化交易系统
-        account = executor.get_account()
-        total_capital = account.balance + account.float_profit if account else 100000
+        # 从数据库获取账户信息，使用total_asset作为总资金
+        from app.models.account import Account
+        db_account = db.query(Account).filter(Account.user_id == user_id).first()
+        total_capital = db_account.total_asset if db_account else 100000
         system = TradingSystem(total_capital=total_capital)
+        
+        # 获取账户信息，用于风险计算
+        account = executor.get_account()
         
         # 应用品种系数（流动性、趋势性、波动性）
         # 注意：这里可以根据系数调整策略参数
         liquidity_coeff = symbol_config.get('liquidity', 1.0)
         trend_coeff = symbol_config.get('trend', 1.0)
         volatility_coeff = symbol_config.get('volatility', 1.0)
+        symbol_risk_config = symbol_config.get('risk', {})
         
         logger.info(f"品种系数 - 流动性: {liquidity_coeff}, 趋势性: {trend_coeff}, 波动性: {volatility_coeff}")
+        logger.info(f"风险配置 - 止盈: {symbol_risk_config.get('take_profit')}%, 止损: {symbol_risk_config.get('stop_loss')}%")
         
-        # 执行策略，传递品种系数
+        # 执行策略，传递品种系数和风险配置
         signals = system.execute_strategy(
             symbol, 
             df, 
             liquidity_coeff=liquidity_coeff, 
             trend_coeff=trend_coeff, 
-            volatility_coeff=volatility_coeff
+            volatility_coeff=volatility_coeff,
+            symbol_risk_config=symbol_risk_config
         )
         
         # 执行交易信号
@@ -657,8 +666,13 @@ def main():
     
     logger.info("策略引擎启动中...")
     
-    # 初始化缓存
+    # 导入必要的模块
+    from app.models.strategy import Strategy, StrategyStatus
+    from app.models.position import Position, PositionMarket
+    from app.config import settings
     from app.core.cache import cache
+    
+    # 初始化缓存
     cache.init()
     
     if not TQSDK_AVAILABLE:
@@ -677,12 +691,46 @@ def main():
     # 记录上次策略执行时间
     last_strategy_run_time = 0
     
+    # 记录上次交易时间判断结果
+    last_trading_time_check = 0
+    last_is_trading = False
+    
     while True:
         try:
             db = next(get_db())
             
             # 检查连接健康状况并尝试重连（每轮循环都执行，频率由 sleep 决定）
             current_time = time.time()
+            
+            # 连接检查 - 每次循环都检查连接状态
+            logger.info("开始连接检查...")
+            # 连接模拟盘期货账户
+            try:
+                logger.info(f"模拟盘当前连接状态: {future_executor_sim.connected}")
+                if not future_executor_sim.connected or not future_executor_sim.is_healthy():
+                    logger.info("检测到模拟盘连接断开，尝试自动重连...")
+                    result = future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
+                    future_sim_connected = future_executor_sim.connected
+                    logger.info(f"模拟盘连接结果: {result}, 连接状态: {future_executor_sim.connected}")
+                else:
+                    logger.info("模拟盘连接正常")
+            except Exception as e:
+                logger.error(f"重连模拟盘失败: {e}")
+                import traceback
+                logger.error(traceback.format_exc())
+            
+            # 连接股票账户
+            try:
+                logger.info(f"股票账户当前连接状态: {stock_executor.connected}")
+                if not stock_executor.connected:
+                    result = stock_executor.connect(settings.stock_sim_account_id, settings.stock_sim_password, is_sim=True)
+                    logger.info(f"股票账户连接结果: {result}, 连接状态: {stock_executor.connected}")
+                else:
+                    logger.info("股票账户连接正常")
+            except Exception as e:
+                logger.error(f"重连股票账户失败: {e}")
+                import traceback
+                logger.error(traceback.format_exc())
             
             # 策略执行逻辑：仅在分钟切换时执行（或间隔 > 55s）
             should_run_strategy = (current_time - last_strategy_run_time >= 55)
@@ -691,25 +739,67 @@ def main():
                 last_strategy_run_time = current_time
                 logger.info(f"开始执行周期性策略检查: {time.strftime('%Y-%m-%d %H:%M:%S')}")
             
+            # 每30秒检查一次交易时间，减少重复计算
+            if current_time - last_trading_time_check >= 30:
+                # 检查当前是否处于交易时间（根据市场类型）
+                is_trading = False
+                
+                # 对于期货市场
+                if future_executor_sim.connected:
+                    is_trading = future_executor_sim.is_trading_hours()
+                elif future_executor_real.connected:
+                    is_trading = future_executor_real.is_trading_hours()
+                # 对于股票市场
+                elif stock_executor.connected:
+                    is_trading = stock_executor.is_trading_hours()
+                
+                last_trading_time_check = current_time
+                last_is_trading = is_trading
+            else:
+                is_trading = last_is_trading
+            
+            # 如果没有到策略执行时间，且连接正常，且不处于交易时间，则跳过耗时的策略计算
+            if not should_run_strategy and (future_executor_sim.connected or future_executor_real.connected or stock_executor.connected) and not is_trading:
+                logger.debug("当前不在交易时间，跳过策略执行")
+                time.sleep(1)
+                db.close()
+                continue
+            
             strategies = db.query(Strategy).all()
             
+            # 检查每个策略的持仓列表，控制交易引擎的开启和关闭
             for strategy in strategies:
-                if strategy.status != StrategyStatus.running:
-                    continue
-                
                 user_id = strategy.user_id
                 
-                # 连接模拟盘期货账户
-                try:
-                    from app.config import settings
-                    if not future_executor_sim.connected or not future_executor_sim.is_healthy():
-                        logger.info("检测到模拟盘连接断开，尝试自动重连...")
-                        future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
-                        future_sim_connected = future_executor_sim.connected
-                except Exception as e:
-                    logger.error(f"重连模拟盘失败: {e}")
+                # 检查用户的持仓列表
+                positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
                 
-                # 连接实盘期货账户
+                # 始终将策略状态设置为 running，确保策略能够正常执行
+                # 这样即使没有持仓，策略也能分析市场数据并生成交易信号
+                if strategy.status != StrategyStatus.running:
+                    strategy.status = StrategyStatus.running
+                    db.commit()
+                    logger.info(f"用户 {user_id} 策略状态设置为运行，确保策略能够正常执行")
+                
+                # 记录持仓状态（只在策略执行时记录，减少日志输出）
+                if should_run_strategy:
+                    if positions:
+                        logger.info(f"用户 {user_id} 有 {len(positions)} 笔持仓")
+                    else:
+                        logger.info(f"用户 {user_id} 没有持仓，策略仍然运行以分析市场数据")
+            
+            # 只处理状态为 running 的策略
+            running_strategies = [s for s in strategies if s.status == StrategyStatus.running]
+            if not running_strategies:
+                logger.info("没有运行中的策略，跳过执行")
+                db.close()
+                time.sleep(1)
+                continue
+            
+            for strategy in running_strategies:
+                user_id = strategy.user_id
+                
+                # 连接实盘期货账户（只在有策略需要执行时检查）
                 try:
                     if not future_executor_real.connected or not future_executor_real.is_healthy():
                         future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
@@ -720,15 +810,7 @@ def main():
                             future_real_connected = future_executor_real.connected
                 except Exception as e:
                     logger.error(f"重连实盘失败: {e}")
-                
-                # 连接股票账户
-                if not stock_executor.connected:
-                    from app.config import settings
-                    stock_executor.connect(settings.stock_sim_account_id, settings.stock_sim_password, is_sim=True)
-                
-                # 如果没有到策略执行时间，且连接正常，则跳过耗时的策略计算
-                if not should_run_strategy and (future_executor_sim.connected or future_executor_real.connected):
-                    continue
+
 
                 config = strategy.config or {}
                 symbols = config.get('symbols', [])
@@ -788,56 +870,107 @@ def main():
             
             # 同步数据到数据库
             if future_executor_sim.connected:
-                future_executor_sim.sync_to_db(db)
-                logger.info("同步模拟盘期货账户数据到数据库")
+                # 遍历所有用户，为每个用户同步数据
+                users = db.query(User).all()
+                for user in users:
+                    user_id = user.id
+                    future_executor_sim.user_id = user_id
+                    
+                    # 检查策略状态
+                    from app.models.strategy import Strategy, StrategyStatus
+                    strategy = db.query(Strategy).filter(Strategy.user_id == user_id).first()
+                    if strategy and strategy.status == StrategyStatus.paused:
+                        logger.info(f"用户 {user_id} 的策略状态为暂停，跳过同步数据")
+                        continue
+                    
+                    # 检查是否有持仓记录，如果没有，跳过同步数据
+                    from app.models.position import Position, PositionMarket
+                    db_positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
+                    if not db_positions:
+                        logger.info(f"用户 {user_id} 没有持仓记录，跳过同步数据")
+                        continue
+                    
+                    # 同步数据到数据库
+                    future_executor_sim.sync_to_db(db)
+                    logger.info(f"同步用户 {user_id} 模拟盘期货账户数据到数据库")
+                    
+                    # 检查是否有持仓记录
+                    db_positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
+                    if db_positions:
+                        logger.info(f"用户 {user_id} 仍然有 {len(db_positions)} 条持仓记录")
+                        # 打印持仓记录的详细信息
+                        for pos in db_positions:
+                            logger.info(f"持仓记录: id={pos.id}, symbol={pos.symbol}, user_id={pos.user_id}, updated_at={pos.updated_at}")
+                    else:
+                        logger.info(f"用户 {user_id} 没有持仓记录")
+                    
+                    if strategy:
+                        logger.info(f"用户 {user_id} 的策略状态: {strategy.status}")
+                    else:
+                        logger.info(f"用户 {user_id} 没有策略")
                 
                 # 全局风险监控 (模拟盘)
                 try:
                     risk_manager = get_risk_manager()
-                    account = db.query(Account).filter(Account.user_id == 1).first()
-                    positions = db.query(Position).filter(Position.user_id == 1, Position.mode == "sim").all()
-                    
-                    risk_degree = risk_manager.calculate_risk_degree(account, positions)
-                    logger.info(f"模拟盘风险度: {risk_degree}%")
-                    
-                    # 缓存风险度到 Redis 供前端显示
-                    cache.set("risk:degree:sim", risk_degree, expire=60)
-                    
-                    # 只有在交易时间且风险超标时才触发强平
-                    from app.services.trading_rules import TradingRules
-                    if TradingRules.is_trading_time("au") and risk_manager.check_liquidation_trigger(account, positions):
-                        logger.warning("模拟盘触发风控强平！")
-                        risk_manager.trigger_liquidation(1, db, future_executor_sim)
-                        # 发送告警
-                        from app.core.alert import notifier
-                        notifier.send_alert("模拟盘强平告警", f"模拟盘风险度达到 {risk_degree}%，已执行全仓强平。")
+                    # 遍历所有用户的账户和持仓
+                    users = db.query(User).all()
+                    for user in users:
+                        user_id = user.id
+                        account = db.query(Account).filter(Account.user_id == user_id).first()
+                        positions = db.query(Position).filter(Position.user_id == user_id, Position.mode == "sim").all()
+                        
+                        if account:
+                            risk_degree = risk_manager.calculate_risk_degree(account, positions)
+                            logger.info(f"用户 {user_id} 模拟盘风险度: {risk_degree}%")
+                            
+                            # 缓存风险度到 Redis 供前端显示
+                            cache.set(f"risk:degree:sim:{user_id}", risk_degree, expire=60)
+                            
+                            # 只有在交易时间且风险超标时才触发强平
+                            from app.services.trading_rules import TradingRules
+                            if TradingRules.is_trading_time("au") and risk_manager.check_liquidation_trigger(account, positions):
+                                logger.warning(f"用户 {user_id} 模拟盘触发风控强平！")
+                                risk_manager.trigger_liquidation(user_id, db, future_executor_sim)
+                                # 发送告警
+                                from app.core.alert import notifier
+                                notifier.send_alert("模拟盘强平告警", f"用户 {user_id} 模拟盘风险度达到 {risk_degree}%，已执行全仓强平。")
                 except Exception as e:
                     logger.error(f"模拟盘风险监控失败: {e}")
 
             if future_executor_real.connected:
-                future_executor_real.sync_to_db(db)
-                logger.info("同步实盘期货账户数据到数据库")
+                # 遍历所有用户，为每个用户同步数据
+                users = db.query(User).all()
+                for user in users:
+                    user_id = user.id
+                    future_executor_real.user_id = user_id
+                    future_executor_real.sync_to_db(db)
+                    logger.info(f"同步用户 {user_id} 实盘期货账户数据到数据库")
                 
                 # 全局风险监控 (实盘)
                 try:
                     risk_manager = get_risk_manager()
-                    account = db.query(Account).filter(Account.user_id == 1).first()
-                    positions = db.query(Position).filter(Position.user_id == 1, Position.mode == "real").all()
-                    
-                    risk_degree = risk_manager.calculate_risk_degree(account, positions)
-                    logger.info(f"实盘风险度: {risk_degree}%")
-                    
-                    # 缓存风险度到 Redis
-                    cache.set("risk:degree:real", risk_degree, expire=60)
-                    
-                    # 只有在交易时间且风险超标时才触发强平
-                    from app.services.trading_rules import TradingRules
-                    if TradingRules.is_trading_time("au") and risk_manager.check_liquidation_trigger(account, positions):
-                        logger.error("实盘触发风控强平！")
-                        risk_manager.trigger_liquidation(1, db, future_executor_real)
-                        # 发送告警
-                        from app.core.alert import notifier
-                        notifier.send_alert("实盘强平告警", f"实盘风险度达到 {risk_degree}%，已执行全仓强平！", level="error")
+                    # 遍历所有用户的账户和持仓
+                    users = db.query(User).all()
+                    for user in users:
+                        user_id = user.id
+                        account = db.query(Account).filter(Account.user_id == user_id).first()
+                        positions = db.query(Position).filter(Position.user_id == user_id, Position.mode == "real").all()
+                        
+                        if account:
+                            risk_degree = risk_manager.calculate_risk_degree(account, positions)
+                            logger.info(f"用户 {user_id} 实盘风险度: {risk_degree}%")
+                            
+                            # 缓存风险度到 Redis
+                            cache.set(f"risk:degree:real:{user_id}", risk_degree, expire=60)
+                            
+                            # 只有在交易时间且风险超标时才触发强平
+                            from app.services.trading_rules import TradingRules
+                            if TradingRules.is_trading_time("au") and risk_manager.check_liquidation_trigger(account, positions):
+                                logger.error(f"用户 {user_id} 实盘触发风控强平！")
+                                risk_manager.trigger_liquidation(user_id, db, future_executor_real)
+                                # 发送告警
+                                from app.core.alert import notifier
+                                notifier.send_alert("实盘强平告警", f"用户 {user_id} 实盘风险度达到 {risk_degree}%，已执行全仓强平！", level="error")
                 except Exception as e:
                     logger.error(f"实盘风险监控失败: {e}")
             if stock_executor.connected:
