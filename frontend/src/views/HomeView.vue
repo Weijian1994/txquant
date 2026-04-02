@@ -7,7 +7,7 @@ import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, next
 import { showToast } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
 import { getPositions, closePositions, getDashboardData } from '../api/user'
-import { startAllStrategies, pauseAllStrategies } from '../api/strategy'
+import { startAllStrategies, pauseAllStrategies, getStrategies } from '../api/strategy'
 import { useLoading } from '../composables/useLoading'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useUserStore } from '../stores/user'
@@ -21,14 +21,16 @@ const accountStore = useAccountStore()
 const totalAsset = computed(() => accountStore.totalAsset) // 总资产
 const todayPnl = computed(() => accountStore.todayPnl) // 今日盈亏
 const strategyStatus = ref<'running' | 'paused'>('paused') // 策略状态
+// const engineStatus = ref<'running' | 'stopped'>('stopped') // 交易引擎状态
 const positions = computed(() => accountStore.positions) // 持仓列表
-const selectedKeys = ref<string[]>([]) // 选中的持仓标识 (symbol_direction)
+
 const showPwd = ref(false) // 密码弹窗显示状态
 const pwdFor = ref<'start' | 'pause' | 'close' | null>(null) // 密码验证用途
 const closeVolume = ref<number | undefined>(undefined) // 要平仓的手数
 const closeDirection = ref<string | undefined>(undefined) // 要平仓的方向
 const showCloseDialog = ref(false) // 是否显示设计稿风格的平仓弹窗
 const selectedPositionForClose = ref<any>(null) // 当前选中的平仓持仓数据
+const closeLoading = ref<Record<string, boolean>>({}) // 每个持仓的平仓按钮加载状态
 const error = ref('') // 错误信息
 const wsStatus = computed(() => accountStore.wsStatus) // WebSocket连接状态
 const positionListRef = ref<HTMLElement | null>(null) // 持仓列表引用
@@ -37,6 +39,8 @@ const saved = localStorage.getItem('showAsset')
 const showAsset = ref<boolean>(saved ? JSON.parse(saved) : false)
 // 初始化标志，用于防止onMounted和onActivated重复调用initData
 const isInitialized = ref(false)
+// 策略配置
+const strategyConfig = ref<any>({ symbols: [] }) // 策略配置
 
 // 虚拟滚动相关
 const itemsPerPage = ref(12) // 每页显示的持仓数量，增加一些缓冲区
@@ -117,26 +121,53 @@ async function refreshPositions() {
     const r = await getPositions()
     // 检查响应结构
     if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
-      accountStore.positions = r.data.data
-    } else {
-      showToast('获取持仓数据失败，请稍后重试')
-      accountStore.positions = []
-    }
+        accountStore.positions.value = r.data.data
+      } else {
+        showToast('获取持仓数据失败，请稍后重试')
+        accountStore.positions.value = []
+      }
   } catch (error) {
     console.error('刷新持仓失败:', error)
     showToast('网络错误，无法获取持仓数据')
-    accountStore.positions = []
+    accountStore.positions.value = []
   }
-  return accountStore.positions
+  return accountStore.positions.value
 }
 
-function toggleStrategy() {
+async function toggleStrategy() {
   if (strategyStatus.value === 'running') {
     pwdFor.value = 'pause'
     showPwd.value = true
   } else {
-    pwdFor.value = 'start'
-    showPwd.value = true
+    // 检查策略配置
+    try {
+      const res = await getStrategies()
+      if (res.data?.code === 0) {
+        strategyConfig.value = res.data.data
+        
+        // 检查是否已配置品种
+        if (!strategyConfig.value.symbols || strategyConfig.value.symbols.length === 0) {
+          showToast('请先配置品种后再开启策略总开关')
+          return
+        }
+        
+        // 检查是否至少有一个品种的策略开关处于开启状态
+        const hasEnabledSymbol = strategyConfig.value.symbols.some((symbol: any) => symbol.enabled)
+        if (!hasEnabledSymbol) {
+          showToast('请先开启至少一个已配置品种的策略开关')
+          return
+        }
+        
+        // 所有条件满足，显示密码弹窗
+        pwdFor.value = 'start'
+        showPwd.value = true
+      } else {
+        showToast('获取策略配置失败，请稍后重试')
+      }
+    } catch (error) {
+      console.error('获取策略配置失败:', error)
+      showToast('获取策略配置失败，请稍后重试')
+    }
   }
 }
 
@@ -167,12 +198,7 @@ async function onStrategyPwdConfirm(password: string) {
   }
 }
 
-function togglePositionSelect(symbol: string, direction: string) {
-  const key = `${symbol}_${direction}`
-  const i = selectedKeys.value.indexOf(key)
-  if (i >= 0) selectedKeys.value = selectedKeys.value.filter((k) => k !== key)
-  else selectedKeys.value = [...selectedKeys.value, key]
-}
+
 
 // 展开/折叠状态
 const expandedPositions = ref<string[]>([])
@@ -266,49 +292,23 @@ function handleScroll() {
   }
 }
 
-async function openClosePwd() {
-  if (selectedKeys.value.length === 0) {
-    showToast('请先选择要平仓的品种')
-    return
-  }
-
-  // 1. 安全校验：过滤 T+1 锁定的股票
-  const lockedPositions = positions.value.filter(p => 
-    selectedKeys.value.includes(`${p.symbol}_${p.direction}`) && 
-    p.market === 'stock' && 
-    p.is_today
-  )
-
-  if (lockedPositions.length > 0) {
-    const symbols = lockedPositions.map(p => p.symbol).join(', ')
-    showToast(`包含 T+1 锁定品种 (${symbols})，无法平仓`)
-    // 自动取消选中锁定的品种
-    selectedKeys.value = selectedKeys.value.filter(k => 
-      !lockedPositions.some(p => `${p.symbol}_${p.direction}` === k)
-    )
+// 打开平仓弹窗
+function openCloseDialog(position: any) {
+  // 检查是否是 T+1 锁定的股票
+  if (position.market === 'stock' && position.is_today) {
+    showToast('今日买入，T+1 锁定中，无法平仓')
     return
   }
   
-  // 2. 如果只选择了一个品种方向，显示设计稿风格的平仓弹窗
-  if (selectedKeys.value.length === 1) {
-    const key = selectedKeys.value[0]
-    const underscoreIndex = key.lastIndexOf('_')
-    const symbol = key.substring(0, underscoreIndex)
-    const direction = key.substring(underscoreIndex + 1)
-    
-    const pos = positions.value.find(p => p.symbol === symbol && p.direction === direction)
-    if (pos) {
-      selectedPositionForClose.value = pos
-      showCloseDialog.value = true
-      return // 先显示平仓数量选择弹窗，点击“下一步”后再处理密码
-    }
-  }
-
-  // 批量平仓直接进入密码验证
-  closeVolume.value = undefined
-  closeDirection.value = undefined
-  pwdFor.value = 'close'
-  showPwd.value = true
+  const key = `${position.symbol}_${position.direction}`
+  closeLoading.value[key] = true
+  
+  // 模拟异步操作，实际项目中可能需要先获取一些数据
+  setTimeout(() => {
+    selectedPositionForClose.value = position
+    showCloseDialog.value = true
+    closeLoading.value[key] = false
+  }, 300)
 }
 
 /**
@@ -327,8 +327,17 @@ function handleCloseDialogConfirm(volume: number) {
 async function onClosePwdConfirm(password: string) {
   try {
     await withLoading(async () => {
-      // 提取所有选中的品种
-      const symbols = selectedKeys.value.map(k => k.split('_')[0])
+      // 使用选中的持仓数据
+      if (!selectedPositionForClose.value) {
+        showToast('请选择要平仓的持仓')
+        return
+      }
+      
+      const symbols = [selectedPositionForClose.value.symbol]
+      console.log('平仓品种:', symbols)
+      console.log('平仓手数:', closeVolume.value)
+      console.log('平仓方向:', closeDirection.value)
+      
       const r = await closePositions(symbols, password, closeVolume.value, closeDirection.value)
       
       if (r.data?.code === 0) {
@@ -338,7 +347,6 @@ async function onClosePwdConfirm(password: string) {
         pwdFor.value = null
         showCloseDialog.value = false
         selectedPositionForClose.value = null
-        selectedKeys.value = []
         closeVolume.value = undefined
         closeDirection.value = undefined
         await refreshPositions()
@@ -388,7 +396,7 @@ async function initData() {
       
       // 1. 设置持仓数据
       if (Array.isArray(positionsData)) {
-        accountStore.positions = positionsData
+        accountStore.positions.value = positionsData
       }
       
       // 2. 设置策略状态
@@ -609,14 +617,15 @@ function toggleAssetVisibility() {
               @click="togglePositionExpand(pos.symbol as string, pos.direction as string)"
             >
               <div class="card-check">
-                <input
+                <button
                   v-if="!(pos.market === 'stock' && pos.is_today)"
-                  type="checkbox"
-                  class="position-checkbox"
-                  :checked="selectedKeys.includes(`${pos.symbol}_${pos.direction}`)"
-                  @change="togglePositionSelect(pos.symbol as string, pos.direction as string)"
-                  @click.stop
-                />
+                  class="close-btn"
+                  @click.stop="openCloseDialog(pos)"
+                  :disabled="closeLoading[`${pos.symbol}_${pos.direction}`]"
+                >
+                  <span v-if="!closeLoading[`${pos.symbol}_${pos.direction}`]">平仓</span>
+                  <span v-else class="loading-spinner-small"></span>
+                </button>
                 <div v-else class="t1-lock-icon" title="今日买入，T+1 锁定中">🔒</div>
               </div>
               <div class="card-info">
@@ -670,7 +679,6 @@ function toggleAssetVisibility() {
                       <div class="data-label">💸 手续费</div>
                       <div class="data-value">
                         {{ showAsset ? formatFee(pos.fee ?? 0) : '***' }}
-                        <span v-if="pos.is_today && showAsset" class="today-fee-badge" title="当前包含平今仓手续费预估">平今</span>
                       </div>
                     </div>
                   </div>
@@ -682,9 +690,7 @@ function toggleAssetVisibility() {
         </div>
       </div>
     
-    <button class="btn-danger close-selected-btn" @click="openClosePwd">
-      平仓所选 ({{ selectedKeys.length }})
-    </button>
+
 
     <PasswordConfirmDialog
       :show="showPwd"
@@ -1403,6 +1409,49 @@ function toggleAssetVisibility() {
   height: 20px;
   cursor: pointer;
   accent-color: #e85d5d;
+}
+
+.close-btn {
+  padding: 4px 8px;
+  background: #ef4444;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.close-btn:hover {
+  background: #dc2626;
+}
+
+.close-btn:active {
+  background: #b91c1c;
+  transform: scale(0.95);
+}
+
+.close-btn:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+.loading-spinner-small {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  border-top-color: #fff;
+  animation: spin 1s ease-in-out infinite;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 
 .card-info {

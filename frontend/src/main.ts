@@ -9,11 +9,12 @@ import './styles/vant-overlay-blur.css'
 import { getVapidPublicKey, subscribePush } from './api/user'
 
 // 按需导入vant组件
-import { Toast, Dialog, Popup, Switch } from 'vant'
+import { Toast, Dialog, Popup, Switch, Pagination } from 'vant'
 import 'vant/lib/toast/style'
 import 'vant/lib/dialog/style'
 import 'vant/lib/popup/style'
 import 'vant/lib/switch/style'
+import 'vant/lib/pagination/style'
 
 const app = createApp(App)
 app.use(createPinia())
@@ -24,6 +25,7 @@ app.use(Toast)
 app.use(Dialog)
 app.use(Popup)
 app.use(Switch)
+app.use(Pagination)
 
 app.mount('#app')
 

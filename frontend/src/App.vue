@@ -6,7 +6,7 @@ import PwaInstallPrompt from './components/PwaInstallPrompt.vue'
 import AddToHomeScreen from './components/AddToHomeScreen.vue'
 
 const route = useRoute()
-const showNav = computed(() => ['Home', 'Config', 'Profile'].includes(route.name as string))
+const showNav = computed(() => ['Home', 'Config', 'Profile', 'TradingRecord'].includes(route.name as string))
 const showModal = ref(false)
 
 // 提供控制模态框显示状态的方法
@@ -40,7 +40,7 @@ watch(() => route.path, async () => {
       <div class="content-wrapper">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
-            <keep-alive include="Home,Config,Profile,AccountBinding,Backtest">
+            <keep-alive include="Home,Config,Profile,AccountBinding,Backtest,TradingRecord">
               <component :is="Component" />
             </keep-alive>
           </transition>

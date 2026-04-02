@@ -6,6 +6,10 @@ const request = axios.create({
   timeout: 10000,
 })
 
+// 重试配置
+const MAX_RETRIES = 3
+const RETRY_DELAY = 1000
+
 request.interceptors.request.use((config) => {
   // 检查配置是否存在
   if (!config) {
@@ -36,9 +40,43 @@ function getApiMsg(data: any): string | undefined {
   return data?.msg ?? data?.detail?.msg
 }
 
+// 重试函数
+function retryRequest(config: any, error: any, retryCount = 0) {
+  // 检查是否已经达到最大重试次数
+  if (retryCount >= MAX_RETRIES) {
+    return Promise.reject(error)
+  }
+  
+  // 只对网络错误和超时错误进行重试
+  if (!error.response && (error.code === 'ECONNABORTED' || error.code === 'ERR_NETWORK')) {
+    // 延迟重试
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        console.log(`请求重试 ${retryCount + 1}/${MAX_RETRIES}`)
+        // 重新发送请求
+        resolve(axios(config))
+      }, RETRY_DELAY * (retryCount + 1)) // 指数退避
+    })
+  }
+  
+  return Promise.reject(error)
+}
+
 request.interceptors.response.use(
   (res) => res,
   (err) => {
+    const config = err.config
+    
+    // 检查是否可以重试
+    if (config && !config.__retryCount) {
+      config.__retryCount = 0
+    }
+    
+    if (config && config.__retryCount < MAX_RETRIES) {
+      config.__retryCount += 1
+      return retryRequest(config, err, config.__retryCount - 1)
+    }
+    
     // 处理网络错误
     if (!err.response) {
       if (err.code === 'ECONNABORTED') {

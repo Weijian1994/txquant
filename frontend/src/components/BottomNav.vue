@@ -8,6 +8,7 @@ const router = useRouter()
 const navItems = [
   { path: '/home', icon: '📊', label: '首页' },
   { path: '/config', icon: '⚙️', label: '配置' },
+  { path: '/trading-record', icon: '📝', label: '记录' },
   { path: '/profile', icon: '👤', label: '我的' },
 ]
 

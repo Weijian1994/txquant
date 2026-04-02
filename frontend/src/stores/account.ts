@@ -44,6 +44,7 @@ export const useAccountStore = defineStore('account', () => {
           if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
         }
         if (msg?.type === 'position' && Array.isArray(msg.data)) {
+          // 无论data是否为空数组，都更新positions.value
           positions.value = msg.data
         }
       },

@@ -10,6 +10,7 @@ const router = createRouter({
     { path: '/profile', name: 'Profile', component: () => import('../views/ProfileView.vue'), meta: { requiresAuth: true } },
     { path: '/account-binding', name: 'AccountBinding', component: () => import('../views/AccountBindingView.vue'), meta: { requiresAuth: true } },
     { path: '/backtest', name: 'Backtest', component: () => import('../views/BacktestView.vue'), meta: { requiresAuth: true } },
+    { path: '/trading-record', name: 'TradingRecord', component: () => import('../views/TradingRecordView.vue'), meta: { requiresAuth: true } },
   ],
 })
 
