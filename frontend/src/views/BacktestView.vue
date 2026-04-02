@@ -239,7 +239,8 @@ async function onDownloadCsv() {
         data-tooltip="运行回测"
         @click="run"
       >
-        {{ loading ? '运行中...' : '▶️' }}
+        <span v-if="loading" class="loading-icon">⟳</span>
+        <span v-else>▶️</span>
       </span>
     </div>
     <div class="card">
@@ -321,6 +322,9 @@ async function onDownloadCsv() {
   max-width: 390px;
   margin: 0 auto;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   transition: all var(--transition-normal);
   background: var(--color-bg-overlay);
   backdrop-filter: blur(20px) saturate(180%);
@@ -340,10 +344,16 @@ async function onDownloadCsv() {
   -webkit-text-fill-color: transparent;
   background-clip: text;
   transition: all 0.2s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  text-align: center;
+  margin: 0 12px;
 }
 
 .header-icon {
-  font-size: 22px;
+  font-size: 16px;
   color: #4b5565;
   width: 40px;
   height: 40px;
@@ -369,6 +379,18 @@ async function onDownloadCsv() {
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+}
+
+.loading-icon {
+  display: inline-block;
+  animation: spin 1.2s linear infinite;
+  font-size: 18px;
+  color: #2563eb;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 /* 卡片样式 */
