@@ -456,13 +456,13 @@ class PriceServiceV2:
         from sqlalchemy import text
         db = SessionLocal()
         try:
-            positions = db.execute(text("SELECT id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee, created_at FROM positions")).fetchall()
+            positions = db.execute(text("SELECT id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, fee, market, mode, updated_at FROM positions")).fetchall()
             if not positions: return
             
             position_updates, user_pnl, user_positions = [], {}, {}
             
             for pos in positions:
-                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, market, mode, fee, created_at = pos
+                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, fee, market, mode, created_at = pos
                 symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
                 price_data = cache.get(f"price:{symbol_code}")
                 
@@ -552,6 +552,7 @@ class PriceServiceV2:
             
             # 更新持仓缓存 (Hash Set)
             for user_id, positions_data in user_positions.items():
+                logger.debug(f"更新Redis持仓缓存: user_id={user_id}, positions_data={positions_data}")
                 cache.hsetall(f"positions:{user_id}", positions_data)
                 cache.expire(f"positions:{user_id}", 60)
                 

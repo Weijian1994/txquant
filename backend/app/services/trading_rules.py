@@ -43,6 +43,35 @@ class TradingRules:
     }
 
     @classmethod
+    def get_exchange_prefix(cls, symbol: str) -> str:
+        """根据合约代码返回对应的交易所前缀"""
+        clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        
+        # 提取品种代码的前2个字符
+        if len(clean_symbol) >= 2:
+            code_prefix = clean_symbol[:2].lower()
+        else:
+            code_prefix = clean_symbol.lower()
+        
+        # 根据品种代码返回对应的交易所前缀
+        if code_prefix in ['au', 'ag', 'rb', 'cu', 'sn']:
+            return 'SHFE'  # 上海期货交易所
+        elif code_prefix in ['if', 'ic', 'ih']:
+            return 'CFFEX'  # 中国金融期货交易所
+        elif code_prefix in ['sc', 'fu']:
+            return 'INE'  # 上海国际能源交易中心
+        elif code_prefix in ['zn', 'pb', 'al']:
+            return 'SHFE'  # 上海期货交易所
+        elif code_prefix in ['ru', 'sp']:
+            return 'SHFE'  # 上海期货交易所
+        elif code_prefix in ['m', 'y', 'p', 'c', 'a', 'b']:
+            return 'DCE'  # 大连商品交易所
+        elif code_prefix in ['CF', 'SR', 'OI', 'RM', 'TA']:
+            return 'CZCE'  # 郑州商品交易所
+        else:
+            return 'SHFE'  # 默认返回上海期货交易所
+
+    @classmethod
     def get_slippage(cls, symbol: str, price: float) -> float:
         """获取品种对应的成交滑点金额"""
         clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
