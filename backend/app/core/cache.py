@@ -341,10 +341,16 @@ class RedisCache:
         # 先尝试Redis
         if self.redis:
             try:
-                # 将字典值转换为JSON字符串
-                json_mapping = {k: json.dumps(v) for k, v in mapping.items()}
-                self.redis.hset(name, mapping=json_mapping)
+                # 先删除旧的Hash表，避免数据残留
+                self.redis.delete(name)
+                # 对于所有Redis版本，使用hset逐个设置字段
+                for k, v in mapping.items():
+                    if isinstance(v, dict):
+                        self.redis.hset(name, k, json.dumps(v))
+                    else:
+                        self.redis.hset(name, k, v)
                 self.redis.expire(name, expire)
+                logger.debug(f"成功设置Redis Hash字段: {name}, 字段数: {len(mapping)}")
                 return True
             except Exception as e:
                 logger.debug(f"批量设置Redis Hash字段失败: {e}")
@@ -353,10 +359,14 @@ class RedisCache:
         self._evict_lru_if_needed()
         if name not in self._memory_cache or not isinstance(self._memory_cache[name], dict):
             self._memory_cache[name] = {}
+        else:
+            # 清空旧的内存缓存，避免数据残留
+            self._memory_cache[name].clear()
         
         self._memory_cache[name].update(mapping)
         self._memory_cache_expiry[name] = time.time() + expire
         self._memory_cache_access[name] = time.time()
+        logger.debug(f"成功设置内存缓存 Hash字段: {name}, 字段数: {len(mapping)}")
         return True
     
     def expire(self, name: str, seconds: int) -> bool:

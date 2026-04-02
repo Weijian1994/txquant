@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from alembic import context
 from app.db import Base
 from app.config import settings
-from app.models import User, Strategy, Position, Order, FutureAccount, BacktestTask
+from app.models import User, Strategy, Position, Order, FutureAccount, BacktestTask, Instrument
 
 config = context.config
 if config.config_file_name is not None:
@@ -32,10 +32,12 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    # 直接使用settings.database_url创建连接
+    from sqlalchemy import create_engine
+    connectable = create_engine(
+        settings.database_url,
         poolclass=StaticPool if "sqlite" in settings.database_url else None,
+        connect_args={"check_same_thread": False} if "sqlite" in settings.database_url else {}
     )
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

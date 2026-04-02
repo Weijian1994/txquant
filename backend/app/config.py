@@ -13,7 +13,8 @@ class Settings(BaseSettings):
         env_file=str(_ENV_FILE) if _ENV_FILE.exists() else ".env",
         extra="ignore",
     )
-    database_url: str = f"sqlite:///{_BACKEND_DIR}/txquant.db"
+    # 使用正确的SQLite连接字符串格式，确保在Windows上也能正确解析
+    database_url: str = f"sqlite:///{_BACKEND_DIR.as_posix()}/txquant.db"
     jwt_secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 24

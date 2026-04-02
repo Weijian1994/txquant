@@ -107,6 +107,14 @@ try:
 except Exception as e:
     print(f"Error: push module import failed: {e}")
 
+try:
+    from app.api import trading_record
+    print("Success: trading_record module imported")
+except Exception as e:
+    print(f"Error: trading_record module import failed: {e}")
+
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global push_service
@@ -344,6 +352,14 @@ try:
     app.include_router(push.router, prefix="/api")
 except NameError:
     print("⚠️ 推送模块未加载，跳过注册")
+
+# 条件导入trading_record模块
+try:
+    app.include_router(trading_record.router, prefix="/api")
+except NameError:
+    print("⚠️ 交易记录模块未加载，跳过注册")
+
+
 
 _upload_dir = os.path.abspath(settings.upload_dir)
 os.makedirs(_upload_dir, exist_ok=True)
