@@ -38,3 +38,4 @@ class Order(Base):
     pnl = Column(Float, nullable=True) # 成交盈亏
     fee = Column(Float, nullable=True) # 成交手续费
     created_at = Column(DateTime, default=func.now())
+    updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

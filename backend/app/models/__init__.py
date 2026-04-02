@@ -6,6 +6,7 @@ from app.models.backtest import BacktestTask, BacktestStatus
 from app.models.order import Order
 from app.models.operation_log import OperationLog
 from app.models.position import Position, PositionDirection, PositionMarket
+from app.models.instrument import Instrument
 
 __all__ = [
     "User", "Strategy", "StrategyStatus",
@@ -14,4 +15,5 @@ __all__ = [
     "BacktestTask", "BacktestStatus",
     "Order", "OperationLog",
     "Position", "PositionDirection", "PositionMarket",
+    "Instrument",
 ]
