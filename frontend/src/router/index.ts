@@ -16,11 +16,13 @@ const router = createRouter({
 
 router.beforeEach((to, _from, next) => {
   const token = localStorage.getItem('token')
-  if (to.meta.requiresAuth === true && !token) {
+  const isAuthenticated = !!token
+  
+  if (to.meta.requiresAuth === true && !isAuthenticated) {
     next({ path: '/login' })
     return
   }
-  if (to.path === '/login' && token) {
+  if (to.path === '/login' && isAuthenticated) {
     next({ path: '/home' })
     return
   }

@@ -1,142 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast, showConfirmDialog, Pagination } from 'vant'
-import { getTradingRecords, getTradingStatistics, exportTradingRecords, getTradingSymbols } from '../api/tradingRecord'
+import { showToast } from 'vant'
+import { getTradingRecords, getTradingStatistics, exportTradingRecords } from '../api/tradingRecord'
 
 const router = useRouter()
-
-// 模拟交易数据
-const mockRecords = [
-  {
-    id: 1,
-    time: '2026-03-31',
-    symbol: 'rb2605',
-    direction: 'buy',
-    price: 3850,
-    volume: 1,
-    profit: 150,
-    status: 'completed'
-  },
-  {
-    id: 2,
-    time: '2026-03-31',
-    symbol: 'ag2608',
-    direction: 'sell',
-    price: 4200,
-    volume: 2,
-    profit: -80,
-    status: 'completed'
-  },
-  {
-    id: 3,
-    time: '2026-03-31',
-    symbol: 'rb2605',
-    direction: 'sell',
-    price: 3830,
-    volume: 1,
-    profit: 20,
-    status: 'completed'
-  },
-  {
-    id: 4,
-    time: '2026-03-30',
-    symbol: 'cu2606',
-    direction: 'buy',
-    price: 68000,
-    volume: 1,
-    profit: 300,
-    status: 'completed'
-  },
-  {
-    id: 5,
-    time: '2026-03-30',
-    symbol: 'ag2608',
-    direction: 'buy',
-    price: 4150,
-    volume: 1,
-    profit: 50,
-    status: 'completed'
-  },
-  {
-    id: 6,
-    time: '2026-03-29',
-    symbol: 'rb2605',
-    direction: 'buy',
-    price: 3820,
-    volume: 2,
-    profit: 60,
-    status: 'completed'
-  },
-  {
-    id: 7,
-    time: '2026-03-29',
-    symbol: 'cu2606',
-    direction: 'sell',
-    price: 67800,
-    volume: 1,
-    profit: -200,
-    status: 'completed'
-  },
-  {
-    id: 8,
-    time: '2026-03-28',
-    symbol: 'ag2608',
-    direction: 'sell',
-    price: 4180,
-    volume: 1,
-    profit: 30,
-    status: 'completed'
-  },
-  {
-    id: 9,
-    time: '2026-03-28',
-    symbol: 'rb2605',
-    direction: 'sell',
-    price: 3840,
-    volume: 1,
-    profit: -10,
-    status: 'completed'
-  },
-  {
-    id: 10,
-    time: '2026-03-27',
-    symbol: 'cu2606',
-    direction: 'buy',
-    price: 67500,
-    volume: 1,
-    profit: 300,
-    status: 'completed'
-  },
-  {
-    id: 11,
-    time: '2026-03-27',
-    symbol: 'ag2608',
-    direction: 'buy',
-    price: 4120,
-    volume: 2,
-    profit: 60,
-    status: 'completed'
-  },
-  {
-    id: 12,
-    time: '2026-03-26',
-    symbol: 'rb2605',
-    direction: 'buy',
-    price: 3800,
-    volume: 1,
-    profit: 40,
-    status: 'completed'
-  }
-]
-
-// 模拟统计数据
-const mockStatistics = {
-  totalTrades: 12,
-  winRate: 75,
-  avgProfit: 70,
-  totalProfit: 840
-}
 
 // 交易数据
 const tradeRecords = ref<any[]>([])
@@ -149,15 +17,14 @@ const statisticsData = ref({
 
 // 筛选条件
 const timeRange = ref('today')
-const selectedSymbol = ref('all')
-
-// 交易品种列表
-const symbols = ref<Array<{value: string, label: string}>>([])
 
 // 分页数据
 const currentPage = ref(1)
-const pageSize = ref(10) // 调整为每页10条
+const pageSize = ref(10)
 const totalRecords = ref(0)
+
+// 列表元素引用
+const recordsListRef = ref<HTMLElement | null>(null)
 
 // 加载状态
 const loading = ref(false)
@@ -167,11 +34,21 @@ const exportLoading = ref(false)
 // 页面加载状态
 const pageLoading = ref(true)
 
+// 下拉刷新和上拉加载状态
+const isRefreshing = ref(false)
+const isLoadingMore = ref(false)
+const canLoadMore = ref(true)
 
+// 触摸事件状态
+const touchStartY = ref(0)
+const touchEndY = ref(0)
+const pullDistance = ref(0)
+const isPulling = ref(false)
 
-// 格式化日期，去掉年份
+// 格式化日期，只显示月-日
 function formatDate(dateString: string): string {
-  const date = dateString.split('-')
+  const dateOnly = dateString.split(' ')[0]
+  const date = dateOnly.split('-')
   if (date.length === 3) {
     return `${date[1]}-${date[2]}`
   }
@@ -188,28 +65,107 @@ const statistics = computed(() => {
   }
 })
 
-
+// 检测是否为iPhone 13或类似屏幕尺寸
+const isIPhone13 = computed(() => {
+  return window.innerWidth <= 390 && window.innerHeight <= 844
+})
 
 // 加载交易记录
-async function loadTradingRecords() {
-  loading.value = true
+async function loadTradingRecords(isRefresh = false, isLoadMore = false) {
+  // 仅在开发环境输出日志
+  if (import.meta.env.DEV) {
+    console.log('加载交易记录:', {
+      isRefresh,
+      isLoadMore,
+      currentPage: currentPage.value,
+      pageSize: pageSize.value,
+      timeRange: timeRange.value
+    })
+  }
+  
+  if (isLoadMore) {
+    isLoadingMore.value = true
+  } else if (isRefresh) {
+    isRefreshing.value = true
+  } else {
+    loading.value = true
+  }
+  
   try {
+    const page = isLoadMore ? currentPage.value + 1 : 1
+    
+    if (import.meta.env.DEV) {
+      console.log('请求页码:', page)
+    }
+    
     const response = await getTradingRecords(
       timeRange.value,
-      selectedSymbol.value === 'all' ? undefined : selectedSymbol.value,
-      currentPage.value,
+      undefined,
+      page,
       pageSize.value
     )
-    tradeRecords.value = response.data.data.records
+    
+    if (import.meta.env.DEV) {
+      console.log('响应数据:', response)
+    }
+    
+    if (isLoadMore) {
+      // 加载更多时追加数据
+      if (import.meta.env.DEV) {
+        console.log('追加数据，当前长度:', tradeRecords.value.length, '新增长度:', response.data.data.records.length)
+      }
+      tradeRecords.value = [...tradeRecords.value, ...response.data.data.records]
+      currentPage.value++
+      
+      if (import.meta.env.DEV) {
+        console.log('加载更多后页码:', currentPage.value)
+      }
+    } else {
+      // 刷新或初始加载时替换数据
+      if (import.meta.env.DEV) {
+        console.log('替换数据，新长度:', response.data.data.records.length)
+      }
+      tradeRecords.value = response.data.data.records
+      currentPage.value = 1
+      
+      if (import.meta.env.DEV) {
+        console.log('初始加载后页码:', currentPage.value)
+      }
+    }
+    
     totalRecords.value = response.data.data.total
+    
+    if (import.meta.env.DEV) {
+      console.log('总记录数:', totalRecords.value)
+    }
+    
+    // 检查是否还有更多数据
+    const hasMore = tradeRecords.value.length < totalRecords.value
+    canLoadMore.value = hasMore
+    
+    if (import.meta.env.DEV) {
+      console.log('是否还有更多数据:', hasMore)
+    }
   } catch (error) {
-    console.error('获取交易记录失败:', error)
+    if (import.meta.env.DEV) {
+      console.error('获取交易记录失败:', error)
+    }
     showToast('网络错误，请稍后重试')
   } finally {
     loading.value = false
-    // 所有数据加载完成后设置页面加载状态为false
+    isRefreshing.value = false
+    isLoadingMore.value = false
+    
+    if (import.meta.env.DEV) {
+      console.log('finally 块执行，loading.value:', loading.value, 'statsLoading.value:', statsLoading.value)
+    }
+    
     if (!loading.value && !statsLoading.value) {
       pageLoading.value = false
+      
+      if (import.meta.env.DEV) {
+        console.log('设置 pageLoading.value = false')
+      }
     }
   }
 }
@@ -217,41 +173,47 @@ async function loadTradingRecords() {
 // 加载统计数据
 async function loadStatistics() {
   statsLoading.value = true
+  
+  if (import.meta.env.DEV) {
+    console.log('开始加载统计数据')
+  }
+  
   try {
     const response = await getTradingStatistics(
       timeRange.value,
-      selectedSymbol.value === 'all' ? undefined : selectedSymbol.value
+      undefined
     )
+    
+    if (import.meta.env.DEV) {
+      console.log('统计数据响应:', response)
+    }
+    
     statisticsData.value = response.data.data
   } catch (error) {
-    console.error('获取统计数据失败:', error)
+    if (import.meta.env.DEV) {
+      console.error('获取统计数据失败:', error)
+    }
   } finally {
     statsLoading.value = false
-    // 所有数据加载完成后设置页面加载状态为false
+    
+    if (import.meta.env.DEV) {
+      console.log('finally 块执行，loading.value:', loading.value, 'statsLoading.value:', statsLoading.value)
+    }
+    
     if (!loading.value && !statsLoading.value) {
       pageLoading.value = false
+      
+      if (import.meta.env.DEV) {
+        console.log('设置 pageLoading.value = false')
+      }
     }
   }
 }
 
-// 加载交易品种列表
-async function loadSymbols() {
-  try {
-    const response = await getTradingSymbols()
-    symbols.value = response.data.data
-  } catch (error) {
-    console.error('获取交易品种列表失败:', error)
-  } finally {
-    // 所有数据加载完成后设置页面加载状态为false
-    if (!loading.value && !statsLoading.value) {
-      pageLoading.value = false
-    }
-  }
-}
+
 
 // 导出功能
 async function exportToCSV() {
-  // 检查是否有交易记录
   if (tradeRecords.value.length === 0) {
     showToast('暂无交易记录，无法导出')
     return
@@ -259,11 +221,9 @@ async function exportToCSV() {
   
   exportLoading.value = true
   try {
-    // 模拟API调用延迟
     await new Promise(resolve => setTimeout(resolve, 500))
     
-    // 处理文件下载
-    const headers = ['时间', '品种', '方向', '价格', '数量', '盈亏', '状态']
+    const headers = ['日期', '品种', '方向', '价格', '数量', '盈亏', '状态']
     const rows = tradeRecords.value.map(record => [
       record.time,
       record.symbol,
@@ -292,48 +252,147 @@ async function exportToCSV() {
       showToast('导出成功')
     }
   } catch (error) {
-    console.error('导出交易记录失败:', error)
+    if (import.meta.env.DEV) {
+      console.error('导出交易记录失败:', error)
+    }
     showToast('导出失败，请稍后重试')
   } finally {
     exportLoading.value = false
   }
 }
 
-// 分页处理
-function handlePageChange(page: number) {
-  currentPage.value = page
-  loadTradingRecords()
+
+
+// 下拉刷新处理
+function handleTouchStart(e: TouchEvent) {
+  if (recordsListRef.value && recordsListRef.value.scrollTop === 0) {
+    touchStartY.value = e.touches[0].clientY
+    isPulling.value = true
+  }
 }
 
-function handleSizeChange(size: number) {
-  pageSize.value = size
-  currentPage.value = 1
-  loadTradingRecords()
+function handleTouchMove(e: TouchEvent) {
+  if (!isPulling.value) return
+  
+  touchEndY.value = e.touches[0].clientY
+  pullDistance.value = Math.max(0, touchEndY.value - touchStartY.value) * 0.5
+  
+  if (pullDistance.value > 80) {
+    pullDistance.value = 80
+  }
+}
+
+async function handleTouchEnd() {
+  if (isPulling.value && pullDistance.value > 50) {
+    // 触发刷新
+    await loadTradingRecords(true, false)
+  }
+  pullDistance.value = 0
+  isPulling.value = false
+}
+
+// 上拉加载更多
+function handleScroll() {
+  if (import.meta.env.DEV) {
+    console.log('handleScroll 被调用')
+  }
+  
+  if (!recordsListRef.value) {
+    if (import.meta.env.DEV) {
+      console.log('未找到 records-list 元素')
+    }
+    return
+  }
+  
+  if (import.meta.env.DEV) {
+    console.log('records-list 元素存在:', recordsListRef.value)
+    console.log('isLoadingMore:', isLoadingMore.value)
+    console.log('canLoadMore:', canLoadMore.value)
+  }
+  
+  if (isLoadingMore.value) {
+    if (import.meta.env.DEV) {
+      console.log('正在加载中，跳过')
+    }
+    return
+  }
+  
+  if (!canLoadMore.value) {
+    if (import.meta.env.DEV) {
+      console.log('没有更多数据，跳过')
+    }
+    return
+  }
+  
+  const { scrollTop, scrollHeight, clientHeight } = recordsListRef.value
+  
+  if (import.meta.env.DEV) {
+    console.log('滚动事件触发:', {
+      scrollTop,
+      scrollHeight,
+      clientHeight,
+      condition: scrollTop + clientHeight >= scrollHeight - 50,
+      isLoadingMore: isLoadingMore.value,
+      canLoadMore: canLoadMore.value
+    })
+  }
+  
+  if (scrollTop + clientHeight >= scrollHeight - 50) {
+    if (import.meta.env.DEV) {
+      console.log('触发加载更多，当前页码:', currentPage.value)
+    }
+    loadTradingRecords(false, true)
+  }
 }
 
 // 监听筛选条件变化
-watch([timeRange, selectedSymbol], () => {
+watch([timeRange], async () => {
   currentPage.value = 1
-  loadTradingRecords()
-  loadStatistics()
+  canLoadMore.value = true
+  pageLoading.value = true
+  try {
+    // 串行加载数据
+    await loadTradingRecords()
+    await loadStatistics()
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.error('加载数据失败:', error)
+    }
+    showToast('网络错误，请稍后重试')
+  } finally {
+    // 确保页面加载状态为 false
+    pageLoading.value = false
+    
+    if (import.meta.env.DEV) {
+      console.log('设置 pageLoading.value = false')
+    }
+  }
 })
 
-onMounted(() => {
-  loadSymbols()
-  loadTradingRecords()
-  loadStatistics()
-  console.log('交易记录页面加载')
+onMounted(async () => {
+  try {
+    // 串行加载数据
+    await loadTradingRecords()
+    await loadStatistics()
+  } finally {
+    // 确保页面加载状态为 false
+    pageLoading.value = false
+  }
+  
+  if (import.meta.env.DEV) {
+    console.log('组件已挂载，recordsListRef:', recordsListRef.value)
+  }
+})
+
+onUnmounted(() => {
+  if (import.meta.env.DEV) {
+    console.log('组件已卸载')
+  }
 })
 </script>
 
 <template>
   <div class="page">
-    <!-- 页面加载状态 -->
-    <div v-if="pageLoading" class="page-loading">
-      <div class="page-loading-spinner"></div>
-      <div class="page-loading-text">正在加载交易记录...</div>
-    </div>
-    
     <!-- 头部 -->
     <div class="header">
       <span class="header-icon back-icon" @click="router.back()">←</span>
@@ -345,14 +404,16 @@ onMounted(() => {
         :class="{ 'loading': exportLoading }"
       >
         <span v-if="!exportLoading">📥</span>
-        <span v-else class="loading-spinner-small"></span>
+        <span v-else class="loading-spinner-sm"></span>
       </span>
     </div>
 
-    <!-- 筛选器 -->
-    <div class="filter-section">
-      <div class="filter-row">
-        <span class="filter-label">时间范围</span>
+    <!-- 时间范围 -->
+    <div class="filter-card">
+      <div class="filter-header">
+        <span class="filter-title">时间范围</span>
+      </div>
+      <div class="filter-content">
         <div class="filter-options">
           <button 
             class="filter-btn" 
@@ -377,108 +438,130 @@ onMounted(() => {
           </button>
         </div>
       </div>
-      <div class="filter-row">
-        <span class="filter-label">交易品种</span>
-        <div class="filter-options">
-          <button 
-            class="filter-btn" 
-            :class="{ active: selectedSymbol === 'all' }"
-            @click="selectedSymbol = 'all'"
-          >
-            全部
-          </button>
-          <button 
-            v-for="symbol in symbols" 
-            :key="symbol.value"
-            class="filter-btn" 
-            :class="{ active: selectedSymbol === symbol.value }"
-            @click="selectedSymbol = symbol.value"
-          >
-            {{ symbol.label }}
-          </button>
+    </div>
+
+    <!-- 统计信息卡片 -->
+    <div class="stats-card">
+      <div class="stats-header">
+        <span class="stats-title">交易统计</span>
+      </div>
+      <div class="stats-content">
+        <div class="stat-item">
+          <div class="stat-value">{{ statistics.totalTrades }}</div>
+          <div class="stat-label">总交易</div>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <div class="stat-value">{{ statistics.winRate }}%</div>
+          <div class="stat-label">胜率</div>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <div class="stat-value" :class="{ profit: statistics.totalProfit > 0, loss: statistics.totalProfit < 0 }">
+            {{ statistics.totalProfit > 0 ? '+' : '' }}{{ statistics.totalProfit }}
+          </div>
+          <div class="stat-label">总盈亏</div>
         </div>
       </div>
     </div>
 
-    <!-- 统计信息 -->
-    <div class="stats-section">
-      <div class="stat-card">
-        <div class="stat-icon">📊</div>
-        <div class="stat-label">总交易</div>
-        <div class="stat-value">{{ statistics.totalTrades }} 笔</div>
+    <!-- 交易记录列表 -->
+    <div class="records-card">
+      <div class="records-header">
+        <span class="records-title">交易记录</span>
+        <span v-if="tradeRecords.length > 0" class="records-count">{{ totalRecords }} 条</span>
       </div>
-      <div class="stat-card">
-        <div class="stat-icon">🎯</div>
-        <div class="stat-label">胜率</div>
-        <div class="stat-value">{{ statistics.winRate }}%</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon">💰</div>
-        <div class="stat-label">平均盈亏</div>
-        <div class="stat-value" :class="{ profit: parseFloat(statistics.avgProfit) > 0, loss: parseFloat(statistics.avgProfit) < 0 }">
-          {{ parseFloat(statistics.avgProfit) > 0 ? '+' : '' }}{{ statistics.avgProfit }}
-        </div>
-      </div>
-    </div>
-
-    <!-- 交易表格 -->
-    <div class="table-section">
-      <div class="table-header">
-        <div class="table-col time">时间</div>
-        <div class="table-col symbol">品种</div>
-        <div class="table-col direction">方向</div>
-        <div class="table-col price">价格</div>
-        <div class="table-col volume">数量</div>
-        <div class="table-col profit">盈亏</div>
-      </div>
-      <div class="table-body">
+      <div class="records-content">
         <div v-if="loading" class="loading-state">
           <div class="loading-spinner"></div>
           <div class="loading-text">正在加载交易记录...</div>
         </div>
         <div v-else-if="tradeRecords.length === 0" class="empty-state">
-          <div class="empty-icon">📊</div>
-          <div class="empty-text">暂无交易记录</div>
-          <div class="empty-subtext">开始您的第一笔交易吧</div>
+          <div class="empty-icon">📋</div>
+          <div class="empty-text" v-if="timeRange === 'today'">今日暂无交易记录</div>
+          <div class="empty-text" v-else-if="timeRange === 'week'">本周暂无交易记录</div>
+          <div class="empty-text" v-else-if="timeRange === 'month'">本月暂无交易记录</div>
+          <div class="empty-text" v-else>暂无交易记录</div>
+          <div class="empty-subtext" v-if="timeRange === 'today'">您可以查看其他时间范围的交易记录</div>
+          <div class="empty-subtext" v-else>开始您的第一笔交易吧</div>
+          <div class="empty-actions" v-if="timeRange === 'today'">
+            <button class="action-btn" @click="timeRange = 'week'">查看本周交易</button>
+            <button class="action-btn" @click="timeRange = 'month'">查看本月交易</button>
+          </div>
         </div>
-        <div v-else>
+        <div v-else
+          ref="recordsListRef"
+          class="records-list"
+          @touchstart="handleTouchStart"
+          @touchmove="handleTouchMove"
+          @touchend="handleTouchEnd"
+          @scroll="handleScroll"
+        >
+          <!-- 下拉刷新指示器 -->
+          <div class="refresh-indicator" :style="{ height: pullDistance + 'px' }">
+            <div v-if="isRefreshing" class="refresh-spinner">
+            <div class="loading-spinner-sm"></div>
+            <div class="refresh-text">刷新中...</div>
+          </div>
+            <div v-else-if="isPulling" class="pull-indicator">
+              <div class="pull-arrow" :class="{ 'active': pullDistance > 50 }"></div>
+              <div class="pull-text">{{ pullDistance > 50 ? '释放刷新' : '下拉刷新' }}</div>
+            </div>
+          </div>
+          
           <div 
             v-for="record in tradeRecords" 
             :key="record.id"
-            class="table-row"
+            class="record-item"
           >
-            <div class="table-col time">{{ formatDate(record.time) }}</div>
-            <div class="table-col symbol">{{ record.symbol }}</div>
-            <div class="table-col direction" :class="record.direction">
-              {{ record.direction === 'buy' ? '买入' : '卖出' }}
+            <div class="record-header">
+              <div class="record-info">
+                <span class="record-symbol">{{ record.symbol }}</span>
+                <span class="record-time">{{ formatDate(record.time) }}</span>
+              </div>
+              <span class="record-direction" :class="record.direction">
+                {{ record.direction === 'buy' ? '买入' : '卖出' }}
+              </span>
             </div>
-            <div class="table-col price">{{ record.price.toLocaleString() }}</div>
-            <div class="table-col volume">{{ record.volume }}</div>
-            <div class="table-col profit" :class="{ profit: record.profit > 0, loss: record.profit < 0 }">
-              {{ record.profit > 0 ? '+' : '' }}{{ record.profit.toLocaleString() }}
+            <div class="record-body">
+              <div class="record-detail">
+                <span class="detail-label">价格</span>
+                <span class="detail-value">{{ record.price.toLocaleString() }}</span>
+              </div>
+              <div class="record-detail">
+                <span class="detail-label">数量</span>
+                <span class="detail-value">{{ record.volume }}</span>
+              </div>
+              <div class="record-detail">
+                <span class="detail-label">盈亏</span>
+                <span class="detail-value" :class="{ profit: record.profit > 0, loss: record.profit < 0 }">
+                  {{ record.profit > 0 ? '+' : '' }}{{ record.profit.toLocaleString() }}
+                </span>
+              </div>
+            </div>
+            <div class="record-footer">
+              <span class="record-status">{{ record.status === 'completed' ? '已成交' : '未成交' }}</span>
             </div>
           </div>
+          
+          <!-- 上拉加载更多指示器 -->
+          <div v-if="isLoadingMore" class="loading-more">
+            <div class="loading-spinner-sm"></div>
+            <div class="loading-more-text">加载中...</div>
+          </div>
+          
+          <!-- 没有更多数据 -->
+          <div v-else-if="!canLoadMore && tradeRecords.length > 0" class="no-more">
+            <div class="no-more-text">已加载全部数据</div>
+          </div>
         </div>
-      </div>
-      
-      <!-- 分页 -->
-      <div v-if="tradeRecords.length > 0" class="pagination-section">
-        <Pagination
-          v-model:current="currentPage"
-          v-model:page-size="pageSize"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next, jumper"
-          :total="totalRecords"
-          @size-change="handleSizeChange"
-          @current-change="handlePageChange"
-        />
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* 头部样式 */
+/* 头部样式 - 与其他页面保持一致 */
 .header {
   position: fixed;
   top: 0;
@@ -500,6 +583,7 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  box-sizing: border-box;
 }
 
 .header-title {
@@ -535,76 +619,176 @@ onMounted(() => {
   box-shadow: 0 4px 8px rgba(0,0,0,0.04);
 }
 
+.header-icon.loading {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+
+
 /* 页面内容 */
 .page {
   min-height: 100%;
-  padding-top: calc(72px + env(safe-area-inset-top));
-  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  padding: 12px 12px calc(60px + var(--safe-area-inset-bottom, 0px));
   background: #ffffff;
   font-family: var(--font-family);
-  padding: 12px;
   box-sizing: border-box;
   transition: all 0.3s ease;
+  overflow: hidden;
 }
 
-/* 顶部间距调整 */
-.filter-section {
-  margin-top: 0;
-}
-
-/* 筛选器 */
-.filter-section {
+/* 卡片基础样式 */
+.stats-card {
   background: #ffffff;
   border-radius: 16px;
-  padding: 14px;
-  margin-bottom: 12px;
   border: 1px solid #f0f4fa;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   transition: all 0.2s ease;
+  overflow: hidden;
+  margin-bottom: 12px;
 }
 
-.filter-section:hover {
+.filter-card, .stats-card, .records-card {
+  background: #ffffff;
+  border-radius: 12px;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  transition: all 0.2s ease;
+  overflow: hidden;
+  margin-bottom: 12px;
+  padding: 0;
+}
+
+.stats-card:hover,
+.filter-card:hover,
+.records-card:hover {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
   transform: translateY(-1px);
 }
 
-.filter-section:active {
+.stats-card:active,
+.filter-card:active,
+.records-card:active {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   transform: translateY(0);
 }
 
-.filter-row {
+.records-card {
+  margin-bottom: 0;
+}
+
+/* 卡片头部 */
+.stats-header,
+.filter-header,
+.records-header {
+  padding: 16px;
+  border-bottom: 1px solid var(--color-border-light);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stats-title,
+.filter-title,
+.records-title {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.records-count {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  background: var(--color-bg-lighter);
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+}
+
+/* 统计卡片内容 */
+.stats-content {
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+
+.stat-item {
+  flex: 1;
+  text-align: center;
+}
+
+.stat-value {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-xs);
+  line-height: 1.2;
+}
+
+.stat-value.profit {
+  color: var(--color-danger);
+}
+
+.stat-value.loss {
+  color: var(--color-success);
+}
+
+.stat-label {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.stat-divider {
+  width: 1px;
+  height: 40px;
+  background: var(--color-border-light);
+  margin: 0 var(--space-md);
+}
+
+/* 筛选器内容 */
+.filter-content {
+  padding: 16px;
+}
+
+.filter-group {
   margin-bottom: 12px;
 }
 
-.filter-row:last-child {
+.filter-group:last-child {
   margin-bottom: 0;
 }
 
 .filter-label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-sm);
   display: block;
-  font-size: 14px;
-  font-weight: 600;
-  color: #475569;
-  margin-bottom: 10px;
 }
 
 .filter-options {
   display: flex;
-  gap: 10px;
+  gap: var(--space-sm);
   flex-wrap: wrap;
 }
 
 .filter-btn {
-  padding: 6px 14px;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  background: #ffffff;
-  font-size: 13px;
-  color: #64748b;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-white);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
   cursor: pointer;
-  transition: all 0.2s;
-  font-weight: 500;
+  transition: all var(--transition-normal);
+  font-weight: var(--font-weight-medium);
+}
+
+.filter-btn:hover {
+  background: var(--color-bg-lighter);
+  border-color: var(--color-primary-light);
+  color: var(--color-primary);
 }
 
 .filter-btn:active {
@@ -612,211 +796,219 @@ onMounted(() => {
 }
 
 .filter-btn.active {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #2563eb;
-  box-shadow: 0 1px 4px rgba(37, 99, 235, 0.2);
+  background: var(--color-primary);
+  color: var(--color-bg-white);
+  border-color: var(--color-primary);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
 }
 
-/* 统计信息 */
-.stats-section {
-  display: flex;
-  gap: 10px;
-  padding: 14px;
-  background: #ffffff;
-  margin-bottom: 12px;
-  border-radius: 16px;
-  border: 1px solid #f0f4fa;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-  transition: all 0.2s ease;
+/* 交易记录内容 */
+.records-content {
+  min-height: 200px;
 }
 
-.stats-section:hover {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
-  transform: translateY(-1px);
+.records-list {
+  max-height: calc(100vh - 480px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(193, 193, 193, 0.5) rgba(241, 241, 241, 0.5);
 }
 
-.stats-section:active {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transform: translateY(0);
+/* 隐藏移动设备上的滚动条，但保留滚动功能 */
+@media screen and (max-width: 768px) {
+  .records-list {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  
+  .records-list::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-.stat-card {
-  flex: 1;
-  background: #f8fafc;
-  padding: 14px 10px;
-  border-radius: 16px;
-  text-align: center;
-  transition: transform 0.2s, box-shadow 0.2s;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  border: 1px solid #e2e8f0;
+/* 桌面设备上的滚动条样式 */
+@media screen and (min-width: 769px) {
+  .records-list::-webkit-scrollbar {
+    width: 6px;
+  }
+  
+  .records-list::-webkit-scrollbar-track {
+    background: rgba(241, 241, 241, 0.8);
+    border-radius: 3px;
+  }
+  
+  .records-list::-webkit-scrollbar-thumb {
+    background: rgba(193, 193, 193, 0.6);
+    border-radius: 3px;
+  }
+  
+  .records-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(161, 161, 161, 0.8);
+  }
 }
 
-.stat-card:hover {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
-  transform: translateY(-1px);
-  border-color: #2563eb;
+/* iPhone 适配 - 基于屏幕尺寸的响应式调整 */
+@media only screen and (max-width: 393px) {
+  .records-list {
+    max-height: calc(100vh - 460px);
+  }
 }
 
-.stat-card:active {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transform: translateY(0);
-  border-color: #e2e8f0;
+/* 小屏幕iPhone适配 */
+@media only screen and (max-width: 375px) {
+  .records-list {
+    max-height: calc(100vh - 450px);
+  }
 }
 
-.stat-icon {
-  font-size: 20px;
-  margin-bottom: 6px;
-  opacity: 0.8;
+/* 大屏幕iPhone适配 */
+@media only screen and (min-width: 394px) and (max-width: 428px) {
+  .records-list {
+    max-height: calc(100vh - 470px);
+  }
 }
 
-.stat-label {
-  font-size: 11px;
-  color: #64748b;
-  margin-bottom: 4px;
-  font-weight: 500;
+/* 横屏适配 */
+@media only screen and (orientation: landscape) {
+  .records-list {
+    max-height: calc(100vh - 380px);
+  }
+  
+  /* 横屏时也隐藏滚动条 */
+  .records-list {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  
+  .records-list::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-.stat-value {
-  font-size: 18px;
-  font-weight: 700;
-  color: #1e293b;
-  line-height: 1.2;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+.record-item {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border-light);
+  transition: all var(--transition-normal);
 }
 
-.stat-value.profit {
-  color: #ef4444;
-}
-
-.stat-value.loss {
-  color: #10b981;
-}
-
-/* 交易表格 */
-.table-section {
-  background: #ffffff;
-  overflow: hidden;
-  border-radius: 16px;
-  margin-bottom: 10px;
-  border: 1px solid #f0f4fa;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-  transition: all 0.2s ease;
-}
-
-.table-section:hover {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
-  transform: translateY(-1px);
-}
-
-.table-section:active {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transform: translateY(0);
-}
-
-.table-header {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr 1fr 1fr;
-  padding: 12px;
-  background: #f8fafc;
-  border-bottom: 1px solid #e2e8f0;
-  font-size: 12px;
-  font-weight: 600;
-  color: #475569;
-  text-align: center;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-.table-header .table-col.time {
-  text-align: left;
-  padding-left: 8px;
-}
-
-.table-body {
-  padding: 0;
-}
-
-.table-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr 1fr 1fr;
-  padding: 10px;
-  border-bottom: 1px solid #f1f5f9;
-  font-size: 13px;
-  text-align: center;
-  align-items: center;
-  transition: background-color 0.2s;
-}
-
-.table-row:last-child {
+.record-item:last-child {
   border-bottom: none;
 }
 
-.table-row:active {
-  background: #f8fafc;
+.record-item:hover {
+  background: var(--color-bg-lighter);
+}
+
+.record-item:active {
+  background: var(--color-border);
   transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
 }
 
-.table-col {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 0 3px;
+.record-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
 }
 
-.table-col.time {
+.record-info {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-symbol {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.record-time {
   font-size: 11px;
-  color: #94a3b8;
-  text-align: left;
-  padding-left: 8px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--color-text-muted);
 }
 
-.table-col.symbol {
-  font-weight: 600;
-  color: #1e293b;
-  font-size: 12px;
+.record-direction {
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
 }
 
-.table-col.direction.buy {
-  color: #ef4444;
-  font-weight: 600;
-  font-size: 12px;
+.record-direction.buy {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--color-danger);
 }
 
-.table-col.direction.sell {
-  color: #10b981;
-  font-weight: 600;
-  font-size: 12px;
+.record-direction.sell {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-success);
 }
 
-.table-col.price {
-  color: #1e293b;
-  font-weight: 500;
-  font-size: 12px;
+.record-body {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
 }
 
-.table-col.volume {
-  color: #64748b;
-  font-size: 12px;
+.record-detail {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
 }
 
-.table-col.profit.profit {
-  color: #ef4444;
-  font-weight: 600;
-  font-size: 13px;
+.record-detail:first-child {
+  justify-content: flex-start;
 }
 
-.table-col.profit.loss {
-  color: #10b981;
-  font-weight: 600;
-  font-size: 13px;
+.record-detail:nth-child(2) {
+  justify-content: center;
+  gap: 4px;
+}
+
+.record-detail:last-child {
+  justify-content: flex-end;
+}
+
+.detail-label {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.detail-value {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.detail-value.profit {
+  color: var(--color-danger);
+}
+
+.detail-value.loss {
+  color: var(--color-success);
+}
+
+.record-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.record-status {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  background: var(--color-bg-lighter);
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
 }
 
 /* 页面加载状态 */
@@ -836,19 +1028,13 @@ onMounted(() => {
 }
 
 .page-loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid #f3f3f3;
-  border-top: 3px solid #2563eb;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-md);
 }
 
 .page-loading-text {
-  font-size: 14px;
-  color: #64748b;
-  font-weight: 500;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+  font-weight: var(--font-weight-medium);
 }
 
 /* 加载状态 */
@@ -857,58 +1043,234 @@ onMounted(() => {
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  padding: 40px 20px;
-  color: #64748b;
+  padding: 60px 20px;
+  color: var(--color-text-light);
 }
 
 .loading-spinner {
-  width: 30px;
-  height: 30px;
-  border: 2px solid #f3f3f3;
-  border-top: 2px solid #2563eb;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-md);
 }
 
-.loading-spinner-small {
-  width: 16px;
-  height: 16px;
-  border: 2px solid #f3f3f3;
-  border-top: 2px solid #2563eb;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  display: inline-block;
+.loading-text {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
 }
 
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+/* 空状态 */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  color: var(--color-text-muted);
+  text-align: center;
 }
 
-/* 导出按钮加载状态 */
-.export-icon.loading {
-  pointer-events: none;
+.empty-icon {
+  font-size: 56px;
+  margin-bottom: var(--space-md);
+  opacity: 0.6;
+}
+
+.empty-text {
+  font-size: var(--font-size-md);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.empty-subtext {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+  margin-bottom: var(--space-lg);
+}
+
+.empty-actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.action-btn {
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-white);
+  color: var(--color-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.action-btn:hover {
+  background: var(--color-primary);
+  color: var(--color-bg-white);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+}
+
+.action-btn:active {
+  transform: scale(0.95);
+}
+
+/* 下拉刷新 */
+.refresh-indicator {
+  height: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transition: height 0.3s ease;
+  background: #f8fafc;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.refresh-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+}
+
+.pull-indicator {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 16px;
+  background: var(--color-bg-lighter);
+  border-radius: 8px;
+  margin: 0 8px 8px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  transition: all 0.3s ease;
+}
+
+.pull-arrow {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--color-primary);
+  border-left: none;
+  border-bottom: none;
+  transform: rotate(-45deg);
+  transition: all 0.3s ease;
   opacity: 0.7;
 }
 
-/* 过渡动画 */
-.filter-btn {
-  transition: all 0.2s ease;
+.pull-arrow.active {
+  transform: rotate(135deg);
+  opacity: 1;
+  border-color: var(--color-primary);
+  animation: pulse 1s ease-in-out infinite;
 }
 
-.stat-card {
-  transition: all 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+@keyframes pulse {
+  0% {
+    transform: rotate(135deg) scale(1);
+  }
+  50% {
+    transform: rotate(135deg) scale(1.05);
+  }
+  100% {
+    transform: rotate(135deg) scale(1);
+  }
 }
 
-.table-row {
-  transition: all 0.2s ease;
+.pull-text {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+  transition: all 0.3s ease;
 }
 
-/* 响应式设计 */
+.pull-arrow.active + .pull-text {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.refresh-text {
+  font-size: var(--font-size-sm);
+  color: var(--color-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+
+
+/* 上拉加载更多 */
+.loading-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  background: #f8fafc;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.loading-more-text {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.no-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: transparent;
+  border-top: 1px solid var(--color-border-light);
+  margin-top: 8px;
+  border-radius: 0 0 12px 12px;
+}
+
+.no-more-text {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+  background: var(--color-bg-lighter);
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  transition: all var(--transition-normal);
+}
+
+.no-more-text:hover {
+  background: var(--color-bg-light);
+  color: var(--color-text-secondary);
+}
+
+
+
+/* Safari specific styles */
+@media screen and (-webkit-min-device-pixel-ratio: 0) {
+  .header-icon,
+  .filter-btn,
+  .action-btn,
+  .record-item {
+    -webkit-tap-highlight-color: transparent;
+  }
+  
+  .records-list {
+    -webkit-overflow-scrolling: touch;
+  }
+  
+  .header-title,
+  .stat-value,
+  .record-symbol {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* iPhone 13 specific adjustments */
 @media screen and (max-width: 390px) {
+  .header {
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  }
+
   .header-title {
-    font-size: var(--font-size-2xl);
+    font-size: var(--font-size-xl);
   }
   
   .header-icon {
@@ -920,269 +1282,104 @@ onMounted(() => {
     padding: var(--space-md);
   }
   
-  .filter-section {
-    padding: 10px;
-    margin-bottom: 10px;
+  .stats-header,
+  .filter-header,
+  .records-header {
+    padding: var(--space-md);
   }
   
-  .filter-label {
-    font-size: 12px;
-    margin-bottom: 6px;
-  }
-  
-  .filter-btn {
-    padding: 5px 10px;
-    font-size: 12px;
-  }
-  
-  .stats-section {
-    padding: 10px;
-    margin-bottom: 10px;
-  }
-  
-  .stat-card {
-    padding: 10px 6px;
-  }
-  
-  .stat-icon {
-    font-size: 18px;
-    margin-bottom: 4px;
-  }
-  
-  .stat-label {
-    font-size: 10px;
+  .stats-content {
+    padding: var(--space-md);
   }
   
   .stat-value {
-    font-size: 16px;
+    font-size: var(--font-size-xl);
   }
   
-  .table-section {
-    margin-bottom: 10px;
+  .stat-divider {
+    height: 30px;
+    margin: 0 var(--space-sm);
   }
   
-  .table-header {
-    padding: 8px;
+  .filter-content {
+    padding: var(--space-md);
+  }
+  
+  .filter-btn {
+    padding: 6px 12px;
+    font-size: var(--font-size-xs);
+  }
+  
+  .record-item {
+    padding: 8px 12px;
+  }
+  
+  .record-header {
+    margin-bottom: 4px;
+  }
+  
+  .record-info {
+    gap: 6px;
+  }
+  
+  .record-symbol {
+    font-size: var(--font-size-sm);
+  }
+  
+  .record-time {
     font-size: 10px;
   }
   
-  .table-row {
-    padding: 8px;
-    font-size: 12px;
-  }
-  
-  .table-col {
-    padding: 0 2px;
-  }
-  
-  .table-col.time {
+  .record-direction {
     font-size: 10px;
-    text-align: left;
-    padding-left: 8px;
+    padding: 2px 6px;
   }
   
-  .table-col.symbol,
-  .table-col.direction,
-  .table-col.price,
-  .table-col.volume {
-    font-size: 11px;
+  .record-body {
+    gap: 6px;
+    margin-bottom: 2px;
   }
   
-  .table-col.profit.profit,
-  .table-col.profit.loss {
-    font-size: 12px;
+  .record-detail {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 3px;
   }
-}
+  
+  .detail-label {
+    font-size: 10px;
+  }
+  
+  .detail-value {
+    font-size: var(--font-size-sm);
+  }
+  
+  .record-status {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+  
+  .empty-icon {
+    font-size: 48px;
+  }
+  
+  .empty-text {
+    font-size: var(--font-size-sm);
+  }
+  
 
-/* 加载状态 */
-.loading-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
-  color: #64748b;
-}
-
-.loading-spinner {
-  width: 24px;
-  height: 24px;
-  border: 2px solid #e2e8f0;
-  border-top: 2px solid #2563eb;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 12px;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-.loading-text {
-  font-size: 14px;
-  color: #64748b;
-}
-
-/* 空状态 */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  color: #94a3b8;
-  text-align: center;
-}
-
-.empty-icon {
-  font-size: 56px;
-  margin-bottom: 16px;
-  opacity: 0.6;
-}
-
-.empty-text {
-  font-size: 16px;
-  color: #64748b;
-  margin-bottom: 8px;
-  font-weight: 500;
-}
-
-.empty-subtext {
-  font-size: 14px;
-  color: #94a3b8;
-  line-height: 1.4;
-}
-
-/* 头部图标样式 */
-.back-icon {
-  font-size: 22px;
-}
-
-.export-icon {
-  font-size: 22px;
-}
-
-/* 分页样式 */
-.pagination-section {
-  padding: 12px;
-  background: #ffffff;
-  border-top: 1px solid #f1f5f9;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  border-radius: 0 0 16px 16px;
 }
 
 /* 横屏模式 */
 @media screen and (orientation: landscape) {
-  .page {
-    padding-bottom: calc(48px + env(safe-area-inset-bottom));
-  }
-  
-  .table-body {
-    max-height: 250px;
+  .records-list {
+    max-height: 200px;
   }
   
   .empty-state {
     padding: 40px 20px;
   }
   
-  .pagination-section {
-    padding: 8px;
-  }
-}
 
-/* iPhone 13 specific adjustments */
-@media screen and (max-width: 390px) {
-  .header-title {
-    font-size: 26px;
-  }
-  
-  .header-icon {
-    width: 40px;
-    height: 40px;
-  }
-  
-  .page {
-    padding: 12px;
-  }
-  
-  .filter-section {
-    padding: 14px;
-    margin-bottom: 10px;
-  }
-  
-  .filter-label {
-    font-size: 12px;
-    margin-bottom: 6px;
-  }
-  
-  .filter-btn {
-    padding: 6px 14px;
-    font-size: 13px;
-  }
-  
-  .stats-section {
-    padding: 14px;
-    margin-bottom: 10px;
-  }
-  
-  .stat-card {
-    padding: 12px 8px;
-  }
-  
-  .stat-icon {
-    font-size: 18px;
-    margin-bottom: 4px;
-  }
-  
-  .stat-label {
-    font-size: 10px;
-  }
-  
-  .stat-value {
-    font-size: 16px;
-  }
-  
-  .table-section {
-    margin-bottom: 10px;
-  }
-  
-  .table-header {
-    padding: 10px;
-    font-size: 11px;
-  }
-  
-  .table-row {
-    padding: 10px;
-    font-size: 12px;
-  }
-  
-  .table-col {
-    padding: 0 2px;
-  }
-  
-  .table-col.time {
-    font-size: 10px;
-    text-align: left;
-    padding-left: 8px;
-  }
-  
-  .table-col.symbol,
-  .table-col.direction,
-  .table-col.price,
-  .table-col.volume {
-    font-size: 11px;
-  }
-  
-  .table-col.profit.profit,
-  .table-col.profit.loss {
-    font-size: 12px;
-  }
-  
-  .pagination-section {
-    padding: 10px;
-  }
 }
 </style>

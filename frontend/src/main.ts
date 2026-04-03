@@ -17,8 +17,12 @@ import 'vant/lib/switch/style'
 import 'vant/lib/pagination/style'
 
 const app = createApp(App)
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
 app.use(router)
+
+// 导出pinia实例，供其他模块使用
+export { pinia }
 
 // 注册vant组件
 app.use(Toast)

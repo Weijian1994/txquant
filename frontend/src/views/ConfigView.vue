@@ -1977,6 +1977,11 @@ select {
 
 /* iPhone 13 specific adjustments */
 @media screen and (max-width: 390px) {
+  .header {
+    padding: 12px 16px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+  }
+
   .header-title {
     font-size: var(--font-size-2xl);
   }

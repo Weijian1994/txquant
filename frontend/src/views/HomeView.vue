@@ -20,7 +20,10 @@ const accountStore = useAccountStore()
 // 状态变量
 const totalAsset = computed(() => accountStore.totalAsset) // 总资产
 const todayPnl = computed(() => accountStore.todayPnl) // 今日盈亏
+// 策略状态，默认值为'paused'
 const strategyStatus = ref<'running' | 'paused'>('paused') // 策略状态
+// 策略状态缓存，用于避免切换页面后状态被重置
+let strategyStatusCache: 'running' | 'paused' | null = null
 // const engineStatus = ref<'running' | 'stopped'>('stopped') // 交易引擎状态
 const positions = computed(() => accountStore.positions) // 持仓列表
 
@@ -182,12 +185,16 @@ async function onStrategyPwdConfirm(password: string) {
           const r = await startAllStrategies(password)
           if (r.data?.code === 0) {
             strategyStatus.value = 'running'
+            // 更新缓存
+            strategyStatusCache = 'running'
             showToast('操作成功')
           } else showToast(r.data?.msg || '操作失败')
         } else if (forWhat === 'pause') {
           const r = await pauseAllStrategies(password)
           if (r.data?.code === 0) {
             strategyStatus.value = 'paused'
+            // 更新缓存
+            strategyStatusCache = 'paused'
             showToast('操作成功')
           } else showToast(r.data?.msg || '操作失败')
         }
@@ -232,7 +239,7 @@ function toggleSort(by: 'pnl' | 'symbol' | 'none') {
 
 // 使用计算属性缓存持仓盈亏信息
 const positionData = computed(() => {
-  const mappedData = positions.value.map(pos => {
+  const mappedData = positions.value.map((pos: any) => {
     const pnl = pos.unrealized_pnl
     const pnlPercent = pos.pnl_percent
     
@@ -400,7 +407,11 @@ async function initData() {
       }
       
       // 2. 设置策略状态
-      if (strategies?.status) {
+      // 如果有缓存的状态，使用缓存的状态，避免切换页面后状态被重置
+      if (strategyStatusCache) {
+        strategyStatus.value = strategyStatusCache
+      } else if (strategies?.status) {
+        // 总是从服务器获取最新状态，确保不同设备间状态一致
         strategyStatus.value = strategies.status === 'running' ? 'running' : 'paused'
       }
       
@@ -624,7 +635,7 @@ function toggleAssetVisibility() {
                   :disabled="closeLoading[`${pos.symbol}_${pos.direction}`]"
                 >
                   <span v-if="!closeLoading[`${pos.symbol}_${pos.direction}`]">平仓</span>
-                  <span v-else class="loading-spinner-small"></span>
+                  <span v-else class="loading-spinner-sm"></span>
                 </button>
                 <div v-else class="t1-lock-icon" title="今日买入，T+1 锁定中">🔒</div>
               </div>
@@ -1417,9 +1428,15 @@ function toggleAssetVisibility() {
   color: white;
   border: none;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 11px;
   cursor: pointer;
   transition: background 0.2s;
+  width: 48px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 500;
 }
 
 .close-btn:hover {
@@ -1432,27 +1449,15 @@ function toggleAssetVisibility() {
 }
 
 .close-btn:disabled {
-  background: #9ca3af;
+  background: #f0f2f5 !important;
+  color: #5a6e8a !important;
   cursor: not-allowed;
+  pointer-events: none;
+  opacity: 1 !important;
+  font-weight: 500 !important;
 }
 
-.loading-spinner-small {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-radius: 50%;
-  border-top-color: #fff;
-  animation: spin 1s ease-in-out infinite;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
 
 .card-info {
   width: 100%;
@@ -1896,20 +1901,6 @@ function toggleAssetVisibility() {
   flex-direction: column;
   align-items: center;
   gap: 16px;
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #2563eb;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
 }
 
 .loading-text {

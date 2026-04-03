@@ -1,5 +1,8 @@
 import axios from 'axios'
 import { showToast } from 'vant'
+import router from '../router'
+
+const TOKEN_KEY = 'token'
 
 const request = axios.create({
   baseURL: import.meta.env.VITE_API_BASE || '',
@@ -17,7 +20,7 @@ request.interceptors.request.use((config) => {
   }
   
   // 添加token
-  const token = localStorage.getItem('token')
+  const token = localStorage.getItem(TOKEN_KEY)
   if (token) {
     config.headers = config.headers || {}
     config.headers.Authorization = `Bearer ${token}`
@@ -96,8 +99,9 @@ request.interceptors.response.use(
     
     // 处理401错误
     if (status === 401) {
-      localStorage.removeItem('token')
-      window.location.href = '/login'
+      // 直接清除localStorage中的token，避免使用useUserStore
+      localStorage.removeItem(TOKEN_KEY)
+      router.replace('/login')
     }
     
     // 处理403错误
