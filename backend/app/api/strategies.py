@@ -64,9 +64,11 @@ async def get_strategies(
     try:
         cached_data = cache.get(cache_key)
         if cached_data is not None and isinstance(cached_data, dict):
+            logger.debug(f"Cache hit for strategy config: {user_id}")
             return ApiResponse(code=0, msg="success", data=cached_data)
+        logger.debug(f"Cache miss for strategy config: {user_id}")
     except Exception as e:
-        logger.debug(f"Cache get error: {e}")
+        logger.error(f"Cache get error: {e}")
     
     try:
         row = db.query(Strategy).filter(Strategy.user_id == user_id).first()
@@ -103,7 +105,8 @@ async def get_strategies(
                 import json
                 try:
                     symbols = json.loads(inner_config).get("symbols")
-                except:
+                except Exception as e:
+                    logger.error(f"Failed to parse inner config JSON string: {e}")
                     pass
             
         risk = config.get("risk")
@@ -115,7 +118,8 @@ async def get_strategies(
                 import json
                 try:
                     risk = json.loads(inner_config).get("risk")
-                except:
+                except Exception as e:
+                    logger.error(f"Failed to parse inner config JSON string: {e}")
                     pass
 
         data = {
@@ -134,11 +138,13 @@ async def get_strategies(
         
         # 写入缓存，提高响应速度
         cache.set(cache_key, data, expire=3600)
-        logger.debug(f"Returning strategy data for user {user_id}: {len(data['symbols'])} symbols")
+        logger.debug(f"Cache set for strategy config: {user_id}, symbols: {len(data['symbols'])}")
         return ApiResponse(code=0, msg="success", data=data)
     except Exception as e:
         logger.error(f"获取策略配置失败: {e}")
-        return ApiResponse(code=500, msg="获取策略配置失败", data=None)
+        import traceback
+        logger.error(f"Stack trace: {traceback.format_exc()}")
+        return ApiResponse(code=500, msg=f"获取策略配置失败: {str(e)}", data=None)
 
 
 @router.put("", response_model=ApiResponse)
@@ -165,6 +171,7 @@ async def put_strategies(
     # 验证并规范化参数
     for s in body.config.symbols:
         if not _validate_symbol_code(s.code, s.market):
+            logger.error(f"Invalid symbol code: {s.code} for market: {s.market}")
             return ApiResponse(code=1001, msg=f"品种代码格式错误: {s.code}（期货如 rb2605，股票如 600519.SH）", data=None)
         
         # 限制流动性、趋势性、波动性参数最大值为 2.0
@@ -175,20 +182,25 @@ async def put_strategies(
         if hasattr(s, 'volatility') and s.volatility is not None:
             s.volatility = min(float(s.volatility), 2.0)
             
+    logger.debug(f"Updating strategy config for user {user.id}, symbols: {len(body.config.symbols)}")
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
     config = body.config.model_dump()
     if not row:
+        logger.debug(f"Creating new strategy config for user {user.id}")
         row = Strategy(user_id=user.id, config=config)
         db.add(row)
     else:
+        logger.debug(f"Updating existing strategy config for user {user.id}")
         row.config = config
     db.commit()
     db.refresh(row)
     
     # 清除缓存
     cache.delete(f"strategy:config:{user.id}")
+    logger.debug(f"Cache deleted for strategy config: {user.id}")
     
     log_operation(db, user.id, "save_strategy", {"symbols_count": len(body.config.symbols)}, get_client_ip(request))
+    logger.info(f"Strategy config saved for user {user.id}, symbols: {len(body.config.symbols)}")
     return ApiResponse(code=0, msg="success", data=row.config)
 
 
@@ -211,19 +223,26 @@ async def start_all(
         ApiResponse: 操作结果响应
     """
     if not _require_password(user, body.password):
+        logger.error(f"Password verification failed for user {user.id}")
         return ApiResponse(code=1003, msg="密码错误", data=None)
+    
+    logger.debug(f"Starting all strategies for user {user.id}")
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
     if not row:
+        logger.debug(f"Creating new strategy config for user {user.id} with running status")
         row = Strategy(user_id=user.id, config={"symbols": [], "risk": {"max_position_stock": 10, "max_position_future": 10, "daily_loss_limit": 5000}}, status=StrategyStatus.running)
         db.add(row)
     else:
+        logger.debug(f"Updating strategy status to running for user {user.id}")
         row.status = StrategyStatus.running
     db.commit()
     
     # 清除缓存
     cache.delete(f"strategy:config:{user.id}")
+    logger.debug(f"Cache deleted for strategy config: {user.id}")
     
     log_operation(db, user.id, "strategy_start", {}, get_client_ip(request))
+    logger.info(f"All strategies started for user {user.id}")
     return ApiResponse(code=0, msg="success")
 
 
@@ -246,14 +265,22 @@ async def pause_all(
         ApiResponse: 操作结果响应
     """
     if not _require_password(user, body.password):
+        logger.error(f"Password verification failed for user {user.id}")
         return ApiResponse(code=1003, msg="密码错误", data=None)
+    
+    logger.debug(f"Pausing all strategies for user {user.id}")
     row = db.query(Strategy).filter(Strategy.user_id == user.id).first()
     if row:
+        logger.debug(f"Updating strategy status to paused for user {user.id}")
         row.status = StrategyStatus.paused
         db.commit()
+    else:
+        logger.debug(f"No strategy config found for user {user.id}, skipping pause")
     
     # 清除缓存
     cache.delete(f"strategy:config:{user.id}")
+    logger.debug(f"Cache deleted for strategy config: {user.id}")
     
     log_operation(db, user.id, "strategy_pause", {}, get_client_ip(request))
+    logger.info(f"All strategies paused for user {user.id}")
     return ApiResponse(code=0, msg="success")

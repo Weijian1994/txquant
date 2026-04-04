@@ -121,14 +121,17 @@ async def get_future_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Getting future account for user {user.id}")
     # 尝试从缓存获取
     cache_key = f"account:future:{user.id}"
     cached_data = cache.get(cache_key)
     if cached_data:
+        logger.debug(f"Cache hit for future account: {user.id}")
         return ApiResponse(code=0, msg="success", data=cached_data)
     
     row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
     if not row:
+        logger.debug(f"No future account found for user {user.id}, returning default")
         data = {"account_id": "", "ctp_app_id": None, "ctp_auth_code": None, "mode": "sim"}
         # 缓存1小时
         cache.set(cache_key, data, expire=3600)
@@ -141,6 +144,7 @@ async def get_future_account(
     }
     # 缓存1小时
     cache.set(cache_key, data, expire=3600)
+    logger.debug(f"Returning future account for user {user.id}")
     return ApiResponse(
         code=0,
         msg="success",
@@ -155,12 +159,16 @@ async def put_future_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Saving future account for user {user.id}")
     try:
         if not verify_password(body.login_pwd, user.password_hash):
+            logger.warning(f"Password verification failed for user {user.id}")
             return ApiResponse(code=1003, msg="密码错误", data=None)
+        
         encrypted = encrypt_account_password(body.password)
         row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
         if not row:
+            logger.debug(f"Creating new future account for user {user.id}")
             row = FutureAccount(
                 user_id=user.id,
                 account_id=body.account_id,
@@ -171,6 +179,7 @@ async def put_future_account(
             )
             db.add(row)
         else:
+            logger.debug(f"Updating existing future account for user {user.id}")
             row.account_id = body.account_id
             row.password_encrypted = encrypted
             row.ctp_app_id = body.ctp_app_id
@@ -180,10 +189,13 @@ async def put_future_account(
         
         # 清除缓存
         cache.delete(f"account:future:{user.id}")
+        logger.debug(f"Cache cleared for future account: {user.id}")
         
         log_operation(db, user.id, "save_future_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
+        logger.debug(f"Future account saved successfully for user {user.id}")
         return ApiResponse(code=0, msg="success")
     except ValueError as e:
+        logger.warning(f"Value error saving future account: {e}")
         return ApiResponse(code=1004, msg=str(e), data=None)
     except Exception as e:
         logger.error(f"保存期货账户失败: {e}")
@@ -192,8 +204,10 @@ async def put_future_account(
 
 @router.post("/future/test", response_model=ApiResponse)
 def test_future_account(body: FutureAccountTestRequest):
+    logger.debug(f"Testing future account connection: {body.account_id}")
     try:
         if not EXECUTOR_AVAILABLE or not get_executor:
+            logger.warning("Executor not available for future account test")
             return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
         
         # 记录CTP参数（供未来扩展使用）
@@ -201,25 +215,30 @@ def test_future_account(body: FutureAccountTestRequest):
         
         executor = get_executor()
         try:
+            logger.debug(f"Connecting to future account: {body.account_id}, mode: {body.mode}")
             connected = executor.connect(body.account_id, body.password, is_sim=(body.mode == "sim"))
             if connected:
+                logger.debug(f"Successfully connected to future account: {body.account_id}")
                 try:
                     account = executor.get_account()
                     if account:
+                        logger.debug(f"Successfully retrieved account information for: {body.account_id}")
                         return ApiResponse(
                             code=0,
                             msg="连接成功",
                             data={"connected": True, "balance": account.balance}
                         )
-                except:
-                    pass
+                except Exception as e:
+                    logger.warning(f"Failed to retrieve account information: {e}")
                 return ApiResponse(code=0, msg="连接成功", data={"connected": True})
             else:
+                logger.warning(f"Failed to connect to future account: {body.account_id}")
                 return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
         except Exception as e:
             logger.error(f"测试连接异常: {e}")
             return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
     except ValueError as e:
+        logger.warning(f"Value error testing future account: {e}")
         return ApiResponse(code=1004, msg=str(e), data={"connected": False})
     except Exception as e:
         logger.error(f"测试期货账户失败: {e}")
@@ -231,14 +250,17 @@ async def get_stock_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Getting stock account for user {user.id}")
     # 尝试从缓存获取
     cache_key = f"account:stock:{user.id}"
     cached_data = cache.get(cache_key)
     if cached_data:
+        logger.debug(f"Cache hit for stock account: {user.id}")
         return ApiResponse(code=0, msg="success", data=cached_data)
     
     row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
     if not row:
+        logger.debug(f"No stock account found for user {user.id}, returning default")
         data = {"account_id": "", "broker_id": None, "mode": "sim"}
         # 缓存1小时
         cache.set(cache_key, data, expire=3600)
@@ -250,6 +272,7 @@ async def get_stock_account(
     }
     # 缓存1小时
     cache.set(cache_key, data, expire=3600)
+    logger.debug(f"Returning stock account for user {user.id}")
     return ApiResponse(
         code=0,
         msg="success",
@@ -264,12 +287,16 @@ async def put_stock_account(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Saving stock account for user {user.id}")
     try:
         if not verify_password(body.login_pwd, user.password_hash):
+            logger.warning(f"Password verification failed for user {user.id}")
             return ApiResponse(code=1003, msg="密码错误", data=None)
+        
         encrypted = encrypt_account_password(body.password)
         row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
         if not row:
+            logger.debug(f"Creating new stock account for user {user.id}")
             row = StockAccount(
                 user_id=user.id,
                 account_id=body.account_id,
@@ -279,6 +306,7 @@ async def put_stock_account(
             )
             db.add(row)
         else:
+            logger.debug(f"Updating existing stock account for user {user.id}")
             row.account_id = body.account_id
             row.password_encrypted = encrypted
             row.broker_id = body.broker_id
@@ -287,10 +315,13 @@ async def put_stock_account(
         
         # 清除缓存
         cache.delete(f"account:stock:{user.id}")
+        logger.debug(f"Cache cleared for stock account: {user.id}")
         
         log_operation(db, user.id, "save_stock_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
+        logger.debug(f"Stock account saved successfully for user {user.id}")
         return ApiResponse(code=0, msg="success")
     except ValueError as e:
+        logger.warning(f"Value error saving stock account: {e}")
         return ApiResponse(code=1004, msg=str(e), data=None)
     except Exception as e:
         logger.error(f"保存股票账户失败: {e}")
@@ -299,32 +330,39 @@ async def put_stock_account(
 
 @router.post("/stock/test", response_model=ApiResponse)
 def test_stock_account(body: StockAccountTestRequest):
+    logger.debug(f"Testing stock account connection: {body.account_id}, broker: {body.broker_id}")
     try:
         if not STOCK_EXECUTOR_AVAILABLE or not get_stock_executor:
+            logger.warning("Executor not available for stock account test")
             return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
         
         executor = get_stock_executor()
         try:
+            logger.debug(f"Connecting to stock account: {body.account_id}, broker: {body.broker_id}")
             # 测试连接时使用实盘模式，验证用户提供的账号和密码
             connected = executor.connect(body.account_id, body.password, is_sim=False, broker_id=body.broker_id)
             if connected:
+                logger.debug(f"Successfully connected to stock account: {body.account_id}")
                 try:
                     account = executor.get_account()
                     if account:
+                        logger.debug(f"Successfully retrieved account information for: {body.account_id}")
                         return ApiResponse(
                             code=0,
                             msg="连接成功",
                             data={"connected": True, "balance": account["balance"]}
                         )
-                except:
-                    pass
+                except Exception as e:
+                    logger.warning(f"Failed to retrieve account information: {e}")
                 return ApiResponse(code=0, msg="连接成功", data={"connected": True})
             else:
+                logger.warning(f"Failed to connect to stock account: {body.account_id}")
                 return ApiResponse(code=1005, msg="连接失败，请检查账号密码", data={"connected": False})
         except Exception as e:
             logger.error(f"测试连接异常: {e}")
             return ApiResponse(code=1005, msg=f"连接异常: {str(e)}", data={"connected": False})
     except ValueError as e:
+        logger.warning(f"Value error testing stock account: {e}")
         return ApiResponse(code=1004, msg=str(e), data={"connected": False})
     except Exception as e:
         logger.error(f"测试股票账户失败: {e}")

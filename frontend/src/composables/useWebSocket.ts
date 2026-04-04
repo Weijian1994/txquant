@@ -163,16 +163,17 @@ export function useWebSocket(
       }
       
       ws.onmessage = (ev) => {
-        try {
-          const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
-          // 忽略心跳响应
-          if (data?.type === 'pong') return
-          onMessage?.(data)
-        } catch (error) {
-          console.error('WebSocket 消息解析失败:', error)
-          // 忽略解析错误，继续运行
-        }
-      }
+    try {
+      const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
+      // 忽略心跳响应
+      if (data?.type === 'pong') return
+      console.log('WebSocket 接收到数据:', data?.type)
+      onMessage?.(data)
+    } catch (error) {
+      console.error('WebSocket 消息解析失败:', error)
+      // 忽略解析错误，继续运行
+    }
+  }
       
       ws.onclose = (event) => {
         console.log('WebSocket 连接关闭:', event.code, event.reason)

@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     # 告警通知配置
     alert_type: str = "dingtalk"  # dingtalk / wecom
     alert_webhook_url: str = ""  # 钉钉/企业微信机器人 Webhook
+    # 交易时间检查配置
+    enable_trading_day_check: bool = True  # 是否启用交易日和交易时间检查
 
 
 settings = Settings()

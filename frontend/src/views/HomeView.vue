@@ -467,6 +467,11 @@ onMounted(async () => {
   // 设置初始化标志
   isInitialized.value = true
   
+  // 开始自动刷新
+  startAutoRefresh()
+  // 开始数据一致性检查
+  startConsistencyCheck()
+  
   // 监听网络恢复，自动刷新数据
   window.addEventListener('online', reloadPage)
   
@@ -508,12 +513,80 @@ onDeactivated(() => {
 
 // 组件卸载时的清理
 onUnmounted(() => {
+  // 停止自动刷新
+  stopAutoRefresh()
+  // 停止数据一致性检查
+  stopConsistencyCheck()
   // 这里可以添加真正需要在组件完全卸载时执行的逻辑
 })
 
 // 刷新数据
 function reloadPage() {
   initData()
+}
+
+// 定时刷新数据，确保数据一致性
+let refreshTimer: ReturnType<typeof setInterval> | null = null
+
+function startAutoRefresh() {
+  // 清除旧的定时器
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+  }
+  
+  // 每30秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
+  refreshTimer = setInterval(() => {
+    // 只有在WebSocket连接失败时才刷新，避免重复请求
+    if (wsStatus.value !== 'connected') {
+      console.log('WebSocket连接失败，自动刷新数据')
+      initData()
+    }
+  }, 30000)
+}
+
+function stopAutoRefresh() {
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+    refreshTimer = null
+  }
+}
+
+// 数据一致性检查
+let consistencyCheckTimer: ReturnType<typeof setInterval> | null = null
+
+function startConsistencyCheck() {
+  // 清除旧的定时器
+  if (consistencyCheckTimer) {
+    clearInterval(consistencyCheckTimer)
+  }
+  
+  // 每60秒检查一次数据一致性
+  consistencyCheckTimer = setInterval(async () => {
+    try {
+      // 获取最新的仪表盘数据
+      const res = await getDashboardData()
+      if (res.data?.code === 0 && res.data?.data) {
+        const { summary } = res.data.data
+        
+        // 检查总资产和今日盈亏是否一致
+        if (summary && (summary.total_asset !== accountStore.totalAsset || summary.today_pnl !== accountStore.todayPnl)) {
+          console.log('数据不一致，刷新数据')
+          console.log('前端数据:', { totalAsset: accountStore.totalAsset, todayPnl: accountStore.todayPnl })
+          console.log('后端数据:', { totalAsset: summary.total_asset, todayPnl: summary.today_pnl })
+          initData()
+        }
+      }
+    } catch (error) {
+      console.error('数据一致性检查失败:', error)
+    }
+  }, 60000)
+}
+
+function stopConsistencyCheck() {
+  if (consistencyCheckTimer) {
+    clearInterval(consistencyCheckTimer)
+    consistencyCheckTimer = null
+  }
 }
 
 // 切换资产显示状态

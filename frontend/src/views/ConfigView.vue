@@ -98,17 +98,27 @@ function goToPage(page: number) {
   currentPage.value = page
 }
 
+const isLoading = ref(true)
+const errorMsg = ref('')
+
 onMounted(async () => {
-  strategyStore.fetchConfig()
+  isLoading.value = true
+  errorMsg.value = ''
   
-  // 获取实盘账户信息，检查是否绑定了实盘账户
   try {
+    // 获取策略配置
+    await strategyStore.fetchConfig()
+    
+    // 获取实盘账户信息，检查是否绑定了实盘账户
     const response = await getAccountFuture()
     if (response.data.code === 0 && response.data.data) {
       hasRealAccount.value = response.data.data.account_id !== ''
     }
   } catch (error) {
-    console.error('获取账户信息失败:', error)
+    console.error('初始化数据失败:', error)
+    errorMsg.value = '初始化数据失败，请刷新页面重试'
+  } finally {
+    isLoading.value = false
   }
   
   // 监听输入框焦点
@@ -278,6 +288,17 @@ function confirmAdd() {
     if (!/^[a-zA-Z]+\d+$/.test(code)) {
       showToast('期货代码格式不正确，请输入字母+数字，如rb2605')
       return
+    }
+    
+    // 验证期货合约月份格式（4位数字，如2605）
+    const monthMatch = code.match(/\d{4}$/)
+    if (monthMatch) {
+      const monthStr = monthMatch[0]
+      const month = parseInt(monthStr.substring(2, 4))
+      if (month < 1 || month > 12) {
+        showToast('期货合约月份格式不正确，月份应为1-12')
+        return
+      }
     }
   }
   
@@ -457,6 +478,19 @@ watch([showPassword, showAddModal], (values) => {
       <span class="header-icon" @click="router.replace('/home')">←</span>
       <span class="header-title">品种配置</span>
       <span class="header-icon" @click="save" data-tooltip="保存配置">💾</span>
+    </div>
+    
+    <!-- 加载状态 -->
+    <div v-if="isLoading" class="loading-container">
+      <div class="loading-spinner"></div>
+      <div class="loading-text">加载中...</div>
+    </div>
+    
+    <!-- 错误提示 -->
+    <div v-else-if="errorMsg" class="error-container">
+      <div class="error-icon">⚠️</div>
+      <div class="error-text">{{ errorMsg }}</div>
+      <button class="error-retry" @click="onMounted()">重试</button>
     </div>
 
 
@@ -1954,6 +1988,82 @@ select.modal-input:hover {
   font-family: var(--font-family);
   box-sizing: border-box;
   transition: all 0.3s ease;
+}
+
+/* 加载状态 */
+.loading-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 300px;
+  text-align: center;
+}
+
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #f3f3f3;
+  border-top: 4px solid #3498db;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin-bottom: 16px;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.loading-text {
+  font-size: 16px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+/* 错误提示 */
+.error-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 300px;
+  text-align: center;
+  padding: 0 32px;
+}
+
+.error-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+}
+
+.error-text {
+  font-size: 16px;
+  color: #ef4444;
+  font-weight: 500;
+  margin-bottom: 24px;
+  line-height: 1.5;
+}
+
+.error-retry {
+  background: #2563eb;
+  color: white;
+  padding: 12px 32px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  border: none;
+  transition: all 0.3s ease;
+}
+
+.error-retry:hover {
+  background: #1d4ed8;
+  transform: translateY(-2px);
+}
+
+.error-retry:active {
+  transform: scale(0.97) translateY(-1px);
 }
 
 /* 键盘唤起时的样式 */

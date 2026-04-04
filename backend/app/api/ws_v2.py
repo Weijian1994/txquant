@@ -194,6 +194,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
     try:
         # 从 Redis 获取账户基础数据 (静态权益、已实现盈亏)
         account_base = cache.get(f"account:{user_id}")
+        logger.debug(f"从缓存获取账户基础数据: {account_base}")
         
         if not account_base:
             # 如果缓存过期，从数据库获取最新的基础数据
@@ -209,11 +210,13 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     }
                     # 重新存入缓存，5秒过期
                     cache.set(f"account:{user_id}", account_base, expire=5)
+                    logger.debug(f"从数据库获取账户基础数据: {account_base}")
                 else:
                     account_base = {
                         "static_balance": 100000.0,
                         "realized_pnl": 0.0
                     }
+                    logger.debug(f"使用默认账户基础数据: {account_base}")
             finally:
                 db.close()
         

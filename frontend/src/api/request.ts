@@ -43,41 +43,40 @@ function getApiMsg(data: any): string | undefined {
   return data?.msg ?? data?.detail?.msg
 }
 
-// 重试函数
-function retryRequest(config: any, error: any, retryCount = 0) {
-  // 检查是否已经达到最大重试次数
-  if (retryCount >= MAX_RETRIES) {
-    return Promise.reject(error)
-  }
-  
-  // 只对网络错误和超时错误进行重试
-  if (!error.response && (error.code === 'ECONNABORTED' || error.code === 'ERR_NETWORK')) {
-    // 延迟重试
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        console.log(`请求重试 ${retryCount + 1}/${MAX_RETRIES}`)
-        // 重新发送请求
-        resolve(axios(config))
-      }, RETRY_DELAY * (retryCount + 1)) // 指数退避
-    })
-  }
-  
-  return Promise.reject(error)
-}
-
 request.interceptors.response.use(
   (res) => res,
   (err) => {
-    const config = err.config
+    const status = err.response?.status
+    const data = err.response?.data
+    const code = getApiCode(data)
+    const msg = getApiMsg(data)
     
-    // 检查是否可以重试
-    if (config && !config.__retryCount) {
-      config.__retryCount = 0
+    // 优先处理 401 错误 - 必须在重试逻辑之前处理
+    if (status === 401) {
+      localStorage.removeItem(TOKEN_KEY)
+      showToast('登录已过期，请重新登录')
+      router.replace('/login')
+      return Promise.reject(err)
     }
     
-    if (config && config.__retryCount < MAX_RETRIES) {
-      config.__retryCount += 1
-      return retryRequest(config, err, config.__retryCount - 1)
+    // 处理网络错误和超时重试
+    const config = err.config
+    if (config) {
+      if (!config.__retryCount) {
+        config.__retryCount = 0
+      }
+      
+      // 只对网络错误和超时错误进行重试
+      if (config.__retryCount < MAX_RETRIES && !err.response && 
+          (err.code === 'ECONNABORTED' || err.code === 'ERR_NETWORK')) {
+        config.__retryCount += 1
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            console.log(`请求重试 ${config.__retryCount}/${MAX_RETRIES}`)
+            resolve(axios(config))
+          }, RETRY_DELAY * config.__retryCount)
+        })
+      }
     }
     
     // 处理网络错误
@@ -90,18 +89,6 @@ request.interceptors.response.use(
         showToast('请求失败，请稍后重试')
       }
       return Promise.reject(err)
-    }
-    
-    const data = err.response?.data
-    const code = getApiCode(data)
-    const msg = getApiMsg(data)
-    const status = err.response?.status
-    
-    // 处理401错误
-    if (status === 401) {
-      // 直接清除localStorage中的token，避免使用useUserStore
-      localStorage.removeItem(TOKEN_KEY)
-      router.replace('/login')
     }
     
     // 处理403错误
@@ -129,8 +116,8 @@ request.interceptors.response.use(
       showToast(msg || '登录失败次数过多，请15分钟后再试')
     }
     
-    // 处理其他错误
-    if (msg) {
+    // 处理其他错误消息
+    if (msg && status !== 401) {
       showToast(msg)
     }
     

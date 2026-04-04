@@ -9,9 +9,13 @@ import { showToast } from 'vant'
 import { useStrategyStore } from '../stores/strategy'
 import { postBacktest, getBacktestResult, downloadBacktestCsv } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
+import { useLoading } from '../composables/useLoading'
 
 const router = useRouter()
 const strategyStore = useStrategyStore()
+
+// 加载状态管理
+const { showLoading, hideLoading, withLoading } = useLoading()
 
 const selectedSymbols = ref<string[]>([])
 const calculateStartDate = () => {
@@ -24,11 +28,11 @@ const startDate = ref(calculateStartDate())
 const endDate = ref(new Date().toISOString().slice(0, 10))
 const initialCapital = ref(100000)
 const showPwd = ref(false)
-const loading = ref(false)
 const dateError = ref(false)
 const taskId = ref<number | null>(null)
 const result = ref<{ status: string; result_file?: string; stats?: Record<string, unknown>; download_url?: string | null } | null>(null)
 const pollTimer = ref<ReturnType<typeof setInterval> | null>(null)
+const isRunning = ref(false)
 
 // 页面卸载时清理定时器
 onUnmounted(() => {
@@ -58,8 +62,10 @@ onDeactivated(() => {
 // 加载策略配置
 async function loadStrategyConfig() {
   try {
-    await strategyStore.fetchConfig()
-    syncSymbols()
+    await withLoading(async () => {
+      await strategyStore.fetchConfig()
+      syncSymbols()
+    }, { message: '加载策略配置中...' })
   } catch (error) {
     console.error('加载策略配置失败:', error)
     showToast('加载策略配置失败，请稍后重试')
@@ -68,10 +74,12 @@ async function loadStrategyConfig() {
 
 async function syncSymbols() {
   try {
-    await strategyStore.fetchConfig()
-    const codes = strategyStore.config.symbols.map((s) => s.code)
-    selectedSymbols.value = [...codes]
-    showToast(`已同步 ${codes.length} 个品种`)
+    await withLoading(async () => {
+      await strategyStore.fetchConfig()
+      const codes = strategyStore.config.symbols.map((s) => s.code)
+      selectedSymbols.value = [...codes]
+      showToast(`已同步 ${codes.length} 个品种`)
+    }, { message: '同步品种中...' })
   } catch (error) {
     console.error('同步品种失败:', error)
     showToast('同步品种失败，请稍后重试')
@@ -109,7 +117,7 @@ function validateDates() {
 }
 
 async function run() {
-  if (loading.value) return
+  if (isRunning.value) return
   if (selectedSymbols.value.length === 0) {
     showToast('请至少选择一个品种')
     return
@@ -129,48 +137,49 @@ async function onPwdConfirm(password: string) {
   }
   
   showPwd.value = false
-  loading.value = true
   taskId.value = null
   result.value = null
   
   try {
-    const r = await postBacktest({
-      symbols: selectedSymbols.value,
-      start_date: startDate.value,
-      end_date: endDate.value,
-      initial_capital: initialCapital.value,
-      password,
-    })
-    
-    if (!r || !r.data) {
-      throw new Error('无效的响应数据')
-    }
-    
-    if (r.data.code !== 0) {
-      showToast(r.data.msg || '提交失败')
-      loading.value = false
-      return
-    }
-    
-    if (!r.data.data || typeof r.data.data.task_id !== 'number') {
-      throw new Error('无效的任务ID')
-    }
-    
-    taskId.value = r.data.data.task_id
-    showToast('操作成功')
-    pollResult()
+    await withLoading(async () => {
+      const r = await postBacktest({
+        symbols: selectedSymbols.value,
+        start_date: startDate.value,
+        end_date: endDate.value,
+        initial_capital: initialCapital.value,
+        password,
+      })
+      
+      if (!r || !r.data) {
+        throw new Error('无效的响应数据')
+      }
+      
+      if (r.data.code !== 0) {
+        showToast(r.data.msg || '提交失败')
+        return
+      }
+      
+      if (!r.data.data || typeof r.data.data.task_id !== 'number') {
+        throw new Error('无效的任务ID')
+      }
+      
+      taskId.value = r.data.data.task_id
+      showToast('操作成功')
+      pollResult()
+    }, { message: '提交回测任务中...' })
   } catch (error) {
     console.error('提交回测任务失败:', error)
     showToast('请求失败，请稍后重试')
-    loading.value = false
   }
 }
 
 function pollResult() {
   if (!taskId.value) {
-    loading.value = false
+    isRunning.value = false
     return
   }
+  
+  isRunning.value = true
   
   const poll = async () => {
     try {
@@ -185,8 +194,10 @@ function pollResult() {
         
         if (r.data.data.status === 'completed') {
           showToast('回测完成')
+          isRunning.value = false
         } else if (r.data.data.status === 'failed') {
           showToast('回测失败')
+          isRunning.value = false
         }
         
         if (r.data.data.status === 'completed' || r.data.data.status === 'failed') {
@@ -194,7 +205,6 @@ function pollResult() {
             clearInterval(pollTimer.value)
             pollTimer.value = null
           }
-          loading.value = false
         }
       }
     } catch (error) {
@@ -219,8 +229,10 @@ async function onDownloadCsv() {
   }
   
   try {
-    await downloadBacktestCsv(taskId.value)
-    showToast('下载已开始')
+    await withLoading(async () => {
+      await downloadBacktestCsv(taskId.value)
+      showToast('下载已开始')
+    }, { message: '下载回测报告中...' })
   } catch (error) {
     console.error('下载回测报告失败:', error)
     showToast('下载失败，请稍后重试')
@@ -235,11 +247,11 @@ async function onDownloadCsv() {
       <span class="header-title">新建回测</span>
       <span
         class="header-icon"
-        :class="{ disabled: loading }"
+        :class="{ disabled: isRunning }"
         data-tooltip="运行回测"
         @click="run"
       >
-        <span v-if="loading" class="loading-icon">⟳</span>
+        <span v-if="isRunning" class="loading-icon">⟳</span>
         <span v-else>▶️</span>
       </span>
     </div>

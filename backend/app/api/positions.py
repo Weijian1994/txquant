@@ -211,10 +211,21 @@ def close_positions(
     weekday = now.weekday()  # 0-4 表示周一至周五
     
     # 检查是否是交易日
-    if False: # 开发模式：跳过交易日检查
+    if settings.enable_trading_day_check: # 生产模式：启用交易日检查
         if weekday >= 5:  # 周六或周日
             logger.warning(f"平仓失败: 非交易日 (weekday={weekday})")
             return ApiResponse(code=1006, msg="非交易日，无法平仓", data=None)
+        
+        # 检查是否是交易时间（9:00-11:30, 13:30-15:00, 21:00-23:30）
+        is_trading_hours = False
+        if (9 <= hour < 11 or (hour == 11 and minute <= 30)) or \
+           (13 <= hour < 15) or \
+           (21 <= hour < 23 or (hour == 23 and minute <= 30)):
+            is_trading_hours = True
+        
+        if not is_trading_hours:
+            logger.warning(f"平仓失败: 非交易时间 (time={hour}:{minute})")
+            return ApiResponse(code=1007, msg="非交易时间，无法平仓", data=None)
     
     # 连接执行器
     # 在循环外创建执行器实例，避免频繁的连接和资源浪费
@@ -331,7 +342,7 @@ def close_positions(
                     volume = position.volume
                     direction = "SELL" if position.direction == "BUY" else "BUY"
                     
-                    # 获取当前价格作为限价
+                    # 获取当前价格作为限价，并考虑滑点
                     try:
                         if future_executor.api:
                             klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
@@ -341,6 +352,14 @@ def close_positions(
                                 current_price = position.last_price
                         else:
                             current_price = position.last_price
+                        
+                        # 考虑滑点，调整平仓价格
+                        from app.services.trading_rules import TradingRules
+                        slippage = TradingRules.get_slippage(symbol, current_price)
+                        # 平多头用卖价（减滑点），平空头用买价（加滑点）
+                        adjusted_price = current_price - slippage if direction == "SELL" else current_price + slippage
+                        logger.info(f"原始价格: {current_price}, 滑点: {slippage}, 调整后价格: {adjusted_price}")
+                        current_price = adjusted_price
                     except Exception as e:
                         logger.error(f"获取当前价格失败: {e}")
                         db.commit()
@@ -349,35 +368,44 @@ def close_positions(
                     
                     # 执行平仓订单
                     logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={volume}, price={current_price}")
-                    order = future_executor.place_order(
-                        symbol=tqsdk_symbol,
-                        direction=direction,
-                        offset="CLOSE",
-                        volume=volume,
-                        price=current_price
-                    )
-                    
-                    if order:
-                        logger.info(f"平仓订单下单成功: {order.order_id}")
+                    try:
+                        order = future_executor.place_order(
+                            symbol=tqsdk_symbol,
+                            direction=direction,
+                            offset="CLOSE",
+                            volume=volume,
+                            price=current_price
+                        )
                         
-                        # 同步到数据库
-                        future_executor.sync_to_db(db)
-                        logger.info("数据库同步完成")
-                        
-                        # 清除所有与持仓相关的缓存
-                        cache.delete(f"positions:{user.id}")
-                        cache.delete("position:symbols")
-                        cache.delete("service:has_positions")
-                        cache.delete("service:status:tqsdk")
-                        
-                        # 添加成功结果
-                        results.append({
-                            "symbol": symbol,
-                            "success": True,
-                            "message": "平仓成功"
-                        })
-                        # 记录操作日志
-                        log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": [{"symbol": symbol, "success": True, "message": "平仓成功"}]}, get_client_ip(request))
+                        if order:
+                            logger.info(f"平仓订单下单成功: {order.order_id}")
+                            
+                            # 同步到数据库
+                            future_executor.sync_to_db(db)
+                            logger.info("数据库同步完成")
+                            
+                            # 清除所有与持仓相关的缓存
+                            cache.delete(f"positions:{user.id}")
+                            cache.delete("position:symbols")
+                            cache.delete("service:has_positions")
+                            cache.delete("service:status:tqsdk")
+                            
+                            # 添加成功结果
+                            results.append({
+                                "symbol": symbol,
+                                "success": True,
+                                "message": "平仓成功"
+                            })
+                            # 记录操作日志
+                            log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": [{"symbol": symbol, "success": True, "message": "平仓成功"}]}, get_client_ip(request))
+                        else:
+                            logger.error("平仓订单下单失败: 未返回订单对象")
+                            results.append({"symbol": symbol, "success": False, "message": "平仓订单下单失败"})
+                    except Exception as e:
+                        logger.error(f"执行平仓订单失败: {e}")
+                        import traceback
+                        logger.error(traceback.format_exc())
+                        results.append({"symbol": symbol, "success": False, "message": f"执行平仓订单失败: {str(e)}"})
                 elif has_db_position:
                     # 如果数据库中有持仓记录，但是 TQSDK 中没有，直接删除数据库中的持仓记录
                     logger.info(f"数据库中有持仓记录，但是 TQSDK 中没有，直接删除数据库中的持仓记录")
@@ -468,26 +496,22 @@ def close_positions(
     try:
         # 直接删除数据库中的所有持仓记录，不依赖 TQSDK 同步
         from app.models.position import Position, PositionMarket
-        for i in range(5):  # 尝试多次，确保数据同步
-            db_positions = db.query(Position).filter(
-                Position.user_id == user.id, 
-                Position.market == PositionMarket.future
-            ).all()
-            
-            if db_positions:
-                logger.warning(f"第 {i+1} 次检查：数据库中仍有 {len(db_positions)} 条持仓记录，直接删除")
-                for pos in db_positions:
-                    logger.info(f"删除持仓记录: id={pos.id}, symbol={pos.symbol}")
-                    db.delete(pos)
-                db.commit()
-                logger.info(f"成功删除 {len(db_positions)} 条持仓记录")
-                
-                # 等待一段时间，确保其他服务不会重新添加
-                import time
-                time.sleep(1)
-            else:
-                logger.info("数据库中已没有持仓记录，同步完成")
-                break
+        
+        # 一次性删除所有持仓记录
+        db_positions = db.query(Position).filter(
+            Position.user_id == user.id, 
+            Position.market == PositionMarket.future
+        ).all()
+        
+        if db_positions:
+            logger.info(f"删除数据库中的 {len(db_positions)} 条持仓记录")
+            for pos in db_positions:
+                logger.info(f"删除持仓记录: id={pos.id}, symbol={pos.symbol}")
+                db.delete(pos)
+            db.commit()
+            logger.info(f"成功删除 {len(db_positions)} 条持仓记录")
+        else:
+            logger.info("数据库中已没有持仓记录，无需删除")
         
         # 最后检查一次
         db_positions = db.query(Position).filter(
@@ -495,7 +519,7 @@ def close_positions(
             Position.market == PositionMarket.future
         ).all()
         if db_positions:
-            logger.error(f"警告：经过多次尝试，数据库中仍有 {len(db_positions)} 条持仓记录")
+            logger.error(f"警告：数据库中仍有 {len(db_positions)} 条持仓记录")
         else:
             logger.info("确认：数据库中已没有持仓记录")
             

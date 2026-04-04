@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { showToast } from 'vant'
@@ -15,6 +15,7 @@ const loading = ref(false)
 const submitted = ref(false)
 const usernameTouched = ref(false)
 const passwordTouched = ref(false)
+const rememberMe = ref(false)
 
 const usernameError = computed(() => {
   const v = username.value
@@ -49,7 +50,14 @@ async function handleLogin() {
     await userStore.login(username.value, password.value)
     showToast('登录成功')
     
-    // 移除自动请求通知权限，改为在用户手动开启推送时请求
+    // 保存记住密码设置
+    if (rememberMe.value) {
+      localStorage.setItem('username', username.value)
+      localStorage.setItem('rememberMe', 'true')
+    } else {
+      localStorage.removeItem('username')
+      localStorage.removeItem('rememberMe')
+    }
     
     router.replace('/home')
   } catch (e: unknown) {
@@ -64,61 +72,19 @@ async function handleLogin() {
   }
 }
 
-// 请求通知权限并订阅推送
-async function requestNotificationPermission(registration: ServiceWorkerRegistration) {
-  try {
-    // 请求通知权限
-    const permission = await Notification.requestPermission()
-    if (permission === 'granted') {
-      console.log('通知权限已授予')
-      
-      // 从后端动态获取 VAPID 公钥
-      try {
-        const keyRes = await request.get('/api/push/vapid-public-key')
-        const publicKey = keyRes.data?.publicKey || keyRes.data?.data?.publicKey
-        
-        if (publicKey) {
-          // 获取推送订阅
-          const subscription = await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(publicKey)
-          })
-          
-          // 发送订阅信息到后端
-          const response = await request.post('/api/push/subscribe', {
-            subscription: subscription
-          })
-          
-          if (response.data?.code === 0 || response.data?.status === 'success') {
-            console.log('推送订阅成功')
-          } else {
-            console.log('推送订阅失败:', response.data)
-          }
-        }
-      } catch (err) {
-        console.error('获取公钥或订阅请求失败:', err)
-      }
-    } else {
-      console.log('通知权限被拒绝')
-    }
-  } catch (error) {
-    console.error('推送通知设置失败:', error)
+// 页面加载时恢复记住的用户名
+onMounted(() => {
+  const savedUsername = localStorage.getItem('username')
+  const savedRemember = localStorage.getItem('rememberMe')
+  if (savedUsername) {
+    username.value = savedUsername
   }
-}
+  if (savedRemember === 'true') {
+    rememberMe.value = true
+  }
+})
 
-// 辅助函数：将base64字符串转换为Uint8Array
-function urlBase64ToUint8Array(base64String: string) {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
-  const base64 = (base64String + padding)
-    .replace(/-/g, '+')
-    .replace(/_/g, '/')
-  const rawData = window.atob(base64)
-  const outputArray = new Uint8Array(rawData.length)
-  for (let i = 0; i < rawData.length; ++i) {
-    outputArray[i] = rawData.charCodeAt(i)
-  }
-  return outputArray
-}
+
 </script>
 
 <template>
@@ -150,6 +116,10 @@ function urlBase64ToUint8Array(base64String: string) {
               <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🙉' : '🙈' }}</span>
             </div>
             <p v-if="showPasswordError" class="error-message">{{ passwordError }}</p>
+          </div>
+          <div class="form-field remember-me">
+            <input type="checkbox" id="rememberMe" v-model="rememberMe" />
+            <label for="rememberMe">记住我</label>
           </div>
           <button type="submit" class="login-button" :disabled="!canSubmit">
             {{ loading ? '登录中...' : '登录' }}
@@ -317,6 +287,27 @@ function urlBase64ToUint8Array(base64String: string) {
 .input-error {
   border-color: var(--color-danger) !important;
   box-shadow: 0 0 0 3px rgba(229, 62, 62, 0.1) !important;
+}
+
+/* 记住我 */
+.remember-me {
+  display: flex;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.remember-me input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  accent-color: var(--color-primary);
+}
+
+.remember-me label {
+  font-size: 14px;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
 }
 
 /* 登录按钮 */

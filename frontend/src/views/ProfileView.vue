@@ -431,22 +431,32 @@ async function loadProfileData() {
       if (meRes.data.code === 0 && meRes.data.data) {
         usernameDisplay.value = meRes.data.data.username || 'alex'
         if (meRes.data.data.avatar) avatarUrl.value = meRes.data.data.avatar
+      } else {
+        console.error('获取用户信息失败:', meRes.data.msg)
       }
       
       if (accountFutureRes.data.code === 0 && accountFutureRes.data.data) {
         accountFuture.value = accountFutureRes.data.data
+      } else {
+        console.error('获取期货账户信息失败:', accountFutureRes.data.msg)
       }
       
       if (accountStockRes.data.code === 0 && accountStockRes.data.data) {
         accountStock.value = accountStockRes.data.data
+      } else {
+        console.error('获取股票账户信息失败:', accountStockRes.data.msg)
       }
       
       if (complianceRes.data.code === 0 && complianceRes.data.data) {
         compliance.value = complianceRes.data.data as Record<string, unknown>
+      } else {
+        console.error('获取期货合规信息失败:', complianceRes.data.msg)
       }
       
       if (complianceStockRes.data.code === 0 && complianceStockRes.data.data) {
         complianceStock.value = complianceStockRes.data.data as Record<string, unknown>
+      } else {
+        console.error('获取股票合规信息失败:', complianceStockRes.data.msg)
       }
       
       // 缓存数据到本地存储
@@ -460,9 +470,10 @@ async function loadProfileData() {
         complianceStock: complianceStock.value
       }
       localStorage.setItem('profileData', JSON.stringify(profileData))
-    })
+    }, { message: '加载个人资料中...' })
   } catch (error) {
     console.error('加载个人资料失败:', error)
+    showToast('加载失败，请稍后重试')
   }
 }
 

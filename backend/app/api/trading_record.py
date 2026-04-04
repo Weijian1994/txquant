@@ -42,23 +42,32 @@ async def get_trading_records(
         if time_range == "today":
             today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
             query = query.filter(Order.created_at >= today)
+            logger.debug(f"Filtering orders for today: {today}")
         elif time_range == "week":
             week_ago = datetime.now() - timedelta(days=7)
             query = query.filter(Order.created_at >= week_ago)
+            logger.debug(f"Filtering orders for the past week: {week_ago}")
         elif time_range == "month":
             month_ago = datetime.now() - timedelta(days=30)
             query = query.filter(Order.created_at >= month_ago)
+            logger.debug(f"Filtering orders for the past month: {month_ago}")
+        else:
+            logger.debug("Filtering all orders")
         
         # 品种筛选
         if symbol:
             query = query.filter(Order.symbol == symbol)
+            logger.debug(f"Filtering orders for symbol: {symbol}")
         
         # 计算总数
         total = query.count()
+        logger.debug(f"Total orders found: {total}")
         
         # 分页
         offset = (page - 1) * limit
+        logger.debug(f"Pagination: page={page}, limit={limit}, offset={offset}")
         orders = query.order_by(Order.created_at.desc()).offset(offset).limit(limit).all()
+        logger.debug(f"Fetched {len(orders)} orders")
         
         # 构建响应数据
         records = []
@@ -74,8 +83,11 @@ async def get_trading_records(
                 "price": order.price,
                 "volume": order.volume,
                 "profit": profit,
+                "fee": order.fee or 0,
                 "status": "completed" if order.status == "filled" else "pending"
             })
+        
+        logger.debug(f"Returning {len(records)} trading records for user {user_id}")
         
         return ApiResponse(
             code=0,
@@ -131,15 +143,21 @@ async def get_trading_statistics(
         total_trades = len(orders)
         profitable_trades = 0
         total_profit = 0
+        total_fee = 0
         
         for order in orders:
             profit = order.pnl or 0
+            fee = order.fee or 0
             total_profit += profit
+            total_fee += fee
             if profit > 0:
                 profitable_trades += 1
         
         win_rate = (profitable_trades / total_trades * 100) if total_trades > 0 else 0
         avg_profit = (total_profit / total_trades) if total_trades > 0 else 0
+        avg_fee = (total_fee / total_trades) if total_trades > 0 else 0
+        
+        logger.debug(f"Trading statistics for user {user_id}: total_trades={total_trades}, profitable_trades={profitable_trades}, win_rate={win_rate}, total_profit={total_profit}, avg_profit={avg_profit}, total_fee={total_fee}, avg_fee={avg_fee}")
         
         return ApiResponse(
             code=0,
@@ -148,7 +166,9 @@ async def get_trading_statistics(
                 "totalTrades": total_trades,
                 "winRate": round(win_rate, 2),
                 "avgProfit": round(avg_profit, 2),
-                "totalProfit": round(total_profit, 2)
+                "totalProfit": round(total_profit, 2),
+                "totalFee": round(total_fee, 2),
+                "avgFee": round(avg_fee, 2)
             }
         )
     except Exception as e:

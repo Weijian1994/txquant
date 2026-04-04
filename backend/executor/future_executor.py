@@ -809,6 +809,19 @@ class FutureExecutor:
                     db_order.updated_at = datetime.now()
             
             db.commit()
+            
+            # 清除相关缓存，确保数据一致性
+            try:
+                from app.core.cache import cache
+                # 清除用户相关的缓存
+                user_id = getattr(self, 'user_id', 1)
+                cache.clear_pattern(f"dashboard:{user_id}:*")
+                cache.clear_pattern(f"positions:{user_id}:*")
+                cache.clear_pattern(f"account:{user_id}:*")
+                logger.info(f"清除用户 {user_id} 的相关缓存，确保数据一致性")
+            except Exception as e:
+                logger.error(f"清除缓存失败: {e}")
+            
             return True
         except Exception as e:
             db.rollback()

@@ -8,8 +8,12 @@ import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getAccountFuture, putAccountFuture, testAccountFuture, getAccountStock, putAccountStock, testAccountStock } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
+import { useLoading } from '../composables/useLoading'
 
 const router = useRouter()
+
+// 加载状态管理
+const { showLoading, hideLoading, withLoading } = useLoading()
 
 // 期货账户
 const futureAccountId = ref('')
@@ -17,14 +21,12 @@ const futurePassword = ref('')
 const ctpAppId = ref('')
 const ctpAuthCode = ref('')
 const futureTestResult = ref('')
-const futureTestLoading = ref(false)
 
 // 股票账户
 const stockAccountId = ref('')
 const stockPassword = ref('')
 const brokerId = ref('720200') // 券商代码
 const stockTestResult = ref('')
-const stockTestLoading = ref(false)
 
 const showPwd = ref(false)
 const showPassword = ref(false)
@@ -97,45 +99,66 @@ onUnmounted(() => {
 // 加载账户数据
 async function loadAccountData() {
   try {
-    // 初始化期货账户
-    const futureRes = await getAccountFuture()
-    if (futureRes.data.code === 0 && futureRes.data.data) {
-      futureAccountId.value = futureRes.data.data.account_id || ''
-      ctpAppId.value = futureRes.data.data.ctp_app_id || ''
-      ctpAuthCode.value = futureRes.data.data.ctp_auth_code || ''
-    }
-    
-    // 初始化股票账户
-    const stockRes = await getAccountStock()
-    if (stockRes.data.code === 0 && stockRes.data.data) {
-      stockAccountId.value = stockRes.data.data.account_id || ''
-      brokerId.value = stockRes.data.data.broker_id || ''
-    }
-  } catch {}
+    await withLoading(async () => {
+      // 初始化期货账户
+      const futureRes = await getAccountFuture()
+      if (futureRes.data.code === 0 && futureRes.data.data) {
+        futureAccountId.value = futureRes.data.data.account_id || ''
+        ctpAppId.value = futureRes.data.data.ctp_app_id || ''
+        ctpAuthCode.value = futureRes.data.data.ctp_auth_code || ''
+      } else {
+        console.error('获取期货账户信息失败:', futureRes.data.msg)
+      }
+      
+      // 初始化股票账户
+      const stockRes = await getAccountStock()
+      if (stockRes.data.code === 0 && stockRes.data.data) {
+        stockAccountId.value = stockRes.data.data.account_id || ''
+        brokerId.value = stockRes.data.data.broker_id || ''
+      } else {
+        console.error('获取股票账户信息失败:', stockRes.data.msg)
+      }
+    }, { message: '加载账户信息中...' })
+  } catch (error) {
+    console.error('加载账户数据失败:', error)
+    showToast('加载失败，请稍后重试')
+  }
 }
 
 async function testConnection(type: 'future' | 'stock') {
   if (type === 'future') {
-    futureTestLoading.value = true
-    futureTestResult.value = ''
     try {
-      const r = await testAccountFuture(futureAccountId.value, futurePassword.value, 'real', ctpAppId.value, ctpAuthCode.value)
-      futureTestResult.value = r.data.data?.connected ? 'success' : 'error'
-    } catch {
+      await withLoading(async () => {
+        futureTestResult.value = ''
+        const r = await testAccountFuture(futureAccountId.value, futurePassword.value, 'real', ctpAppId.value, ctpAuthCode.value)
+        futureTestResult.value = r.data.data?.connected ? 'success' : 'error'
+        if (r.data.data?.connected) {
+          showToast('连接成功')
+        } else {
+          showToast('连接失败，请检查账号密码')
+        }
+      }, { message: '测试连接中...' })
+    } catch (error) {
+      console.error('测试期货连接失败:', error)
       futureTestResult.value = 'error'
-    } finally {
-      futureTestLoading.value = false
+      showToast('连接失败，请稍后重试')
     }
   } else {
-    stockTestLoading.value = true
-    stockTestResult.value = ''
     try {
-      const r = await testAccountStock(stockAccountId.value, stockPassword.value, brokerId.value)
-      stockTestResult.value = r.data.data?.connected ? 'success' : 'error'
-    } catch {
+      await withLoading(async () => {
+        stockTestResult.value = ''
+        const r = await testAccountStock(stockAccountId.value, stockPassword.value, brokerId.value)
+        stockTestResult.value = r.data.data?.connected ? 'success' : 'error'
+        if (r.data.data?.connected) {
+          showToast('连接成功')
+        } else {
+          showToast('连接失败，请检查账号密码')
+        }
+      }, { message: '测试连接中...' })
+    } catch (error) {
+      console.error('测试股票连接失败:', error)
       stockTestResult.value = 'error'
-    } finally {
-      stockTestLoading.value = false
+      showToast('连接失败，请稍后重试')
     }
   }
 }
@@ -188,38 +211,41 @@ function save(type: 'future' | 'stock') {
 async function onPwdConfirm(login_pwd: string) {
   showPwd.value = false
   try {
-    if (currentAccountType.value === 'future') {
-      const r = await putAccountFuture({
-        account_id: futureAccountId.value,
-        password: futurePassword.value,
-        ctp_app_id: ctpAppId.value,
-        ctp_auth_code: ctpAuthCode.value,
-        mode: 'real',
-        login_pwd,
-      })
-      if (r.data.code === 0) {
-        showToast('操作成功')
-        router.replace('/profile')
+    await withLoading(async () => {
+      if (currentAccountType.value === 'future') {
+        const r = await putAccountFuture({
+          account_id: futureAccountId.value,
+          password: futurePassword.value,
+          ctp_app_id: ctpAppId.value,
+          ctp_auth_code: ctpAuthCode.value,
+          mode: 'real',
+          login_pwd,
+        })
+        if (r.data.code === 0) {
+          showToast('操作成功')
+          router.replace('/profile')
+        } else {
+          showToast(r.data.msg || '保存失败')
+        }
       } else {
-        showToast(r.data.msg || '保存失败')
+        const r = await putAccountStock({
+          account_id: stockAccountId.value,
+          password: stockPassword.value,
+          broker_id: brokerId.value,
+          mode: 'real',
+          login_pwd,
+        })
+        if (r.data.code === 0) {
+          showToast('操作成功')
+          router.replace('/profile')
+        } else {
+          showToast(r.data.msg || '保存失败')
+        }
       }
-    } else {
-      const r = await putAccountStock({
-        account_id: stockAccountId.value,
-        password: stockPassword.value,
-        broker_id: brokerId.value,
-        mode: 'real',
-        login_pwd,
-      })
-      if (r.data.code === 0) {
-        showToast('操作成功')
-        router.replace('/profile')
-      } else {
-        showToast(r.data.msg || '保存失败')
-      }
-    }
-  } catch {
-    showToast('请求失败')
+    }, { message: '保存账户信息中...' })
+  } catch (error) {
+    console.error('保存账户信息失败:', error)
+    showToast('请求失败，请稍后重试')
   }
 }
 </script>
@@ -251,18 +277,18 @@ async function onPwdConfirm(login_pwd: string) {
         <p v-if="showStockPasswordError" class="error-message">{{ stockPasswordError }}</p>
       </div>
       <div style="display: flex; align-items: center; gap: 12px;">
-        <button class="btn-connect" :disabled="stockTestLoading" @click="testConnection('stock')">
-          {{ stockTestLoading ? '测试中...' : '测试连接' }}
-        </button>
-        <button class="btn-save" @click="save('stock')">
-          保存
-        </button>
-        <div v-if="stockTestResult" class="connect-result" style="display: flex; align-items: center; gap: 6px;">
-          <span v-if="stockTestResult === 'success'" style="font-size: 14px; color: var(--success-color);">✅</span>
-          <span v-else style="font-size: 14px; color: var(--danger-color);">❌</span>
-          <span>{{ stockTestResult === 'success' ? '连接成功' : '连接失败' }}</span>
+          <button class="btn-connect" @click="testConnection('stock')">
+            测试连接
+          </button>
+          <button class="btn-save" @click="save('stock')">
+            保存
+          </button>
+          <div v-if="stockTestResult" class="connect-result" style="display: flex; align-items: center; gap: 6px;">
+            <span v-if="stockTestResult === 'success'" style="font-size: 14px; color: var(--success-color);">✅</span>
+            <span v-else style="font-size: 14px; color: var(--danger-color);">❌</span>
+            <span>{{ stockTestResult === 'success' ? '连接成功' : '连接失败' }}</span>
+          </div>
         </div>
-      </div>
       <div class="info-text">需开通券商QMT权限（具体要求请咨询您的券商）</div>
     </div>
     <div class="account-title">期货账户</div>
@@ -289,18 +315,18 @@ async function onPwdConfirm(login_pwd: string) {
         <input v-model="ctpAuthCode" class="modal-input" placeholder="auth_xxx" />
       </div>
       <div style="display: flex; align-items: center; gap: 12px;">
-        <button class="btn-connect" :disabled="futureTestLoading" @click="testConnection('future')">
-          {{ futureTestLoading ? '测试中...' : '测试连接' }}
-        </button>
-        <button class="btn-save" @click="save('future')">
-          保存
-        </button>
-        <div v-if="futureTestResult" class="connect-result" style="display: flex; align-items: center; gap: 6px;">
-          <span v-if="futureTestResult === 'success'" style="font-size: 14px; color: var(--success-color);">✅</span>
-          <span v-else style="font-size: 14px; color: var(--danger-color);">❌</span>
-          <span>{{ futureTestResult === 'success' ? '连接成功' : '连接失败' }}</span>
+          <button class="btn-connect" @click="testConnection('future')">
+            测试连接
+          </button>
+          <button class="btn-save" @click="save('future')">
+            保存
+          </button>
+          <div v-if="futureTestResult" class="connect-result" style="display: flex; align-items: center; gap: 6px;">
+            <span v-if="futureTestResult === 'success'" style="font-size: 14px; color: var(--success-color);">✅</span>
+            <span v-else style="font-size: 14px; color: var(--danger-color);">❌</span>
+            <span>{{ futureTestResult === 'success' ? '连接成功' : '连接失败' }}</span>
+          </div>
         </div>
-      </div>
     </div>
 
     <PasswordConfirmDialog

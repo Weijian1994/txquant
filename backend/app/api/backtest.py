@@ -80,13 +80,23 @@ def post_backtest(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Creating backtest task for user {user.id}")
     if not verify_password(body.password, user.password_hash):
+        logger.warning(f"Password verification failed for user {user.id}")
         return ApiResponse(code=1003, msg="密码错误", data=None)
+    
+    try:
+        start_date = datetime.strptime(body.start_date, "%Y-%m-%d").date()
+        end_date = datetime.strptime(body.end_date, "%Y-%m-%d").date()
+    except ValueError as e:
+        logger.warning(f"Invalid date format: {e}")
+        return ApiResponse(code=1004, msg="日期格式错误", data=None)
+    
     task = BacktestTask(
         user_id=user.id,
         symbols=body.symbols,
-        start_date=datetime.strptime(body.start_date, "%Y-%m-%d").date(),
-        end_date=datetime.strptime(body.end_date, "%Y-%m-%d").date(),
+        start_date=start_date,
+        end_date=end_date,
         initial_capital=body.initial_capital,
         status=BacktestStatus.pending,
     )
@@ -94,9 +104,12 @@ def post_backtest(
     db.commit()
     db.refresh(task)
     
+    logger.debug(f"Backtest task created: {task.id}, symbols: {body.symbols}, start_date: {start_date}, end_date: {end_date}, initial_capital: {body.initial_capital}")
+    
     thread = threading.Thread(target=run_backtest_async, args=(task.id,))
     thread.start()
     
+    logger.debug(f"Backtest task {task.id} started in background thread")
     return ApiResponse(code=0, msg="success", data={"task_id": task.id})
 
 
@@ -106,9 +119,13 @@ def get_backtest(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Getting backtest result for task {task_id} and user {user.id}")
     task = db.query(BacktestTask).filter(BacktestTask.id == task_id, BacktestTask.user_id == user.id).first()
     if not task:
+        logger.warning(f"Backtest task {task_id} not found for user {user.id}")
         return ApiResponse(code=1004, msg="资源不存在", data=None)
+    
+    logger.debug(f"Returning backtest result for task {task_id}, status: {task.status.value}")
     return ApiResponse(
         code=0,
         msg="success",
@@ -127,14 +144,21 @@ def download_backtest_result(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    logger.debug(f"Downloading backtest result for task {task_id} and user {user.id}")
     task = db.query(BacktestTask).filter(BacktestTask.id == task_id, BacktestTask.user_id == user.id).first()
     if not task or not task.result_file:
+        logger.warning(f"Backtest task {task_id} not found or no result file for user {user.id}")
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="资源不存在或暂无结果文件")
+    
     path = task.result_file
     if not os.path.isabs(path):
         path = os.path.join(settings.upload_dir, os.path.basename(path))
+    
     if not os.path.isfile(path):
+        logger.warning(f"Backtest result file not found: {path}")
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="文件不存在")
+    
+    logger.debug(f"Downloading backtest result file: {path}")
     return FileResponse(path, filename=os.path.basename(path), media_type="text/csv")

@@ -29,4 +29,5 @@ class Position(Base):
     fee = Column(Float, default=0.0)  # 手续费
     market = Column(String(6), default="future", index=True)  # 使用String类型，与数据库一致
     mode = Column(String(10), default="sim")  # sim 或 real
+    created_at = Column(DateTime, default=func.now())
     updated_at = Column(DateTime, default=func.now(), onupdate=func.now())

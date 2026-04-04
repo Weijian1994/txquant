@@ -979,6 +979,20 @@ def main():
             
             db.commit()
             
+            # 清除相关缓存，确保数据一致性
+            try:
+                from app.core.cache import cache
+                # 遍历所有用户，清除相关缓存
+                users = db.query(User).all()
+                for user in users:
+                    user_id = user.id
+                    cache.clear_pattern(f"dashboard:{user_id}:*")
+                    cache.clear_pattern(f"positions:{user_id}:*")
+                    cache.clear_pattern(f"account:{user_id}:*")
+                    logger.info(f"清除用户 {user_id} 的相关缓存，确保数据一致性")
+            except Exception as e:
+                logger.error(f"清除缓存失败: {e}")
+            
         except Exception as e:
             logger.error(f"策略引擎执行出错: {e}")
             try:

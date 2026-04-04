@@ -103,10 +103,12 @@ function cancel() {
 
 onMounted(() => {
   // 收集输入框元素，以便监听聚焦事件
-  const dialogElement = document.querySelector('.dialog')
-  if (dialogElement) {
-    collectInputElements(dialogElement as HTMLElement)
-  }
+  nextTick(() => {
+    const dialogElement = document.querySelector('.password-confirm-dialog')
+    if (dialogElement) {
+      collectInputElements(dialogElement as HTMLElement)
+    }
+  })
 })
 </script>
 
@@ -121,7 +123,7 @@ onMounted(() => {
     :lock-scroll="true"
     :style="popupStyle"
   >
-    <div class="dialog" :style="dialogStyle">
+    <div class="dialog password-confirm-dialog" :style="dialogStyle">
       <div class="title">{{ title || '输入密码' }}</div>
       <div class="password-wrapper">
         <input
@@ -149,15 +151,33 @@ onMounted(() => {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
-  animation: fadeIn 0.3s ease-out;
+  animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-@keyframes fadeIn {
+.dialog-leave {
+  animation: slideDown 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes slideUp {
   from {
     opacity: 0;
+    transform: translateY(30px);
   }
   to {
     opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(30px);
   }
 }
 

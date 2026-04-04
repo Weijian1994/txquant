@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, computed, inject, onMounted } from 'vue'
+import { ref, watch, computed, inject, onMounted, nextTick } from 'vue'
 import { Popup, showToast } from 'vant'
 import { useKeyboard } from '../composables/useKeyboard'
 
@@ -137,10 +137,12 @@ function formatPnl(val: number, percent: number) {
 
 onMounted(() => {
   // 收集输入框元素，以便监听聚焦事件
-  const modalElement = document.querySelector('.modal-sheet')
-  if (modalElement) {
-    collectInputElements(modalElement as HTMLElement)
-  }
+  nextTick(() => {
+    const modalElement = document.querySelector('.close-position-modal-sheet')
+    if (modalElement) {
+      collectInputElements(modalElement as HTMLElement)
+    }
+  })
 })
 </script>
 
@@ -156,7 +158,7 @@ onMounted(() => {
     :z-index="3000"
     :style="popupStyle"
   >
-    <div class="modal-sheet" v-if="props.position" :style="dialogStyle">
+    <div class="modal-sheet close-position-modal-sheet" v-if="props.position" :style="dialogStyle">
       <div class="modal-header">
         <div class="title-section">
           <span class="modal-symbol">{{ props.position.symbol }}</span>
@@ -237,15 +239,33 @@ onMounted(() => {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
-  animation: fadeIn 0.3s ease-out;
+  animation: slideUp 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-@keyframes fadeIn {
+.modal-sheet-leave {
+  animation: slideDown 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+@keyframes slideUp {
   from {
     opacity: 0;
+    transform: translateY(30px);
   }
   to {
     opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(30px);
   }
 }
 
@@ -291,8 +311,8 @@ onMounted(() => {
 .close-btn {
   background: #f0f2f5;
   border: none;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   font-size: 18px;
   color: #5a6e8a;
@@ -301,10 +321,20 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
 }
 .close-btn:active {
   background: #e4e6ea;
   transform: scale(0.94);
+}
+
+/* 确保在移动设备上有足够的点击区域 */
+@media (hover: none) and (pointer: coarse) {
+  .close-btn {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 /* 持仓详情卡片 */

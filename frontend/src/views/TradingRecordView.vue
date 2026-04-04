@@ -26,18 +26,25 @@ const totalRecords = ref(0)
 // 列表元素引用
 const recordsListRef = ref<HTMLElement | null>(null)
 
-// 加载状态
-const loading = ref(false)
-const statsLoading = ref(false)
-const exportLoading = ref(false)
+// 加载状态管理
+const loadingState = ref({
+  records: false,       // 交易记录加载状态
+  statistics: false,    // 统计数据加载状态
+  export: false,        // 导出加载状态
+  page: true,           // 页面加载状态
+  refreshing: false,    // 下拉刷新状态
+  loadingMore: false,   // 上拉加载状态
+  canLoadMore: true     // 是否可以加载更多
+})
 
-// 页面加载状态
-const pageLoading = ref(true)
-
-// 下拉刷新和上拉加载状态
-const isRefreshing = ref(false)
-const isLoadingMore = ref(false)
-const canLoadMore = ref(true)
+// 别名，保持兼容性
+const loading = computed(() => loadingState.value.records)
+const statsLoading = computed(() => loadingState.value.statistics)
+const exportLoading = computed(() => loadingState.value.export)
+const pageLoading = computed(() => loadingState.value.page)
+const isRefreshing = computed(() => loadingState.value.refreshing)
+const isLoadingMore = computed(() => loadingState.value.loadingMore)
+const canLoadMore = computed(() => loadingState.value.canLoadMore)
 
 // 触摸事件状态
 const touchStartY = ref(0)
@@ -84,11 +91,11 @@ async function loadTradingRecords(isRefresh = false, isLoadMore = false) {
   }
   
   if (isLoadMore) {
-    isLoadingMore.value = true
+    loadingState.value.loadingMore = true
   } else if (isRefresh) {
-    isRefreshing.value = true
+    loadingState.value.refreshing = true
   } else {
-    loading.value = true
+    loadingState.value.records = true
   }
   
   try {
@@ -141,7 +148,7 @@ async function loadTradingRecords(isRefresh = false, isLoadMore = false) {
     
     // 检查是否还有更多数据
     const hasMore = tradeRecords.value.length < totalRecords.value
-    canLoadMore.value = hasMore
+    loadingState.value.canLoadMore = hasMore
     
     if (import.meta.env.DEV) {
       console.log('是否还有更多数据:', hasMore)
@@ -152,19 +159,19 @@ async function loadTradingRecords(isRefresh = false, isLoadMore = false) {
     }
     showToast('网络错误，请稍后重试')
   } finally {
-    loading.value = false
-    isRefreshing.value = false
-    isLoadingMore.value = false
+    loadingState.value.records = false
+    loadingState.value.refreshing = false
+    loadingState.value.loadingMore = false
     
     if (import.meta.env.DEV) {
-      console.log('finally 块执行，loading.value:', loading.value, 'statsLoading.value:', statsLoading.value)
+      console.log('finally 块执行，records loading:', loadingState.value.records, 'statistics loading:', loadingState.value.statistics)
     }
     
-    if (!loading.value && !statsLoading.value) {
-      pageLoading.value = false
+    if (!loadingState.value.records && !loadingState.value.statistics) {
+      loadingState.value.page = false
       
       if (import.meta.env.DEV) {
-        console.log('设置 pageLoading.value = false')
+        console.log('设置 page loading = false')
       }
     }
   }
@@ -172,7 +179,7 @@ async function loadTradingRecords(isRefresh = false, isLoadMore = false) {
 
 // 加载统计数据
 async function loadStatistics() {
-  statsLoading.value = true
+  loadingState.value.statistics = true
   
   if (import.meta.env.DEV) {
     console.log('开始加载统计数据')
@@ -194,17 +201,17 @@ async function loadStatistics() {
       console.error('获取统计数据失败:', error)
     }
   } finally {
-    statsLoading.value = false
+    loadingState.value.statistics = false
     
     if (import.meta.env.DEV) {
-      console.log('finally 块执行，loading.value:', loading.value, 'statsLoading.value:', statsLoading.value)
+      console.log('finally 块执行，records loading:', loadingState.value.records, 'statistics loading:', loadingState.value.statistics)
     }
     
-    if (!loading.value && !statsLoading.value) {
-      pageLoading.value = false
+    if (!loadingState.value.records && !loadingState.value.statistics) {
+      loadingState.value.page = false
       
       if (import.meta.env.DEV) {
-        console.log('设置 pageLoading.value = false')
+        console.log('设置 page loading = false')
       }
     }
   }
@@ -219,37 +226,25 @@ async function exportToCSV() {
     return
   }
   
-  exportLoading.value = true
+  loadingState.value.export = true
   try {
-    await new Promise(resolve => setTimeout(resolve, 500))
+    const response = await exportTradingRecords(timeRange.value)
     
-    const headers = ['日期', '品种', '方向', '价格', '数量', '盈亏', '状态']
-    const rows = tradeRecords.value.map(record => [
-      record.time,
-      record.symbol,
-      record.direction === 'buy' ? '买入' : '卖出',
-      record.price,
-      record.volume,
-      record.profit,
-      record.status === 'completed' ? '已成交' : '未成交'
-    ])
-    
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.join(','))
-    ].join('\n')
-    
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
-    const link = document.createElement('a')
-    if (link.download !== undefined) {
-      const url = URL.createObjectURL(blob)
-      link.setAttribute('href', url)
-      link.setAttribute('download', `交易记录_${new Date().toISOString().split('T')[0]}.csv`)
-      link.style.visibility = 'hidden'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      showToast('导出成功')
+    if (response.status === 200) {
+      const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
+      const link = document.createElement('a')
+      if (link.download !== undefined) {
+        const url = URL.createObjectURL(blob)
+        link.setAttribute('href', url)
+        link.setAttribute('download', `交易记录_${new Date().toISOString().split('T')[0]}.csv`)
+        link.style.visibility = 'hidden'
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        showToast('导出成功')
+      }
+    } else {
+      showToast('导出失败，请稍后重试')
     }
   } catch (error) {
     if (import.meta.env.DEV) {
@@ -257,7 +252,7 @@ async function exportToCSV() {
     }
     showToast('导出失败，请稍后重试')
   } finally {
-    exportLoading.value = false
+    loadingState.value.export = false
   }
 }
 
@@ -348,8 +343,8 @@ function handleScroll() {
 // 监听筛选条件变化
 watch([timeRange], async () => {
   currentPage.value = 1
-  canLoadMore.value = true
-  pageLoading.value = true
+  loadingState.value.canLoadMore = true
+  loadingState.value.page = true
   try {
     // 串行加载数据
     await loadTradingRecords()
@@ -361,10 +356,10 @@ watch([timeRange], async () => {
     showToast('网络错误，请稍后重试')
   } finally {
     // 确保页面加载状态为 false
-    pageLoading.value = false
+    loadingState.value.page = false
     
     if (import.meta.env.DEV) {
-      console.log('设置 pageLoading.value = false')
+      console.log('设置 page loading = false')
     }
   }
 })
