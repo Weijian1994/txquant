@@ -29,10 +29,10 @@ class RedisCache:
         self._memory_cache: dict = {}
         self._memory_cache_expiry: dict = {}
         self._memory_cache_access: dict = {}  # LRU 访问时间
-        self._max_memory_cache_size = 5000  # 最大缓存条目数（优化：减少内存占用）
+        self._max_memory_cache_size = settings.max_memory_cache_size  # 最大缓存条目数
         self._initialized = False
         self._last_retry_time = 0
-        self._retry_interval = 60  # 失败后 60 秒重试
+        self._retry_interval = settings.cache_retry_interval  # 失败后重试间隔
         self._lock = threading.Lock()
     
     def init(self):
@@ -64,8 +64,8 @@ class RedisCache:
                     password=settings.redis_password or None,
                     max_connections=settings.redis_max_connections,
                     decode_responses=True,
-                    socket_connect_timeout=5,
-                    socket_timeout=5,
+                    socket_connect_timeout=settings.redis_connect_timeout,
+                    socket_timeout=settings.redis_socket_timeout,
                     health_check_interval=30
                 )
                 

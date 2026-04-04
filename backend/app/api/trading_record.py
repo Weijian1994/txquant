@@ -101,7 +101,9 @@ async def get_trading_records(
         )
     except Exception as e:
         logger.error(f"获取交易记录失败: {e}")
-        return ApiResponse(code=500, msg="获取交易记录失败", data=None)
+        import traceback
+        logger.error(traceback.format_exc())
+        return ApiResponse(code=500, msg=f"获取交易记录失败: {str(e)}", data=None)
 
 
 @router.get("/statistics", response_model=ApiResponse)
@@ -173,7 +175,9 @@ async def get_trading_statistics(
         )
     except Exception as e:
         logger.error(f"获取交易统计数据失败: {e}")
-        return ApiResponse(code=500, msg="获取交易统计数据失败", data=None)
+        import traceback
+        logger.error(traceback.format_exc())
+        return ApiResponse(code=500, msg=f"获取交易统计数据失败: {str(e)}", data=None)
 
 
 @router.get("/symbols", response_model=ApiResponse)
@@ -190,26 +194,19 @@ async def get_trading_symbols(
         symbols = db.query(Order.symbol).filter(Order.user_id == user_id).distinct().all()
         symbol_list = [s[0] for s in symbols]
         
-        # 品种名称映射
-        symbol_names = {
-            "rb2605": "螺纹钢",
-            "ag2608": "白银",
-            "cu2606": "铜",
-            "al2606": "铝",
-            "zn2606": "锌",
-            "ni2606": "镍",
-            "sn2606": "锡",
-            "au2606": "黄金",
-            "pt2606": "铂金",
-            "pd2606": "钯金"
-        }
-        
         # 构建响应数据
         symbol_data = []
+        from app.utils.instrument import InstrumentHelper
         for symbol in symbol_list:
+            # 提取品种代码前缀（去掉合约月份）
+            import re
+            match = re.match(r'^([a-zA-Z]+)', symbol)
+            base_symbol = match.group(1) if match else symbol
+            # 使用 InstrumentHelper 获取品种名称
+            symbol_name = InstrumentHelper.get_instrument_name(base_symbol)
             symbol_data.append({
                 "value": symbol,
-                "label": symbol_names.get(symbol, symbol)
+                "label": symbol_name
             })
         
         return ApiResponse(
@@ -219,7 +216,9 @@ async def get_trading_symbols(
         )
     except Exception as e:
         logger.error(f"获取交易品种列表失败: {e}")
-        return ApiResponse(code=500, msg="获取交易品种列表失败", data=None)
+        import traceback
+        logger.error(traceback.format_exc())
+        return ApiResponse(code=500, msg=f"获取交易品种列表失败: {str(e)}", data=None)
 
 
 @router.get("/export")
@@ -290,4 +289,6 @@ async def export_trading_records(
         )
     except Exception as e:
         logger.error(f"导出交易记录失败: {e}")
-        return ApiResponse(code=500, msg="导出交易记录失败", data=None)
+        import traceback
+        logger.error(traceback.format_exc())
+        return ApiResponse(code=500, msg=f"导出交易记录失败: {str(e)}", data=None)

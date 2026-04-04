@@ -294,6 +294,7 @@ def execute_strategy_with_trading_system(
                 position = positions.get(tqsdk_symbol)
                 
                 # 2. 执行基础风控检查 (持仓限制、每日亏损等)
+                # 无论开仓还是平仓，都执行风控检查
                 if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
                     # 量化监控：信号触发至订单提交耗时
                     signal_to_order_start = time.time()
@@ -774,12 +775,9 @@ def main():
                 # 检查用户的持仓列表
                 positions = db.query(Position).filter(Position.user_id == user_id, Position.market == PositionMarket.future).all()
                 
-                # 始终将策略状态设置为 running，确保策略能够正常执行
-                # 这样即使没有持仓，策略也能分析市场数据并生成交易信号
-                if strategy.status != StrategyStatus.running:
-                    strategy.status = StrategyStatus.running
-                    db.commit()
-                    logger.info(f"用户 {user_id} 策略状态设置为运行，确保策略能够正常执行")
+                # 尊重用户设置的策略状态，不强制修改
+                # 只有当策略状态为 running 时才执行策略逻辑
+                logger.info(f"用户 {user_id} 策略状态: {strategy.status}")
                 
                 # 记录持仓状态（只在策略执行时记录，减少日志输出）
                 if should_run_strategy:

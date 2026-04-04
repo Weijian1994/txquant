@@ -320,11 +320,8 @@ class PriceServiceV2:
             logger.error(f"获取订阅品种失败: {e}")
             return set()
 
-    def _process_price_updates_sync(self):
-        """同步版处理价格更新"""
-        if not self._tqapi: return
-        
-        # 检查市场状态，调整缓存过期时间
+    def _is_market_open(self) -> bool:
+        """判断当前是否处于交易时间"""
         from datetime import datetime, time as Time
         now = datetime.now()
         current_time = now.time()
@@ -337,21 +334,28 @@ class PriceServiceV2:
         night_start = Time(21, 0, 0)
         night_end = Time(2, 30, 0)
         
-        # 判断是否处于交易时间
-        market_open = False
         # 日盘时间判断
         if (day_start1 <= current_time <= day_end1) or (day_start2 <= current_time <= day_end2):
-            market_open = True
+            return True
         # 夜盘时间判断（跨越午夜）
-        # 夜盘时间：21:00-24:00 或 00:00-02:30
         elif night_start <= current_time or current_time <= night_end:
-            market_open = True
+            return True
+        
+        return False
+    
+    def _process_price_updates_sync(self):
+        """同步版处理价格更新"""
+        if not self._tqapi: return
+        
+        # 检查市场状态，调整缓存过期时间
+        market_open = self._is_market_open()
         
         # 根据市场状态设置缓存过期时间
+        from app.config import settings
         if market_open:
-            price_expire = 10  # 交易时间：10秒过期
+            price_expire = settings.trading_hours_price_expire  # 交易时间：从配置文件读取
         else:
-            price_expire = 300  # 收盘后：5分钟过期
+            price_expire = settings.market_closed_price_expire  # 收盘后：从配置文件读取
         
         for symbol in self._subscribed_symbols:
             try:
@@ -414,33 +418,14 @@ class PriceServiceV2:
         current_time = time.time()
         
         # 检查市场状态，调整同步频率
-        from datetime import datetime, time as Time
-        now = datetime.now()
-        current_time_obj = now.time()
-        
-        # 定义交易时间范围
-        day_start1 = Time(9, 0, 0)
-        day_end1 = Time(11, 30, 0)
-        day_start2 = Time(13, 30, 0)
-        day_end2 = Time(15, 0, 0)
-        night_start = Time(21, 0, 0)
-        night_end = Time(2, 30, 0)
-        
-        # 判断是否处于交易时间
-        market_open = False
-        # 日盘时间判断
-        if (day_start1 <= current_time_obj <= day_end1) or (day_start2 <= current_time_obj <= day_end2):
-            market_open = True
-        # 夜盘时间判断（跨越午夜）
-        # 夜盘时间：21:00-24:00 或 00:00-02:30
-        elif night_start <= current_time_obj or current_time_obj <= night_end:
-            market_open = True
+        market_open = self._is_market_open()
         
         # 根据市场状态调整同步频率
+        from app.config import settings
         if market_open:
-            sync_interval = 1.0  # 交易时间：1秒同步一次
+            sync_interval = settings.trading_hours_sync_interval  # 交易时间：从配置文件读取
         else:
-            sync_interval = 30.0  # 收盘后：30秒同步一次
+            sync_interval = settings.market_closed_sync_interval  # 收盘后：从配置文件读取
         
         if current_time - self._last_db_sync < sync_interval: return
         try:
@@ -536,7 +521,8 @@ class PriceServiceV2:
             for user_id, floating_pnl in user_pnl.items():
                 account = db.query(Account).filter(Account.user_id == user_id).first()
                 if account:
-                    static_balance = account.static_balance or 100000.0
+                    from app.config import settings
+                    static_balance = account.static_balance or settings.default_initial_balance
                     total_asset = static_balance + floating_pnl
                     realized_pnl = account.realized_pnl or 0.0
                     account.today_pnl = realized_pnl + floating_pnl

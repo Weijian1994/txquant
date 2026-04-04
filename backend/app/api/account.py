@@ -40,11 +40,12 @@ router = APIRouter(prefix="/account", tags=["account"])
 @router.get("/summary", response_model=ApiResponse)
 async def get_account_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     # 总是获取最新的风险度
-    risk_degree_sim = cache.get("risk:degree:sim") or 0.0
-    risk_degree_real = cache.get("risk:degree:real") or 0.0
+    risk_degree_sim = cache.get(f"risk:degree:sim:{user.id}") or 0.0
+    risk_degree_real = cache.get(f"risk:degree:real:{user.id}") or 0.0
     
     # 基础账户数据
-    static_balance = 100000.0  # 默认初始资金
+    from app.config import settings
+    static_balance = settings.default_initial_balance  # 默认初始资金
     realized_pnl = 0.0
     
     # 尝试获取账户数据，但如果表不存在或没有记录，使用默认值
@@ -52,7 +53,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         from app.models.account import Account
         row = db.query(Account).filter(Account.user_id == user.id).first()
         if row:
-            static_balance = getattr(row, 'static_balance', 100000.0) or 100000.0
+            static_balance = getattr(row, 'static_balance', settings.default_initial_balance) or settings.default_initial_balance
             realized_pnl = getattr(row, 'realized_pnl', 0.0) or 0.0
     except Exception as e:
         # 表不存在或其他错误，使用默认值

@@ -33,7 +33,8 @@ def cleanup_old_logs():
         from app.core.compliance_logging import ComplianceLogHandler
         log_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs")
         
-        cutoff_date = datetime.now() - timedelta(days=7300)
+        from app.config import settings
+        cutoff_date = datetime.now() - timedelta(days=settings.log_retention_days)
         cleaned = 0
         
         for log_file in os.listdir(log_dir):
@@ -77,9 +78,11 @@ def verify_backup_integrity():
 
 def start_scheduler():
     """启动定时任务调度器"""
+    from app.config import settings
+    
     scheduler.add_job(
         daily_backup,
-        CronTrigger(hour=2, minute=0),
+        CronTrigger(hour=settings.backup_hour, minute=0),
         id="daily_backup",
         name="每日数据库备份",
         replace_existing=True
@@ -87,7 +90,7 @@ def start_scheduler():
     
     scheduler.add_job(
         cleanup_old_logs,
-        CronTrigger(hour=3, minute=0),
+        CronTrigger(hour=settings.cleanup_hour, minute=0),
         id="cleanup_logs",
         name="清理过期日志",
         replace_existing=True
@@ -95,7 +98,7 @@ def start_scheduler():
     
     scheduler.add_job(
         verify_backup_integrity,
-        CronTrigger(hour=4, minute=0),
+        CronTrigger(hour=settings.verify_hour, minute=0),
         id="verify_backup",
         name="验证备份完整性",
         replace_existing=True
@@ -103,9 +106,9 @@ def start_scheduler():
     
     scheduler.start()
     logger.info("定时任务调度器已启动")
-    logger.info("  - 每日备份: 凌晨 02:00")
-    logger.info("  - 清理日志: 凌晨 03:00")
-    logger.info("  - 验证备份: 凌晨 04:00")
+    logger.info(f"  - 每日备份: 凌晨 {settings.backup_hour:02d}:00")
+    logger.info(f"  - 清理日志: 凌晨 {settings.cleanup_hour:02d}:00")
+    logger.info(f"  - 验证备份: 凌晨 {settings.verify_hour:02d}:00")
 
 
 def stop_scheduler():

@@ -119,7 +119,7 @@ class TradingRules:
                         'close_today_fee': None,
                         'multiplier': instrument.multiplier,
                         'margin_rate': instrument.margin_rate,
-                        'tick_size': instrument.price_tick,
+                        'tick_size': instrument.min_price,
                         'slippage_ticks': 1,
                         'limit_up_down': instrument.limit_up_down,
                         'volatility_level': instrument.volatility_level,

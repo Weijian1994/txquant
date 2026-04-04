@@ -28,10 +28,11 @@ logger = logging.getLogger('system_monitor')
 
 class MonitorService:
     def __init__(self):
+        from app.config import settings
         self.alert_manager = AlertManager()
         self.system_monitor = SystemMonitor()
-        self.check_interval = 60  # 检查间隔（秒）
-        self.alert_cooling_period = 300  # 告警冷却期（秒）
+        self.check_interval = settings.monitor_interval  # 检查间隔（秒）
+        self.alert_cooling_period = settings.alert_cooldown  # 告警冷却期（秒）
         self.last_alert_time = {}
     
     def check_redis(self):

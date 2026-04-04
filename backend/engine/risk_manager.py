@@ -181,9 +181,8 @@ class RiskManager:
         Returns:
             bool: 是否通过风控检查
         """
-        # 这里需要获取市场总持仓数据，暂时使用模拟数据
-        # 实际项目中应该从交易所API获取市场总持仓数据
-        market_total_position = 10000  # 模拟市场总持仓
+        # 获取市场总持仓数据
+        market_total_position = self.get_market_total_position(symbol)
         current_position = position.volume if (position and hasattr(position, 'volume')) else 0
         new_position = current_position + volume
         position_ratio = new_position / market_total_position if market_total_position > 0 else 0
@@ -193,6 +192,48 @@ class RiskManager:
             return False
         
         return True
+    
+    def get_market_total_position(self, symbol: str) -> int:
+        """从交易所API获取市场总持仓
+        
+        Args:
+            symbol: 品种代码
+            
+        Returns:
+            int: 市场总持仓
+        """
+        try:
+            # 方法1: 从TQSDK获取
+            from executor.future_executor import get_executor
+            executor = get_executor()
+            if executor and executor.connected and executor.api:
+                # 确保合约代码格式正确
+                if '.' not in symbol:
+                    from app.services.trading_rules import TradingRules
+                    exchange = TradingRules.get_exchange_prefix(symbol)
+                    tqsdk_symbol = f"{exchange}.{symbol}"
+                else:
+                    tqsdk_symbol = symbol
+                
+                quote = executor.api.get_quote(tqsdk_symbol)
+                if quote and hasattr(quote, 'open_interest'):
+                    return int(quote.open_interest)
+            
+            # 方法2: 从缓存获取
+            from app.core.cache import cache
+            cache_key = f"market:position:{symbol}"
+            cached_position = cache.get(cache_key)
+            if cached_position:
+                return cached_position
+            
+            # 方法3: 返回默认值（配置文件）
+            from app.config import settings
+            return settings.default_market_position
+            
+        except Exception as e:
+            logger.error(f"获取市场总持仓失败: {e}")
+            from app.config import settings
+            return settings.default_market_position
     
     def check_intraday_volatility_limit(self, symbol: str, current_price: float, opening_price: float) -> bool:
         """检查日内波动限制
@@ -222,15 +263,61 @@ class RiskManager:
         Returns:
             bool: 是否通过风控检查
         """
-        # 这里需要获取账户的历史盈亏数据
-        # 实际项目中应该从数据库或API获取历史盈亏数据
-        consecutive_loss_days = 0  # 模拟连续亏损天数
+        # 从数据库获取连续亏损天数
+        consecutive_loss_days = self.get_consecutive_loss_days(account)
         
         if consecutive_loss_days >= self.rules['consecutive_loss_limit']:
             logger.warning(f"风控: 连续亏损天数超出限制（当前: {consecutive_loss_days}天, 限制: {self.rules['consecutive_loss_limit']}天")
             return False
         
         return True
+    
+    def get_consecutive_loss_days(self, account: Optional[Any]) -> int:
+        """从数据库获取连续亏损天数
+        
+        Args:
+            account: 账户信息
+            
+        Returns:
+            int: 连续亏损天数
+        """
+        try:
+            if not account or not hasattr(account, 'user_id'):
+                return 0
+            
+            # 从数据库获取用户ID
+            user_id = account.user_id
+            
+            # 查询最近的交易记录
+            from datetime import datetime, timedelta
+            from app.db import SessionLocal
+            from app.models.trading_record import TradingRecord
+            
+            db = SessionLocal()
+            try:
+                # 获取最近30天的交易记录
+                thirty_days_ago = datetime.now() - timedelta(days=30)
+                records = db.query(TradingRecord).filter(
+                    TradingRecord.user_id == user_id,
+                    TradingRecord.created_at >= thirty_days_ago
+                ).order_by(TradingRecord.created_at.desc()).all()
+                
+                # 计算连续亏损天数
+                consecutive_loss_days = 0
+                for record in records:
+                    if record.pnl and record.pnl < 0:
+                        consecutive_loss_days += 1
+                    else:
+                        break  # 遇到盈利或平局，停止计数
+                
+                return consecutive_loss_days
+                
+            finally:
+                db.close()
+                
+        except Exception as e:
+            logger.error(f"获取连续亏损天数失败: {e}")
+            return 0
     
     def check_position_holding_days(self, position: Optional[Any]) -> bool:
         """检查最大持仓天数
@@ -303,7 +390,7 @@ class RiskManager:
             # 计算涨跌幅
             change_percent = (market_index - previous_close) / previous_close * 100
             
-            # 模拟A股熔断机制
+            # 模拟A股熔断机制，先检查5%再检查7%
             if abs(change_percent) >= 5:
                 logger.warning(f"风控: 触发5%熔断，暂停交易15分钟")
                 return False

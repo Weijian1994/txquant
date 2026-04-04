@@ -46,6 +46,52 @@ class Settings(BaseSettings):
     alert_webhook_url: str = ""  # 钉钉/企业微信机器人 Webhook
     # 交易时间检查配置
     enable_trading_day_check: bool = True  # 是否启用交易日和交易时间检查
+    # 交易引擎配置
+    max_trades_per_second: int = 5  # 每秒最大交易次数
+    max_trades_per_day: int = 1000  # 每日最大交易次数
+    night_position_limit: int = 10  # 夜盘最大持仓手数
+    # 风险管理配置
+    circuit_breaker_thresholds: list[float] = [0.05, 0.07]  # 5%, 7%
+    market_concentration_threshold: float = 0.1  # 单品种持仓不超过市场总持仓的10%
+    max_consecutive_loss_days: int = 3  # 连续亏损天数阈值
+    consecutive_loss_limit_ratio: float = 0.5  # 连续亏损后仓位限制比例
+    default_market_position: int = 10000  # 默认市场总持仓（当API获取失败时使用）
+    # 账户管理配置
+    default_initial_balance: float = 100000.0  # 默认初始资金
+    # 价格服务配置
+    trading_hours_sync_interval: float = 1.0  # 交易时间内同步间隔（秒）
+    market_closed_sync_interval: float = 30.0  # 收盘后同步间隔（秒）
+    trading_hours_price_expire: int = 10  # 交易时间内价格缓存过期时间（秒）
+    market_closed_price_expire: int = 300  # 收盘后价格缓存过期时间（秒）
+    # 缓存配置
+    max_memory_cache_size: int = 5000  # 最大内存缓存条目数
+    cache_retry_interval: int = 60  # 缓存重试间隔（秒）
+    redis_connect_timeout: int = 5  # Redis连接超时（秒）
+    redis_socket_timeout: int = 5  # Redis读写超时（秒）
+    # 监控配置
+    monitor_interval: int = 60  # 监控间隔（秒）
+    alert_retention_days: int = 1  # 告警保留天数
+    max_alert_count: int = 100  # 最大告警数量
+    alert_cpu_usage: float = 80.0  # CPU使用率告警阈值
+    alert_memory_usage: float = 80.0  # 内存使用率告警阈值
+    alert_disk_usage: float = 80.0  # 磁盘使用率告警阈值
+    alert_api_error_rate: float = 0.1  # API错误率告警阈值
+    alert_api_response_time: int = 1000  # API响应时间告警阈值（毫秒）
+    # 定时任务配置
+    log_retention_days: int = 365  # 日志保留天数（改为1年）
+    backup_hour: int = 2  # 备份执行时间（小时）
+    cleanup_hour: int = 3  # 清理执行时间（小时）
+    verify_hour: int = 4  # 验证执行时间（小时）
+    # WebSocket监控配置
+    max_ws_history: int = 1000  # WebSocket最大历史记录数
+    max_message_times: int = 100  # 最大消息处理时间记录数
+    max_resource_metrics: int = 100  # 最大资源指标记录数
+    max_connection_history_return: int = 50  # 返回的连接历史记录数
+    # 依赖注入配置
+    user_exists_cache_expire: int = 600  # 用户存在缓存过期时间（秒）
+    # 告警模块配置
+    alert_cooldown: int = 300  # 告警冷却时间（秒）
+    alert_request_timeout: int = 5  # 告警请求超时（秒）
 
 
 settings = Settings()

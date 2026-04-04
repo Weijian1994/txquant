@@ -54,11 +54,12 @@ class FutureExecutor:
         self.is_sim = True
         self._last_connect_time = 0
         self._connection_timeout = 30  # 连接超时时间（秒）
+        from app.config import settings
         self._reconnect_interval = 5  # 重连间隔（秒）
         self._max_reconnect_attempts = 3  # 最大重连次数
         # 交易频率限制
-        self._max_orders_per_second = 300  # 每秒最大申报/撤单次数
-        self._max_orders_per_day = 20000  # 每日最大交易次数
+        self._max_orders_per_second = settings.max_trades_per_second  # 每秒最大申报/撤单次数
+        self._max_orders_per_day = settings.max_trades_per_day  # 每日最大交易次数
         self._order_times = []  # 存储交易时间戳
         self._today = time.strftime('%Y-%m-%d')  # 当前日期
         self._daily_order_count = 0  # 每日交易次数
@@ -164,8 +165,8 @@ class FutureExecutor:
             new_volume = current_volume - volume
         
         # 夜盘仓位限制：不超过正常仓位的50%
-        # 这里简化处理，正常仓位限制为10手
-        normal_limit = 10
+        from app.config import settings
+        normal_limit = settings.night_position_limit
         night_limit = normal_limit * self._night_trading_limit
         
         if new_volume > night_limit:
@@ -305,11 +306,16 @@ class FutureExecutor:
                 self.disconnect()
                 # 延迟后重新连接
                 time.sleep(delay)
-                # 这里应该调用实际的连接方法，使用上次的连接参数
-                # 模拟重新连接
-                self.connected = True
-                logger.info("重新连接成功")
-                return True
+                # 调用实际的连接方法，使用配置文件的账号和密码
+                from app.config import settings
+                success = self.connect(
+                    account_id=settings.future_sim_account_id,
+                    password=settings.future_sim_password,
+                    is_sim=True
+                )
+                if success:
+                    logger.info("重新连接成功")
+                    return True
             except Exception as e:
                 logger.error(f"重新连接失败: {e}")
                 if attempt < max_attempts - 1:
