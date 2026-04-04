@@ -41,8 +41,7 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - frontend-static:/usr/share/nginx/html:ro
-      # 若启用 HTTPS，挂载证书目录：
-      # - ./certs:/etc/nginx/certs:ro
+      - ../ssl:/etc/letsencrypt:ro
     depends_on:
       - fastapi
       - frontend
