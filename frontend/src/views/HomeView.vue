@@ -3,9 +3,10 @@ defineOptions({
   name: 'Home'
 })
 
-import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, nextTick, watch, h } from 'vue'
-import { showToast, showConfirmDialog } from 'vant'
+import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, nextTick, watch } from 'vue'
+import { showToast } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
+import AssetDisplay from '../components/AssetDisplay.vue'
 import { getPositions, closePositions, getDashboardData } from '../api/user'
 import { startAllStrategies, pauseAllStrategies, getStrategies } from '../api/strategy'
 import { useLoading } from '../composables/useLoading'
@@ -71,14 +72,7 @@ const modeMap: Record<string, string> = {
 // 交易模式标签数组
 const modeTags = ref<Array<{ label: string; type: 'sim' | 'live' }>>([])
 
-/**
- * 格式化金额
- * @param n 金额数值
- * @returns 格式化后的金额字符串
- */
-function formatMoney(n: number) {
-  return '¥' + n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
+
 
 /**
  * 格式化手续费
@@ -108,12 +102,7 @@ function formatPL(pl: number): string {
   return sign + absPL.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
-const todayPnlText = computed(() => {
-  const n = todayPnl.value
-  if (n >= 0) return '+' + n.toFixed(2)
-  return n.toFixed(2)
-})
-const todayPnlClass = computed(() => (todayPnl.value >= 0 ? 'profit-positive' : 'profit-negative'))
+
 
 function connectWebSocket() {
   accountStore.connect()
@@ -181,66 +170,7 @@ async function toggleStrategy() {
   }
 }
 
-// 显示盈亏详情弹窗
-function showPnlDetail() {
-  showConfirmDialog({
-    title: '盈亏详情',
-    messageAlign: 'left',
-    width: '320px',
-    message: h('div', { style: { textAlign: 'left', lineHeight: '1.7', fontSize: '13px' } }, [
-      h('div', { style: { marginBottom: '14px' } }, [
-        h('div', { style: { fontWeight: 'bold', color: '#1e293b', marginBottom: '10px', fontSize: '14px' } }, '盈亏明细'),
-        h('div', { style: { marginBottom: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
-          h('span', { style: { color: '#475569' } }, [
-            h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
-            ' 今日盈亏：'
-          ]),
-          h('span', { style: { fontWeight: '600', color: todayPnl.value >= 0 ? '#dc2626' : '#059669' } }, 
-            showAsset ? (todayPnl.value >= 0 ? '+' + todayPnl.value.toFixed(2) : todayPnl.value.toFixed(2)) : '***'
-          )
-        ]),
-        h('div', { style: { marginBottom: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
-          h('span', { style: { color: '#475569' } }, [
-            h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
-            ' 已实现盈亏：'
-          ]),
-          h('span', { style: { fontWeight: '600', color: realizedPnl.value >= 0 ? '#dc2626' : '#059669' } }, 
-            showAsset ? (realizedPnl.value >= 0 ? '+' + realizedPnl.value.toFixed(2) : realizedPnl.value.toFixed(2)) : '***'
-          )
-        ]),
-        h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
-          h('span', { style: { color: '#475569' } }, [
-            h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
-            ' 浮动盈亏：'
-          ]),
-          h('span', { style: { fontWeight: '600', color: floatingPnl.value >= 0 ? '#dc2626' : '#059669' } }, 
-            showAsset ? (floatingPnl.value >= 0 ? '+' + floatingPnl.value.toFixed(2) : floatingPnl.value.toFixed(2)) : '***'
-          )
-        ])
-      ]),
-      h('div', { style: { marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' } }, [
-        h('div', { style: { fontWeight: 'bold', color: '#1e293b', marginBottom: '10px', fontSize: '14px' } }, '盈亏说明'),
-        h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
-          h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
-          ' 已实现盈亏：已平仓交易的盈亏'
-        ]),
-        h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
-          h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
-          ' 浮动盈亏：当前持仓的未实现盈亏'
-        ]),
-        h('div', { style: { color: '#475569' } }, [
-          h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
-          ' 今日盈亏 = 已实现盈亏 + 浮动盈亏'
-        ])
-      ])
-    ]),
-    confirmButtonText: '确定',
-    showCancelButton: false,
-    onConfirm: () => {
-      // 确认操作
-    }
-  })
-}
+
 
 async function onStrategyPwdConfirm(password: string) {
   showPwd.value = false
@@ -266,7 +196,7 @@ async function onStrategyPwdConfirm(password: string) {
             showToast('操作成功')
           } else showToast(r.data?.msg || '操作失败')
         }
-    }, { message: '执行操作中...' })
+    }, { message: '执行操作中...', type: 'fullscreen' })
   } catch (error) {
     console.error('策略操作失败:', error)
     showToast('操作失败')
@@ -429,7 +359,7 @@ async function onClosePwdConfirm(password: string) {
         // 确认失败（如密码错误、平仓失败等），不关闭弹框，给用户重试机会
         showToast(r.data?.msg || '操作失败')
       }
-    }, { message: '正在平仓...' })
+    }, { message: '正在平仓...', type: 'fullscreen' })
   } catch (error) {
     console.error('平仓操作异常:', error)
     showToast('平仓操作异常')
@@ -516,7 +446,7 @@ async function initData() {
       if (summary) {
         accountStore.updateFromApi(summary)
       }
-    })
+    }, { type: 'fullscreen' })
     
     // 数据加载成功后，确保 WebSocket 已连接
     if (userStore.token && wsStatus.value !== 'connected') {
@@ -708,37 +638,15 @@ function formatTime(date: Date) {
         {{ tag.label }}
       </span>
     </div>
-    <div class="asset-card">
-      <div class="asset-header">
-        <h3 class="asset-title">账户资产</h3>
-        <button class="asset-toggle-btn" @click="toggleAssetVisibility" :title="showAsset ? '隐藏资产' : '显示资产'">
-          <svg v-if="showAsset" class="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-          <svg v-else class="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" x2="22" y1="2" y2="22"></line></svg>
-        </button>
-      </div>
-      <div class="asset-row">
-        <span class="asset-label">总资产</span>
-        <transition name="fade" mode="out-in">
-          <span key="total" class="asset-value total-value">{{ showAsset ? formatMoney(totalAsset) : '***' }}</span>
-        </transition>
-      </div>
-      <div class="asset-row">
-        <span class="asset-label">今日盈亏</span>
-        <div class="asset-value-container">
-          <div class="pnl-with-info">
-            <transition name="fade" mode="out-in">
-              <span key="pnl" class="asset-value" :class="todayPnlClass">{{ showAsset ? todayPnlText : '***' }}</span>
-            </transition>
-            <div class="pnl-info">
-              <span class="non-trading-tip" v-if="!isTradingTime && showAsset">非交易时间</span>
-            </div>
-          </div>
-          <button class="pnl-detail-btn" @click="showPnlDetail()" title="查看盈亏详情">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-          </button>
-        </div>
-      </div>
-    </div>
+    <AssetDisplay
+      :total-asset="totalAsset"
+      :today-pnl="todayPnl.value"
+      :realized-pnl="realizedPnl.value"
+      :floating-pnl="floatingPnl.value"
+      :is-trading-time="isTradingTime"
+      :show-asset="showAsset"
+      @toggle-asset="toggleAssetVisibility"
+    />
     <div class="card switch-row">
       <span class="switch-label">策略总开关</span>
       <div
@@ -871,6 +779,7 @@ function formatTime(date: Date) {
       :position="selectedPositionForClose"
       @confirm="handleCloseDialogConfirm"
     />
+
 
 
   </div>
@@ -2064,15 +1973,7 @@ function formatTime(date: Date) {
   color: #94a3b8;
 }
 
-.non-trading-tip {
-  color: #f59e0b;
-  font-weight: 600;
-  background: rgba(245, 158, 11, 0.15);
-  padding: 1px 6px;
-  border-radius: 8px;
-  font-size: 8px;
-  border: 1px solid rgba(245, 158, 11, 0.2);
-}
+
 
 .pnl-detail-btn {
   background: #f3f4f6;

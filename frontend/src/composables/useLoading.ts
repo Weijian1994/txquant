@@ -34,7 +34,7 @@ export function useLoading() {
         duration: 0
       })
     }
-    // 可以扩展其他类型的加载提示，如全屏加载
+    // fullscreen 类型不需要显示 toast，因为页面会显示加载覆盖层
   }
   
   /**

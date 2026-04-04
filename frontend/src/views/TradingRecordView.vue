@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getTradingRecords, getTradingStatistics, exportTradingRecords } from '../api/tradingRecord'
 import { useAccountStore } from '../stores/account'
+import TradingStatsCard from '../components/TradingStatsCard.vue'
 
 const router = useRouter()
 const accountStore = useAccountStore()
@@ -64,15 +65,7 @@ function formatDate(dateString: string): string {
   return dateString
 }
 
-// 计算统计信息
-const statistics = computed(() => {
-  return {
-    totalTrades: statisticsData.value.totalTrades,
-    winRate: statisticsData.value.winRate.toFixed(2),
-    avgProfit: statisticsData.value.avgProfit.toFixed(2),
-    totalProfit: statisticsData.value.totalProfit
-  }
-})
+
 
 
 
@@ -440,30 +433,11 @@ onUnmounted(() => {
     </div>
 
     <!-- 统计信息卡片 -->
-    <div class="stats-card">
-      <div class="stats-header">
-        <span class="stats-title">交易统计</span>
-      </div>
-      <div class="stats-content">
-        <div class="stat-item">
-          <div class="stat-value">{{ statistics.totalTrades }}</div>
-          <div class="stat-label">总交易</div>
-        </div>
-        <div class="stat-divider"></div>
-        <div class="stat-item">
-          <div class="stat-value">{{ statistics.winRate }}%</div>
-          <div class="stat-label">胜率</div>
-        </div>
-        <div class="stat-divider"></div>
-        <div class="stat-item">
-          <div class="stat-value" :class="{ profit: statistics.totalProfit > 0, loss: statistics.totalProfit < 0 }">
-            {{ statistics.totalProfit > 0 ? '+' : '' }}{{ statistics.totalProfit }}
-          </div>
-          <div class="stat-label">总盈亏</div>
-        </div>
-
-      </div>
-    </div>
+    <TradingStatsCard
+      :total-trades="statisticsData.totalTrades"
+      :win-rate="statisticsData.winRate"
+      :total-profit="statisticsData.totalProfit"
+    />
 
     <!-- 交易记录列表 -->
     <div class="records-card">
@@ -638,17 +612,7 @@ onUnmounted(() => {
 }
 
 /* 卡片基础样式 */
-.stats-card {
-  background: #ffffff;
-  border-radius: 16px;
-  border: 1px solid #f0f4fa;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-  transition: all 0.2s ease;
-  overflow: hidden;
-  margin-bottom: 12px;
-}
-
-.filter-card, .stats-card, .records-card {
+.filter-card, .records-card {
   background: #ffffff;
   border-radius: 12px;
   border: 1px solid #e5e7eb;
@@ -659,14 +623,12 @@ onUnmounted(() => {
   padding: 0;
 }
 
-.stats-card:hover,
 .filter-card:hover,
 .records-card:hover {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08);
   transform: translateY(-1px);
 }
 
-.stats-card:active,
 .filter-card:active,
 .records-card:active {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
@@ -678,7 +640,6 @@ onUnmounted(() => {
 }
 
 /* 卡片头部 */
-.stats-header,
 .filter-header,
 .records-header {
   padding: 16px;
@@ -688,7 +649,6 @@ onUnmounted(() => {
   align-items: center;
 }
 
-.stats-title,
 .filter-title,
 .records-title {
   font-size: var(--font-size-lg);
@@ -704,50 +664,7 @@ onUnmounted(() => {
   border-radius: var(--radius-full);
 }
 
-/* 统计卡片内容 */
-.stats-content {
-  padding: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-around;
-  flex-wrap: wrap;
-  gap: 12px;
-}
 
-.stat-item {
-  flex: 1;
-  min-width: 80px;
-  text-align: center;
-}
-
-.stat-value {
-  font-size: var(--font-size-xl);
-  font-weight: var(--font-weight-bold);
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-xs);
-  line-height: 1.2;
-}
-
-.stat-value.profit {
-  color: var(--color-danger);
-}
-
-.stat-value.loss {
-  color: var(--color-success);
-}
-
-.stat-label {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  font-weight: var(--font-weight-medium);
-}
-
-.stat-divider {
-  width: 1px;
-  height: 30px;
-  background: var(--color-border-light);
-  margin: 0 var(--space-sm);
-}
 
 /* 筛选器内容 */
 .filter-content {
@@ -1285,23 +1202,9 @@ onUnmounted(() => {
     padding: var(--space-md);
   }
   
-  .stats-header,
   .filter-header,
   .records-header {
     padding: var(--space-md);
-  }
-  
-  .stats-content {
-    padding: var(--space-md);
-  }
-  
-  .stat-value {
-    font-size: var(--font-size-xl);
-  }
-  
-  .stat-divider {
-    height: 30px;
-    margin: 0 var(--space-sm);
   }
   
   .filter-content {

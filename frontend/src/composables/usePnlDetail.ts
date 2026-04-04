@@ -1,0 +1,85 @@
+import { h } from 'vue'
+import { showConfirmDialog } from 'vant'
+
+interface PnlDetailOptions {
+  todayPnl?: number
+  realizedPnl?: number
+  floatingPnl?: number
+  showAsset: boolean
+}
+
+/**
+ * 盈亏详情弹窗组合式函数
+ * 提供显示盈亏详情弹窗的功能
+ */
+export function usePnlDetail() {
+  /**
+   * 显示盈亏详情弹窗
+   * @param options 盈亏详情选项
+   */
+  function showPnlDetail(options: PnlDetailOptions) {
+    const { todayPnl = 0, realizedPnl = 0, floatingPnl = 0, showAsset } = options
+    
+    showConfirmDialog({
+      title: '盈亏详情',
+      messageAlign: 'left',
+      width: '320px',
+      message: () => h('div', { style: { textAlign: 'left', lineHeight: '1.7', fontSize: '14px' } }, [
+        h('div', { style: { marginBottom: '14px' } }, [
+          h('div', { style: { fontWeight: 'bold', color: '#1e293b', marginBottom: '10px', fontSize: '14px' } }, '盈亏明细'),
+          h('div', { style: { marginBottom: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
+            h('span', { style: { color: '#475569' } }, [
+              h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
+              ' 今日盈亏：'
+            ]),
+            h('span', { style: { fontWeight: '600', color: (todayPnl ?? 0) >= 0 ? '#dc2626' : '#059669' } }, 
+              showAsset ? ((todayPnl ?? 0) >= 0 ? '+' + (todayPnl ?? 0).toFixed(2) : (todayPnl ?? 0).toFixed(2)) : '***'
+            )
+          ]),
+          h('div', { style: { marginBottom: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
+            h('span', { style: { color: '#475569' } }, [
+              h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
+              ' 已实现盈亏：'
+            ]),
+            h('span', { style: { fontWeight: '600', color: (realizedPnl ?? 0) >= 0 ? '#dc2626' : '#059669' } }, 
+              showAsset ? ((realizedPnl ?? 0) >= 0 ? '+' + (realizedPnl ?? 0).toFixed(2) : (realizedPnl ?? 0).toFixed(2)) : '***'
+            )
+          ]),
+          h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
+            h('span', { style: { color: '#475569' } }, [
+              h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
+              ' 浮动盈亏：'
+            ]),
+            h('span', { style: { fontWeight: '600', color: (floatingPnl ?? 0) >= 0 ? '#dc2626' : '#059669' } }, 
+              showAsset ? ((floatingPnl ?? 0) >= 0 ? '+' + (floatingPnl ?? 0).toFixed(2) : (floatingPnl ?? 0).toFixed(2)) : '***'
+            )
+          ])
+        ]),
+        h('div', { style: { marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #e2e8f0' } }, [
+          h('div', { style: { fontWeight: 'bold', color: '#1e293b', marginBottom: '10px', fontSize: '14px' } }, '盈亏说明'),
+          h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
+            h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
+            ' 已实现盈亏：已平仓交易的盈亏'
+          ]),
+          h('div', { style: { color: '#475569', marginBottom: '6px' } }, [
+            h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
+            ' 浮动盈亏：当前持仓的未实现盈亏'
+          ]),
+          h('div', { style: { color: '#475569' } }, [
+            h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
+            ' 今日盈亏 = 已实现盈亏 + 浮动盈亏'
+          ])
+        ])
+      ]),
+      confirmButtonText: '确定',
+      showCancelButton: false,
+      onConfirm: () => {
+        // 确认操作
+      }
+    })
+  }
+
+  return {
+    showPnlDetail
+  }
+}
