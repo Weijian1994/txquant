@@ -1,7 +1,10 @@
 <template>
   <div class="asset-card">
     <div class="asset-header">
-      <h3 class="asset-title">账户资产</h3>
+      <div class="asset-header-left">
+        <h3 class="asset-title">账户资产</h3>
+        <NonTradingTimeTip :is-trading-time="isTradingTime" :show-asset="showAsset" />
+      </div>
       <button class="asset-toggle-btn" @click="toggleAssetVisibility" :title="showAsset ? '隐藏资产' : '显示资产'">
         <svg v-if="showAsset" class="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
         <svg v-else class="toggle-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"></path><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"></path><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61"></path><line x1="2" x2="22" y1="2" y2="22"></line></svg>
@@ -20,9 +23,6 @@
           <transition name="fade" mode="out-in">
             <span key="pnl" class="asset-value" :class="todayPnlClass">{{ showAsset ? todayPnlText : '***' }}</span>
           </transition>
-          <div class="pnl-info">
-            <NonTradingTimeTip :is-trading-time="isTradingTime" :show-asset="showAsset" />
-          </div>
         </div>
         <button v-if="showAsset" class="pnl-detail-btn" @click="showPnlDetail()" title="查看盈亏详情">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
@@ -56,15 +56,21 @@ const emit = defineEmits<{
   (e: 'toggle-asset'): void
 }>()
 
+// 提取公共函数处理盈亏值的格式化
+function getPnlDisplay(n: number) {
+  if (n > 0) return { text: '+' + n.toFixed(2), class: 'profit-positive' }
+  if (n < 0) return { text: n.toFixed(2), class: 'profit-negative' }
+  return { text: '0.00', class: 'profit-neutral' }
+}
+
 const todayPnlText = computed(() => {
   const n = props.todayPnl ?? 0
-  if (n >= 0) return '+' + n.toFixed(2)
-  return n.toFixed(2)
+  return getPnlDisplay(n).text
 })
 
 const todayPnlClass = computed(() => {
   const n = props.todayPnl ?? 0
-  return n >= 0 ? 'profit-positive' : 'profit-negative'
+  return getPnlDisplay(n).class
 })
 
 function formatMoney(n: number) {
@@ -149,6 +155,10 @@ function showPnlDetail() {
   color: var(--color-success);
 }
 
+.asset-value.profit-neutral {
+  color: var(--color-text-primary);
+}
+
 /* 资产卡片头部 */
 .asset-header {
   display: flex;
@@ -157,6 +167,12 @@ function showPnlDetail() {
   margin-bottom: 10px;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(37, 99, 235, 0.1);
+}
+
+.asset-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .asset-title {

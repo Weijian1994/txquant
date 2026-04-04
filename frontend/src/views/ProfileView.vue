@@ -25,6 +25,7 @@ import {
 import { useLoading } from '../composables/useLoading'
 import { useKeyboard } from '../composables/useKeyboard'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
+import LoadingComponent from '../components/LoadingComponent.vue'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -35,7 +36,7 @@ const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements, cle
 const reportModalContainer = ref<HTMLElement | null>(null)
 
 // 加载状态管理
-const { showLoading, hideLoading, withLoading } = useLoading()
+const { isLoading, showLoading, hideLoading, withLoading } = useLoading()
 
 const accountFuture = ref<{ account_id: string; mode: string; broker_id?: string } | null>(null)
 const accountStock = ref<{ account_id: string; mode: string; broker_id?: string } | null>(null)
@@ -185,9 +186,9 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
     // PC 端和其他移动端浏览器通常不需要独立模式即可使用 Web Push
     if (pushNotificationsEnabled.value && isIOS && !isStandalone) {
       if (!isSafari) {
-        showToast('iPhone 用户请使用 Safari 浏览器打开并“添加到主屏幕”以开启推送')
+        showToast('iPhone 用户请使用 Safari 浏览器打开并“添加到主屏幕”以开启推送通知')
       } else {
-        showToast('请先点击分享按钮并选择“添加到主屏幕”以开启推送')
+        showToast('请先点击分享按钮并选择“添加到主屏幕”以开启推送通知')
       }
       pushNotificationsEnabled.value = false
       return
@@ -195,7 +196,7 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
 
     if (pushNotificationsEnabled.value) {
       if (!('Notification' in window)) {
-        showToast('当前浏览器不支持通知推送')
+        showToast('当前浏览器不支持推送通知')
         pushNotificationsEnabled.value = false
         return
       }
@@ -206,7 +207,7 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
         if (permission !== 'granted') {
           pushNotificationsEnabled.value = false
           if (permission === 'denied') {
-            showToast(isIOS ? '权限被拒绝，请在 iPhone 系统设置中手动开启' : '通知权限被拒绝')
+            showToast(isIOS ? '权限被拒绝，请在 iPhone 系统设置中手动开启通知权限' : '通知权限被拒绝')
           }
           return
         }
@@ -223,38 +224,55 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
     // 先保存到本地存储
     localStorage.setItem('notificationSettings', JSON.stringify(settings))
     
-    // 如果开启了推送且已有权限，执行订阅逻辑
-    if (pushNotificationsEnabled.value && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
-      // 异步执行订阅逻辑，不阻塞设置保存
+    // 处理推送订阅或取消订阅
+    if ('serviceWorker' in navigator) {
+      // 异步执行订阅/取消订阅逻辑，不阻塞设置保存
       (async () => {
         try {
           // 检查 service worker 是否已注册
           const registrations = await navigator.serviceWorker.getRegistrations()
           if (registrations.length === 0) {
-            console.log('Service Worker 未注册，跳过推送订阅')
+            console.log('Service Worker 未注册，跳过推送订阅/取消订阅')
             return
           }
           
           const registration = await navigator.serviceWorker.ready
           
-          // 从后端动态获取 VAPID 公钥
-          const keyRes = await request.get('/api/push/vapid-public-key')
-          // 统一从 data.data.publicKey 获取
-          const publicKey = keyRes.data?.data?.publicKey || keyRes.data?.publicKey
-          
-          if (publicKey) {
-            const subscription = await registration.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: urlBase64ToUint8Array(publicKey)
-            })
+          if (pushNotificationsEnabled.value && Notification.permission === 'granted') {
+            // 开启推送，执行订阅逻辑
+            // 从后端动态获取 VAPID 公钥
+            const keyRes = await request.get('/api/push/vapid-public-key')
+            // 统一从 data.data.publicKey 获取
+            const publicKey = keyRes.data?.data?.publicKey || keyRes.data?.publicKey
             
-            // 发送订阅信息
-            await request.post('/api/push/subscribe', {
-              subscription: subscription
-            })
+            if (publicKey) {
+              const subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(publicKey)
+              })
+              
+              // 发送订阅信息
+              await request.post('/api/push/subscribe', {
+                subscription: subscription
+              })
+            }
+          } else {
+            // 关闭推送，执行取消订阅逻辑
+            const existingSubscription = await registration.pushManager.getSubscription()
+            if (existingSubscription) {
+              try {
+                await existingSubscription.unsubscribe()
+                // 通知后端取消订阅
+                await request.post('/api/push/unsubscribe')
+                console.log('推送订阅已取消')
+              } catch (error) {
+                console.error('取消订阅失败:', error)
+                showToast('取消订阅失败，请重试')
+              }
+            }
           }
         } catch (subErr) {
-          console.error('推送订阅失败:', subErr)
+          console.error('推送订阅/取消订阅失败:', subErr)
           // 不要因为订阅失败就完全阻止设置保存，但在控制台记录
         }
       })()
@@ -266,7 +284,7 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
       
       if (showToastOnSuccess) {
         if (response.data?.code === 0 || response.data?.status === 'success') {
-          showToast('设置已保存')
+          showToast(pushNotificationsEnabled.value ? '推送通知已开启' : '推送通知已关闭')
         } else {
           showToast(response.data?.msg || '保存失败')
         }
@@ -275,7 +293,7 @@ async function saveNotificationSettings(showToastOnSuccess = false) {
       console.error('保存设置到后端失败:', apiError)
       // 即使后端保存失败，本地存储已经保存，所以仍然显示成功
       if (showToastOnSuccess) {
-        showToast('设置已保存（本地）')
+        showToast(pushNotificationsEnabled.value ? '推送通知已开启（本地）' : '推送通知已关闭（本地）')
       }
     }
   } catch (error) {
@@ -470,7 +488,7 @@ async function loadProfileData() {
         complianceStock: complianceStock.value
       }
       localStorage.setItem('profileData', JSON.stringify(profileData))
-    }, { message: '加载个人资料中...' })
+    }, { type: 'fullscreen' })
   } catch (error) {
     console.error('加载个人资料失败:', error)
     showToast('加载失败，请稍后重试')
@@ -894,6 +912,10 @@ async function submitStockReportViaApp() {
       <span class="header-title">我的</span>
       <span />
     </div>
+    
+    <!-- 加载状态 -->
+    <LoadingComponent v-if="isLoading" text="加载个人资料..." />
+    
     <div class="avatar-section">
       <label class="avatar-wrap">
         <div class="avatar" :style="avatarUrl ? { backgroundImage: `url(${avatarUrl})`, backgroundSize: 'cover' } : {}">

@@ -10,12 +10,13 @@ import { useStrategyStore } from '../stores/strategy'
 import { postBacktest, getBacktestResult, downloadBacktestCsv } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useLoading } from '../composables/useLoading'
+import LoadingComponent from '../components/LoadingComponent.vue'
 
 const router = useRouter()
 const strategyStore = useStrategyStore()
 
 // 加载状态管理
-const { showLoading, hideLoading, withLoading } = useLoading()
+const { isLoading, showLoading, hideLoading, withLoading } = useLoading()
 
 const selectedSymbols = ref<string[]>([])
 const calculateStartDate = () => {
@@ -65,7 +66,7 @@ async function loadStrategyConfig() {
     await withLoading(async () => {
       await strategyStore.fetchConfig()
       syncSymbols()
-    }, { message: '加载策略配置中...' })
+    }, { type: 'fullscreen' })
   } catch (error) {
     console.error('加载策略配置失败:', error)
     showToast('加载策略配置失败，请稍后重试')
@@ -255,6 +256,10 @@ async function onDownloadCsv() {
         <span v-else>▶️</span>
       </span>
     </div>
+    
+    <!-- 加载状态 -->
+    <LoadingComponent v-if="isLoading" text="加载策略配置..." />
+    
     <div class="card">
       <div class="modal-field">
         <div class="modal-label" style="display: flex; justify-content: space-between;">
@@ -288,7 +293,7 @@ async function onDownloadCsv() {
         <input v-model="endDate" type="date" class="modal-input" :class="{ 'input-error': dateError }" @change="validateDates" />
       </div>
     </div>
-    <div v-if="loading" id="backtestProgress" style="display: block; text-align: center; padding: 20px; color: #2563eb;">回测任务已提交，正在运行...</div>
+    <div v-if="isLoading" id="backtestProgress" style="display: block; text-align: center; padding: 20px; color: #2563eb;">回测任务已提交，正在运行...</div>
     <div v-if="result?.status === 'completed'" class="backtest-result" style="display: block;">
       <div style="font-weight:600; margin-bottom:8px;">📊 回测结果</div>
       <div v-if="result.stats" style="display: flex; justify-content: space-between; margin-bottom:8px;">

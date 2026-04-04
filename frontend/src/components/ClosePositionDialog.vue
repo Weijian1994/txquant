@@ -88,7 +88,26 @@ watch(isKeyboardActive, (value) => {
 })
 
 const isLong = computed(() => props.position?.direction === 'long')
-const pnlIsPositive = computed(() => (props.position?.unrealized_pnl ?? 0) >= 0)
+const pnlIsPositive = computed(() => {
+  const pnl = props.position?.unrealized_pnl ?? 0
+  return pnl > 0
+})
+
+const pnlIsNegative = computed(() => {
+  const pnl = props.position?.unrealized_pnl ?? 0
+  return pnl < 0
+})
+
+const pnlIsNeutral = computed(() => {
+  const pnl = props.position?.unrealized_pnl ?? 0
+  return pnl === 0
+})
+
+const pnlClass = computed(() => {
+  if (pnlIsPositive.value) return 'profit-positive'
+  if (pnlIsNegative.value) return 'profit-negative'
+  return 'profit-neutral'
+})
 
 function handleMinus() {
   if (closeQty.value > 1) {
@@ -130,8 +149,8 @@ function formatCurrency(val: number) {
 }
 
 function formatPnl(val: number, percent: number) {
-  const sign = val >= 0 ? '+' : ''
-  const pPercent = percent >= 0 ? '+' : ''
+  const sign = val > 0 ? '+' : ''
+  const pPercent = percent > 0 ? '+' : ''
   return `${sign}${formatCurrency(val)} (${pPercent}${percent.toFixed(2)}%)`
 }
 
@@ -181,7 +200,7 @@ onMounted(() => {
         </div>
         <div class="info-row">
           <span class="info-label">浮动盈亏</span>
-          <span :class="['info-value', 'profit-value', pnlIsPositive ? 'profit-positive' : 'profit-negative']">
+          <span :class="['info-value', 'profit-value', pnlClass]">
             {{ formatPnl(props.position.unrealized_pnl, props.position.pnl_percent) }}
           </span>
         </div>
@@ -371,10 +390,13 @@ onMounted(() => {
 }
 /* 红涨绿跌 */
 .profit-positive {
-  color: #e85d5d;
+  color: var(--color-danger);
 }
 .profit-negative {
-  color: #2e9b6b;
+  color: var(--color-success);
+}
+.profit-neutral {
+  color: var(--color-text-secondary);
 }
 
 /* 数量调节区 */

@@ -5,6 +5,7 @@ import { showToast } from 'vant'
 import { getTradingRecords, getTradingStatistics, exportTradingRecords } from '../api/tradingRecord'
 import { useAccountStore } from '../stores/account'
 import TradingStatsCard from '../components/TradingStatsCard.vue'
+import LoadingComponent from '../components/LoadingComponent.vue'
 
 const router = useRouter()
 const accountStore = useAccountStore()
@@ -385,6 +386,9 @@ onUnmounted(() => {
 
 <template>
   <div class="page">
+    <!-- 全局加载状态 -->
+    <LoadingComponent v-if="pageLoading" text="加载交易记录..." />
+    
     <!-- 头部 -->
     <div class="header">
       <span class="header-icon back-icon" @click="router.back()">←</span>

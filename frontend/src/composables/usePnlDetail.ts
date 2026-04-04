@@ -13,6 +13,22 @@ interface PnlDetailOptions {
  * 提供显示盈亏详情弹窗的功能
  */
 export function usePnlDetail() {
+  // 提取公共函数处理盈亏值的格式化
+  function formatPnlDisplay(pnl: number | undefined, showAsset: boolean) {
+    if (!showAsset) return '***'
+    const n = pnl ?? 0
+    if (n > 0) return '+' + n.toFixed(2)
+    if (n < 0) return n.toFixed(2)
+    return '0.00'
+  }
+  
+  function getPnlColor(pnl: number | undefined) {
+    const n = pnl ?? 0
+    if (n > 0) return 'var(--color-danger)'
+    if (n < 0) return 'var(--color-success)'
+    return 'var(--color-text-secondary)'
+  }
+
   /**
    * 显示盈亏详情弹窗
    * @param options 盈亏详情选项
@@ -32,8 +48,8 @@ export function usePnlDetail() {
               h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
               ' 今日盈亏：'
             ]),
-            h('span', { style: { fontWeight: '600', color: (todayPnl ?? 0) >= 0 ? '#dc2626' : '#059669' } }, 
-              showAsset ? ((todayPnl ?? 0) >= 0 ? '+' + (todayPnl ?? 0).toFixed(2) : (todayPnl ?? 0).toFixed(2)) : '***'
+            h('span', { style: { fontWeight: '600', color: getPnlColor(todayPnl) } }, 
+              formatPnlDisplay(todayPnl, showAsset)
             )
           ]),
           h('div', { style: { marginBottom: '6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
@@ -41,8 +57,8 @@ export function usePnlDetail() {
               h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
               ' 已实现盈亏：'
             ]),
-            h('span', { style: { fontWeight: '600', color: (realizedPnl ?? 0) >= 0 ? '#dc2626' : '#059669' } }, 
-              showAsset ? ((realizedPnl ?? 0) >= 0 ? '+' + (realizedPnl ?? 0).toFixed(2) : (realizedPnl ?? 0).toFixed(2)) : '***'
+            h('span', { style: { fontWeight: '600', color: getPnlColor(realizedPnl) } }, 
+              formatPnlDisplay(realizedPnl, showAsset)
             )
           ]),
           h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [
@@ -50,8 +66,8 @@ export function usePnlDetail() {
               h('span', { style: { color: '#3b82f6', fontWeight: '600', marginRight: '8px' } }, '•'),
               ' 浮动盈亏：'
             ]),
-            h('span', { style: { fontWeight: '600', color: (floatingPnl ?? 0) >= 0 ? '#dc2626' : '#059669' } }, 
-              showAsset ? ((floatingPnl ?? 0) >= 0 ? '+' + (floatingPnl ?? 0).toFixed(2) : (floatingPnl ?? 0).toFixed(2)) : '***'
+            h('span', { style: { fontWeight: '600', color: getPnlColor(floatingPnl) } }, 
+              formatPnlDisplay(floatingPnl, showAsset)
             )
           ])
         ]),

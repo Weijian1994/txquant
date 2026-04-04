@@ -7,6 +7,7 @@ import type { SymbolConfig } from '../api/strategy'
 import { putStrategies } from '../api/strategy'
 import { getAccountFuture } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
+import LoadingComponent from '../components/LoadingComponent.vue'
 import { useKeyboard } from '../composables/useKeyboard'
 
 const router = useRouter()
@@ -483,10 +484,7 @@ watch([showPassword, showAddModal], (values) => {
     </div>
     
     <!-- 加载状态 -->
-    <div v-if="isLoading" class="loading-container">
-      <div class="loading-spinner"></div>
-      <div class="loading-text">加载中...</div>
-    </div>
+    <LoadingComponent v-if="isLoading" text="加载配置数据..." />
     
     <!-- 错误提示 -->
     <div v-else-if="errorMsg" class="error-container">
@@ -1990,38 +1988,10 @@ select.modal-input:hover {
   font-family: var(--font-family);
   box-sizing: border-box;
   transition: all 0.3s ease;
+  position: relative;
 }
 
-/* 加载状态 */
-.loading-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 300px;
-  text-align: center;
-}
 
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #3498db;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 16px;
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-.loading-text {
-  font-size: 16px;
-  color: #64748b;
-  font-weight: 500;
-}
 
 /* 错误提示 */
 .error-container {

@@ -7,6 +7,7 @@ import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed, next
 import { showToast } from 'vant'
 import ClosePositionDialog from '../components/ClosePositionDialog.vue'
 import AssetDisplay from '../components/AssetDisplay.vue'
+import LoadingComponent from '../components/LoadingComponent.vue'
 import { getPositions, closePositions, getDashboardData } from '../api/user'
 import { startAllStrategies, pauseAllStrategies, getStrategies } from '../api/strategy'
 import { useLoading } from '../composables/useLoading'
@@ -603,12 +604,7 @@ function formatTime(date: Date) {
 <template>
   <div class="page home-page">
     <!-- 加载状态 -->
-    <div v-if="loading" class="loading-overlay">
-      <div class="loading-content">
-        <div class="loading-spinner"></div>
-        <div class="loading-text">加载中...</div>
-      </div>
-    </div>
+    <LoadingComponent v-if="loading" text="加载仪表盘数据..." />
     
     <!-- 错误提示 -->
     <div v-if="error" class="error-message">
@@ -2000,32 +1996,7 @@ function formatTime(date: Date) {
   transform: scale(0.95);
 }
 
-/* 加载状态 */
-.loading-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(255, 255, 255, 0.9);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
-}
 
-.loading-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.loading-text {
-  font-size: 16px;
-  color: #64748b;
-  font-weight: 500;
-}
 
 /* 错误提示 */
 .error-message {

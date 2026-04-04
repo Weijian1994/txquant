@@ -9,11 +9,12 @@ import { showToast } from 'vant'
 import { getAccountFuture, putAccountFuture, testAccountFuture, getAccountStock, putAccountStock, testAccountStock } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useLoading } from '../composables/useLoading'
+import LoadingComponent from '../components/LoadingComponent.vue'
 
 const router = useRouter()
 
 // 加载状态管理
-const { showLoading, hideLoading, withLoading } = useLoading()
+const { isLoading, showLoading, hideLoading, withLoading } = useLoading()
 
 // 期货账户
 const futureAccountId = ref('')
@@ -118,7 +119,7 @@ async function loadAccountData() {
       } else {
         console.error('获取股票账户信息失败:', stockRes.data.msg)
       }
-    }, { message: '加载账户信息中...' })
+    }, { type: 'fullscreen' })
   } catch (error) {
     console.error('加载账户数据失败:', error)
     showToast('加载失败，请稍后重试')
@@ -257,6 +258,10 @@ async function onPwdConfirm(login_pwd: string) {
       <span class="header-title">账户绑定</span>
       <span></span>
     </div>
+    
+    <!-- 加载状态 -->
+    <LoadingComponent v-if="isLoading" text="加载账户信息..." />
+    
     <div class="account-title">股票账户</div>
     <div class="card">
       <div class="modal-field">
