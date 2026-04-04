@@ -3,8 +3,10 @@ import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getTradingRecords, getTradingStatistics, exportTradingRecords } from '../api/tradingRecord'
+import { useAccountStore } from '../stores/account'
 
 const router = useRouter()
+const accountStore = useAccountStore()
 
 // 交易数据
 const tradeRecords = ref<any[]>([])
@@ -71,6 +73,8 @@ const statistics = computed(() => {
     totalProfit: statisticsData.value.totalProfit
   }
 })
+
+
 
 // 检测是否为iPhone 13或类似屏幕尺寸
 const isIPhone13 = computed(() => {
@@ -457,6 +461,7 @@ onUnmounted(() => {
           </div>
           <div class="stat-label">总盈亏</div>
         </div>
+
       </div>
     </div>
 
@@ -705,15 +710,18 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-around;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .stat-item {
   flex: 1;
+  min-width: 80px;
   text-align: center;
 }
 
 .stat-value {
-  font-size: var(--font-size-2xl);
+  font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
   margin-bottom: var(--space-xs);
@@ -736,9 +744,9 @@ onUnmounted(() => {
 
 .stat-divider {
   width: 1px;
-  height: 40px;
+  height: 30px;
   background: var(--color-border-light);
-  margin: 0 var(--space-md);
+  margin: 0 var(--space-sm);
 }
 
 /* 筛选器内容 */

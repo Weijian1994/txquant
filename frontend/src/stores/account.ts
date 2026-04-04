@@ -9,6 +9,9 @@ export const useAccountStore = defineStore('account', () => {
   // 账户状态
   const totalAsset = ref(0)
   const todayPnl = ref(0)
+  const realizedPnl = ref(0)
+  const floatingPnl = ref(0)
+  const isTradingTime = ref(true)
   const lastUpdateTs = ref(0)
   const positions = ref<any[]>([])
   const wsStatus = ref<WebSocketStatus>('disconnected')
@@ -42,6 +45,9 @@ export const useAccountStore = defineStore('account', () => {
           lastUpdateTs.value = Date.now()
           if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
           if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
+          if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
+          if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
+          if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
         }
         if (msg?.type === 'position' && Array.isArray(msg.data)) {
           // 无论data是否为空数组，都更新positions.value
@@ -76,6 +82,9 @@ export const useAccountStore = defineStore('account', () => {
         console.log('AccountStore: Updated asset from API fallback')
       }
       if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
+      if (typeof summary.realized_pnl === 'number') realizedPnl.value = summary.realized_pnl
+      if (typeof summary.floating_pnl === 'number') floatingPnl.value = summary.floating_pnl
+      if (typeof summary.is_trading_time === 'boolean') isTradingTime.value = summary.is_trading_time
     } else {
       console.log('AccountStore: Skipped API update to protect live WS data')
     }
@@ -84,6 +93,9 @@ export const useAccountStore = defineStore('account', () => {
   return {
     totalAsset,
     todayPnl,
+    realizedPnl,
+    floatingPnl,
+    isTradingTime,
     positions,
     wsStatus,
     connect,

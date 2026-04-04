@@ -138,7 +138,9 @@ function handleFocusIn(event) {
     activeInput.value = event.target
     // 滚动到可见区域
     setTimeout(() => {
-      activeInput.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (activeInput.value && typeof activeInput.value.scrollIntoView === 'function') {
+        activeInput.value.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
     }, 100)
   }
 }

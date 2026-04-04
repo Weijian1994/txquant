@@ -397,9 +397,17 @@ class PriceServiceV2:
                         source = "TQSDK_SETTLEMENT"
                         logger.info(f"合约 {symbol} 实时/K线均无效，使用昨收/昨结作为兜底: {price}")
 
-                # 4. 写入缓存并发布更新
+                # 4. 如果 TQSDK 完全失效，尝试从缓存中获取之前的价格
+                if not (price == price and price > 0):
+                    cached_price = cache.get(f"price:{symbol}")
+                    if cached_price and "price" in cached_price:
+                        price = cached_price["price"]
+                        source = "CACHE"
+                        logger.info(f"合约 {symbol} TQSDK 数据无效，使用缓存价格: {price}")
+
+                # 5. 写入缓存并发布更新
                 if price == price and price > 0:
-                    price_data = {"price": price, "timestamp": time.time(), "source": source, "symbol": symbol}
+                    price_data = {"price": price, "timestamp": time.time(), "source": source, "symbol": symbol, "market_open": market_open}
                     cache.set(f"price:{symbol}", price_data, expire=price_expire)
                     
                     # 同时存一份简洁代码的 Key，确保兼容性

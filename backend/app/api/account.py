@@ -69,10 +69,18 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     from datetime import datetime
     now = datetime.now()
     
+    # 检查是否是交易时间
+    is_trading_time = not TradingRules.is_market_closed()
+    
     for pos in positions:
         symbol = pos.symbol.split('.')[-1] if '.' in pos.symbol else pos.symbol
+        
         price_data = cache.get(f"price:{symbol}")
         current_price = price_data.get("price") if price_data else pos.current_price
+        
+        # 如果不是交易时间，使用持仓的当前价格（通常是上次收盘价格）
+        if not is_trading_time:
+            current_price = pos.current_price
         
         if current_price and pos.entry_price:
             multiplier = TradingRules.get_multiplier(symbol)
@@ -97,14 +105,16 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             
             total_floating_pnl_asset += floating_pnl_for_asset
             total_floating_pnl_today += floating_pnl_for_today
-            
+    
     data = {
         "total_asset": static_balance + total_floating_pnl_asset, 
         "static_balance": static_balance,
         "today_pnl": realized_pnl + total_floating_pnl_today,
         "realized_pnl": realized_pnl,
+        "floating_pnl": total_floating_pnl_today,
         "risk_degree_sim": risk_degree_sim,
-        "risk_degree_real": risk_degree_real
+        "risk_degree_real": risk_degree_real,
+        "is_trading_time": is_trading_time
     }
     
     # 缓存实时计算结果
