@@ -3,6 +3,8 @@
 """
 import requests
 import logging
+import random
+import time
 from typing import Optional
 from app.config import settings
 
@@ -71,7 +73,7 @@ class AlertNotifier:
     
     def send_feishu(self, webhook: str, title: str, content: str) -> bool:
         """发送飞书通知"""
-        import random
+        
         
         if not webhook:
             return False

@@ -13,7 +13,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.png', 'favicon.svg'],
       manifest: false, // 使用 public 目录下的 manifest.json
-      strategies: 'injectManifest',
+      strategies: ['injectManifest'],
       srcDir: 'public',
       filename: 'service-worker.js',
       injectRegister: 'auto',
