@@ -12,42 +12,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'favicon.png', 'favicon.svg'],
-      manifest: {
-        name: '天行量化',
-        short_name: 'TxQuant',
-        description: '为个人投资者设计的量化交易系统',
-        theme_color: '#2563eb',
-        display: 'standalone',
-        start_url: '/',
-        scope: '/',
-        background_color: '#ffffff',
-        icons: [
-          {
-            src: 'favicon.ico',
-            sizes: '48x48 72x72 96x96 128x128 256x256 512x512',
-            type: 'image/x-icon',
-            purpose: 'any'
-          },
-          {
-            src: 'favicon.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any'
-          },
-          {
-            src: 'favicon.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any'
-          },
-          {
-            src: 'favicon.svg',
-            sizes: '512x512',
-            type: 'image/svg+xml',
-            purpose: 'any maskable'
-          }
-        ]
-      },
+      manifest: false, // 使用 public 目录下的 manifest.json
+      strategies: 'injectManifest',
+      srcDir: 'public',
+      filename: 'service-worker.js',
+      injectRegister: 'auto',
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         cleanupOutdatedCaches: true,
@@ -103,6 +72,10 @@ export default defineConfig({
         },
         // 启用gzip压缩
         compact: true,
+        // 优化代码分割策略
+        chunkFileNames: 'assets/[name].[hash].js',
+        entryFileNames: 'assets/[name].[hash].js',
+        assetFileNames: 'assets/[name].[hash].[ext]',
       },
     },
     // 输出到 backend/static 目录
@@ -119,8 +92,23 @@ export default defineConfig({
       compress: {
         drop_console: true,
         drop_debugger: true,
+        // 进一步优化压缩
+        pure_funcs: ['console.log', 'console.warn', 'console.error'],
+        passes: 2,
+      },
+      mangle: {
+        toplevel: true,
+        eval: true,
+      },
+      output: {
+        beautify: false,
+        comments: false,
       },
     },
+    // 优化静态资源
+    assetsInlineLimit: 4096, // 4KB 以下的资源内联
+    // 启用动态导入
+    dynamicImportVars: true,
   },
   // 启用预加载
   optimizeDeps: {

@@ -52,11 +52,11 @@ const navigate = (path: string) => {
   box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.05);
   border-top-left-radius: var(--radius-lg);
   border-top-right-radius: var(--radius-lg);
-  padding: var(--space-sm) 0;
+  padding: var(--spacing-sm) 0;
   height: var(--bottom-nav-height);
   z-index: 50;
   /* 添加底部安全区域 */
-  padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--spacing-sm) + env(safe-area-inset-bottom, 0px));
   height: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -72,7 +72,7 @@ const navigate = (path: string) => {
   text-decoration: none;
   font-size: var(--font-size-xs);
   transition: all var(--transition-slow);
-  padding: var(--space-xs) var(--space-md);
+  padding: var(--spacing-xs) var(--spacing-md);
   border-radius: var(--radius-sm);
   min-width: 60px;
   cursor: pointer;

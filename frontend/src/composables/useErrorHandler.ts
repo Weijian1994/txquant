@@ -1,17 +1,6 @@
 import { ref } from 'vue'
 import { showToast } from 'vant'
-
-export interface ApiError {
-  response?: {
-    data?: {
-      msg?: string;
-      detail?: { msg?: string };
-      error?: string;
-    };
-    status?: number;
-  };
-  message?: string;
-}
+import type { ApiError } from '../types'
 
 /**
  * 通用错误处理函数
