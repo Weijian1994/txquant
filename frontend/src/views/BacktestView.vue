@@ -65,7 +65,7 @@ async function loadStrategyConfig() {
   try {
     await withLoading(async () => {
       await strategyStore.fetchConfig()
-      syncSymbols()
+      syncSymbols(false) // 首次加载不显示提示
     }, { type: 'fullscreen' })
   } catch (error) {
     console.error('加载策略配置失败:', error)
@@ -73,13 +73,15 @@ async function loadStrategyConfig() {
   }
 }
 
-async function syncSymbols() {
+async function syncSymbols(showNotification = true) {
   try {
     await withLoading(async () => {
       await strategyStore.fetchConfig()
       const codes = strategyStore.config.symbols.map((s) => s.code)
       selectedSymbols.value = [...codes]
-      showToast(`已同步 ${codes.length} 个品种`)
+      if (showNotification) {
+        showToast(`已同步 ${codes.length} 个品种`)
+      }
     }, { message: '同步品种中...' })
   } catch (error) {
     console.error('同步品种失败:', error)

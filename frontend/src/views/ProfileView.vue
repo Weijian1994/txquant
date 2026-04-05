@@ -47,7 +47,7 @@ const complianceStock = ref<Record<string, unknown>>({})
 const showPwd = ref(false)
 const pwdAction = ref<'username' | 'password' | ''>('')
 const avatarUrl = ref<string | null>(null)
-const usernameDisplay = ref('alex')
+const usernameDisplay = ref('admin')
 const newUsername = ref('')
 const showUsernameDialog = ref(false)
 const showPasswordDialog = ref(false)
@@ -145,19 +145,7 @@ async function loadNotificationSettings() {
   try {
     checkNotificationPermission()
     
-    const response = await request.get('/api/push/status')
-    // 兼容标准 ApiResponse 和 直接返回数据的情况
-    const data = response.data?.code === 0 ? response.data.data : response.data
-    
-    if (data?.notification_settings) {
-      pushNotificationsEnabled.value = data.notification_settings.enabled || false
-      notificationSettings.value = {
-        tradeExecution: data.notification_settings.tradeExecution ?? true,
-        profitLoss: data.notification_settings.profitLoss ?? true
-      }
-      return
-    }
-    
+    // 先检查本地存储，避免网络请求阻塞
     const savedSettings = localStorage.getItem('notificationSettings')
     if (savedSettings) {
       const settings = JSON.parse(savedSettings)
@@ -167,6 +155,25 @@ async function loadNotificationSettings() {
         profitLoss: settings.profitLoss ?? true
       }
     }
+    
+    // 异步请求后端设置，不阻塞主流程
+    (async () => {
+      try {
+        const response = await request.get('/api/push/status')
+        // 兼容标准 ApiResponse 和 直接返回数据的情况
+        const data = response.data?.code === 0 ? response.data.data : response.data
+        
+        if (data?.notification_settings) {
+          pushNotificationsEnabled.value = data.notification_settings.enabled || false
+          notificationSettings.value = {
+            tradeExecution: data.notification_settings.tradeExecution ?? true,
+            profitLoss: data.notification_settings.profitLoss ?? true
+          }
+        }
+      } catch (error) {
+        console.error('加载通知设置失败:', error)
+      }
+    })()
   } catch (error) {
     console.error('加载通知设置失败:', error)
   }
@@ -404,94 +411,100 @@ const showAgreementModalStock = ref(false)
 const agreementCheckedStock = ref(false)
 
 onMounted(async () => {
+  // 立即显示加载状态
+  showLoading({ type: 'fullscreen', message: '加载个人资料...' })
+  
   try {
-    // 加载通知设置
-    await loadNotificationSettings()
-    
-    // 尝试从本地存储获取缓存数据
-    const cachedData = localStorage.getItem('profileData')
-    if (cachedData) {
-      const data = JSON.parse(cachedData)
-      if (data.timestamp && Date.now() - data.timestamp < 5 * 60 * 1000) { // 5分钟缓存
-        usernameDisplay.value = data.username || 'alex'
-        avatarUrl.value = data.avatar
-        accountFuture.value = data.accountFuture
-        accountStock.value = data.accountStock
-        compliance.value = data.compliance
-        complianceStock.value = data.complianceStock
-      } else {
-        // 缓存过期，重新请求
-        await loadProfileData()
-      }
-    } else {
-      // 无缓存，首次请求
-      await loadProfileData()
-    }
-  } catch (error) {
-    console.error('加载个人资料失败:', error)
-    // 加载失败时尝试重新请求
-    await loadProfileData()
-  }
-})
-
-async function loadProfileData() {
-  try {
-    await withLoading(async () => {
-      // 并行请求数据，提高加载速度
-      const [meRes, accountFutureRes, accountStockRes, complianceRes, complianceStockRes] = await Promise.all([
-        getMe(),
-        getAccountFuture(),
-        getAccountStock(),
-        getComplianceFuture(),
-        getComplianceStock()
-      ])
-      
-      if (meRes.data.code === 0 && meRes.data.data) {
-        usernameDisplay.value = meRes.data.data.username || 'alex'
-        if (meRes.data.data.avatar) avatarUrl.value = meRes.data.data.avatar
-      } else {
-        console.error('获取用户信息失败:', meRes.data.msg)
-      }
-      
-      if (accountFutureRes.data.code === 0 && accountFutureRes.data.data) {
-        accountFuture.value = accountFutureRes.data.data
-      } else {
-        console.error('获取期货账户信息失败:', accountFutureRes.data.msg)
-      }
-      
-      if (accountStockRes.data.code === 0 && accountStockRes.data.data) {
-        accountStock.value = accountStockRes.data.data
-      } else {
-        console.error('获取股票账户信息失败:', accountStockRes.data.msg)
-      }
-      
-      if (complianceRes.data.code === 0 && complianceRes.data.data) {
-        compliance.value = complianceRes.data.data as Record<string, unknown>
-      } else {
-        console.error('获取期货合规信息失败:', complianceRes.data.msg)
-      }
-      
-      if (complianceStockRes.data.code === 0 && complianceStockRes.data.data) {
-        complianceStock.value = complianceStockRes.data.data as Record<string, unknown>
-      } else {
-        console.error('获取股票合规信息失败:', complianceStockRes.data.msg)
-      }
-      
-      // 缓存数据到本地存储
-      const profileData = {
-        timestamp: Date.now(),
-        username: usernameDisplay.value,
-        avatar: avatarUrl.value,
-        accountFuture: accountFuture.value,
-        accountStock: accountStock.value,
-        compliance: compliance.value,
-        complianceStock: complianceStock.value
-      }
-      localStorage.setItem('profileData', JSON.stringify(profileData))
-    }, { type: 'fullscreen' })
+    // 并行加载通知设置和个人资料
+    await Promise.all([
+      loadNotificationSettings(),
+      loadProfileDataWithCache()
+    ])
   } catch (error) {
     console.error('加载个人资料失败:', error)
     showToast('加载失败，请稍后重试')
+  } finally {
+    hideLoading()
+  }
+})
+
+// 提取缓存检查逻辑到单独函数
+async function loadProfileDataWithCache() {
+  // 尝试从本地存储获取缓存数据
+  const cachedData = localStorage.getItem('profileData')
+  if (cachedData) {
+    const data = JSON.parse(cachedData)
+    if (data.timestamp && Date.now() - data.timestamp < 5 * 60 * 1000) { // 5分钟缓存
+      // 使用缓存数据
+      usernameDisplay.value = data.username || 'admin'
+      avatarUrl.value = data.avatar
+      accountFuture.value = data.accountFuture
+      accountStock.value = data.accountStock
+      compliance.value = data.compliance
+      complianceStock.value = data.complianceStock
+      return
+    }
+  }
+  // 缓存过期或不存在，重新请求
+  await loadProfileData()
+}
+
+async function loadProfileData() {
+  try {
+    // 并行请求数据，提高加载速度
+    const [meRes, accountFutureRes, accountStockRes, complianceRes, complianceStockRes] = await Promise.all([
+      getMe(),
+      getAccountFuture(),
+      getAccountStock(),
+      getComplianceFuture(),
+      getComplianceStock()
+    ])
+    
+    if (meRes.data.code === 0 && meRes.data.data) {
+      usernameDisplay.value = meRes.data.data.username || 'admin'
+      if (meRes.data.data.avatar) avatarUrl.value = meRes.data.data.avatar
+    } else {
+      console.error('获取用户信息失败:', meRes.data.msg)
+    }
+    
+    if (accountFutureRes.data.code === 0 && accountFutureRes.data.data) {
+      accountFuture.value = accountFutureRes.data.data
+    } else {
+      console.error('获取期货账户信息失败:', accountFutureRes.data.msg)
+    }
+    
+    if (accountStockRes.data.code === 0 && accountStockRes.data.data) {
+      accountStock.value = accountStockRes.data.data
+    } else {
+      console.error('获取股票账户信息失败:', accountStockRes.data.msg)
+    }
+    
+    if (complianceRes.data.code === 0 && complianceRes.data.data) {
+      compliance.value = complianceRes.data.data as Record<string, unknown>
+    } else {
+      console.error('获取期货合规信息失败:', complianceRes.data.msg)
+    }
+    
+    if (complianceStockRes.data.code === 0 && complianceStockRes.data.data) {
+      complianceStock.value = complianceStockRes.data.data as Record<string, unknown>
+    } else {
+      console.error('获取股票合规信息失败:', complianceStockRes.data.msg)
+    }
+    
+    // 缓存数据到本地存储
+    const profileData = {
+      timestamp: Date.now(),
+      username: usernameDisplay.value,
+      avatar: avatarUrl.value,
+      accountFuture: accountFuture.value,
+      accountStock: accountStock.value,
+      compliance: compliance.value,
+      complianceStock: complianceStock.value
+    }
+    localStorage.setItem('profileData', JSON.stringify(profileData))
+  } catch (error) {
+    console.error('加载个人资料失败:', error)
+    throw error
   }
 }
 

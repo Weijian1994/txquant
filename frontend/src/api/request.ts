@@ -1,6 +1,6 @@
 import axios from 'axios'
-import { showToast } from 'vant'
 import router from '../router'
+import { handleError, ApiError } from '../composables/useErrorHandler'
 
 const TOKEN_KEY = 'token'
 
@@ -45,16 +45,13 @@ function getApiMsg(data: any): string | undefined {
 
 request.interceptors.response.use(
   (res) => res,
-  (err) => {
+  (err: ApiError) => {
     const status = err.response?.status
-    const data = err.response?.data
-    const code = getApiCode(data)
-    const msg = getApiMsg(data)
     
     // 优先处理 401 错误 - 必须在重试逻辑之前处理
     if (status === 401) {
       localStorage.removeItem(TOKEN_KEY)
-      showToast('登录已过期，请重新登录')
+      handleError(err, '登录已过期，请重新登录')
       router.replace('/login')
       return Promise.reject(err)
     }
@@ -79,47 +76,8 @@ request.interceptors.response.use(
       }
     }
     
-    // 处理网络错误
-    if (!err.response) {
-      if (err.code === 'ECONNABORTED') {
-        showToast('请求超时，请稍后重试')
-      } else if (err.code === 'ERR_NETWORK') {
-        showToast('网络错误，请检查网络连接')
-      } else {
-        showToast('请求失败，请稍后重试')
-      }
-      return Promise.reject(err)
-    }
-    
-    // 处理403错误
-    if (status === 403) {
-      showToast('权限不足')
-    }
-    
-    // 处理404错误
-    if (status === 404) {
-      showToast('请求的资源不存在')
-    }
-    
-    // 处理500错误
-    if (status === 500) {
-      showToast('服务器内部错误')
-    }
-    
-    // 处理特定错误码
-    if (code === 1003) {
-      showToast('密码错误')
-    }
-    
-    // 处理请求频率限制
-    if (status === 429 && (code === 9000 || data?.detail?.code === 9000)) {
-      showToast(msg || '登录失败次数过多，请15分钟后再试')
-    }
-    
-    // 处理其他错误消息
-    if (msg && status !== 401) {
-      showToast(msg)
-    }
+    // 使用统一的错误处理函数
+    handleError(err)
     
     return Promise.reject(err)
   }

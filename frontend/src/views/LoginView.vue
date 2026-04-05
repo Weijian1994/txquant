@@ -4,14 +4,15 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '../stores/user'
 import { showToast } from 'vant'
 import request from '../api/request'
+import { useLoading } from '../composables/useLoading'
 
 const router = useRouter()
 const userStore = useUserStore()
+const { isLoading, withLoading } = useLoading()
 
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
-const loading = ref(false)
 const submitted = ref(false)
 const usernameTouched = ref(false)
 const passwordTouched = ref(false)
@@ -36,7 +37,7 @@ const passwordError = computed(() => {
 
 const showUsernameError = computed(() => (submitted.value || usernameTouched.value) && usernameError.value)
 const showPasswordError = computed(() => (submitted.value || passwordTouched.value) && passwordError.value)
-const canSubmit = computed(() => !usernameError.value && !passwordError.value && !loading.value)
+const canSubmit = computed(() => !usernameError.value && !passwordError.value && !isLoading.value)
 
 async function handleLogin() {
   submitted.value = true
@@ -45,21 +46,22 @@ async function handleLogin() {
     else if (passwordError.value) showToast(passwordError.value)
     return
   }
-  loading.value = true
   try {
-    await userStore.login(username.value, password.value)
-    showToast('登录成功')
-    
-    // 保存记住密码设置
-    if (rememberMe.value) {
-      localStorage.setItem('username', username.value)
-      localStorage.setItem('rememberMe', 'true')
-    } else {
-      localStorage.removeItem('username')
-      localStorage.removeItem('rememberMe')
-    }
-    
-    router.replace('/home')
+    await withLoading(async () => {
+      await userStore.login(username.value, password.value)
+      showToast('登录成功')
+      
+      // 保存记住密码设置
+      if (rememberMe.value) {
+        localStorage.setItem('username', username.value)
+        localStorage.setItem('rememberMe', 'true')
+      } else {
+        localStorage.removeItem('username')
+        localStorage.removeItem('rememberMe')
+      }
+      
+      router.replace('/home')
+    }, { message: '登录中...', type: 'toast' })
   } catch (e: unknown) {
     const err = e as { response?: { data?: { code?: number; msg?: string; detail?: { code?: number; msg?: string } }; status?: number }; message?: string }
     const data = err.response?.data
@@ -67,8 +69,6 @@ async function handleLogin() {
     const msg = data?.msg ?? data?.detail?.msg
     if (err.response?.status === 429 && code === 9000) return
     showToast({ message: msg || err.message || '用户名或密码错误', type: 'fail' })
-  } finally {
-    loading.value = false
   }
 }
 
@@ -122,7 +122,7 @@ onMounted(() => {
             <label for="rememberMe">记住我</label>
           </div>
           <button type="submit" class="login-button" :disabled="!canSubmit">
-            {{ loading ? '登录中...' : '登录' }}
+            {{ isLoading ? '登录中...' : '登录' }}
           </button>
         </form>
       </div>
