@@ -30,7 +30,14 @@ class MonitorService:
     def __init__(self):
         from app.config import settings
         self.alert_manager = AlertManager()
-        self.system_monitor = SystemMonitor()
+        # 尝试导入notifier并传入
+        try:
+            from app.core.alert import notifier
+            self.system_monitor = SystemMonitor(notifier=notifier)
+        except ImportError as e:
+            # 如果无法导入notifier，创建无notifier的实例
+            logger.warning(f"无法导入告警通知器，告警将无法发送: {e}")
+            self.system_monitor = SystemMonitor()
         self.check_interval = settings.monitor_interval  # 检查间隔（秒）
         self.alert_cooling_period = settings.alert_cooldown  # 告警冷却期（秒）
         self.last_alert_time = {}

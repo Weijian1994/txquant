@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 class SystemMonitor:
     """系统监控类"""
     
-    def __init__(self):
+    def __init__(self, notifier: Optional['AlertNotifier'] = None):
         self.metrics = {
             "api_calls": {},  # API调用统计
             "system": {},  # 系统资源使用情况
@@ -28,20 +28,21 @@ class SystemMonitor:
         self.alerts = []  # 告警列表
         self.alert_thresholds = {
             "api_error_rate": 0.1,  # API错误率阈值
-            "api_response_time": 1000,  # API响应时间阈值（毫秒）
-            "cpu_usage": 80,  # CPU使用率阈值
-            "memory_usage": 80,  # 内存使用率阈值
-            "disk_usage": 80,  # 磁盘使用率阈值
+            "api_response_time": 1500,  # API响应时间阈值（毫秒）
+            "cpu_usage": 85,  # CPU使用率阈值
+            "memory_usage": 85,  # 内存使用率阈值
+            "disk_usage": 85,  # 磁盘使用率阈值
             "trade_execution_error": 0.1,  # 交易执行错误率阈值
             "websocket_connections": 100,  # WebSocket连接数阈值
             "websocket_message_delay": 500,  # WebSocket消息延迟阈值（毫秒）
             "strategy_error_rate": 0.1,  # 策略执行错误率阈值
             "market_data_delay": 10,  # 市场数据延迟阈值（秒）
-            "order_execution_time": 500,  # 订单执行时间阈值（毫秒）
-            "database_query_time": 500  # 数据库查询时间阈值（毫秒）
+            "order_execution_time": 1000,  # 订单执行时间阈值（毫秒）
+            "database_query_time": 1000  # 数据库查询时间阈值（毫秒）
         }
         self.monitoring_thread = None
         self.running = False
+        self.notifier = notifier
     
     def start_monitoring(self):
         """开始监控"""
@@ -113,17 +114,31 @@ class SystemMonitor:
         except Exception as e:
             logger.error(f"收集系统指标失败: {e}")
     
+    def _send_alert(self, alert_func, *args, **kwargs):
+        """发送告警的通用方法，处理notifier检查和异常处理"""
+        try:
+            if self.notifier:
+                # 检查alert_func是否为可调用对象
+                if callable(alert_func):
+                    alert_func(*args, **kwargs)
+                else:
+                    logger.error("发送告警失败: 无效的告警函数")
+            else:
+                logger.warning("Notifier未初始化，无法发送告警")
+        except Exception as e:
+            logger.error(f"发送告警失败: {e}")
+
     def _check_alert_thresholds(self):
         """检查告警阈值"""
         # 检查系统资源使用情况
         if "system" in self.metrics:
             system = self.metrics["system"]
             if system.get("cpu_usage", 0) > self.alert_thresholds["cpu_usage"]:
-                self._add_alert("CPU使用率过高", f"CPU使用率: {system['cpu_usage']}%")
+                self._send_alert(self.notifier.alert_cpu_high, system["cpu_usage"])
             if system.get("memory_usage", 0) > self.alert_thresholds["memory_usage"]:
-                self._add_alert("内存使用率过高", f"内存使用率: {system['memory_usage']}%")
+                self._send_alert(self.notifier.alert_memory_high, system["memory_usage"])
             if system.get("disk_usage", 0) > self.alert_thresholds["disk_usage"]:
-                self._add_alert("磁盘使用率过高", f"磁盘使用率: {system['disk_usage']}%")
+                self._send_alert(self.notifier.alert_disk_high, system["disk_usage"])
         
         # 检查WebSocket连接数和消息延迟
         try:
@@ -133,9 +148,9 @@ class SystemMonitor:
             avg_message_time = stats.get("avg_message_time_ms", 0)
             
             if connection_count > self.alert_thresholds["websocket_connections"]:
-                self._add_alert("WebSocket连接数过高", f"连接数: {connection_count}")
+                self._add_alert("WebSocket连接数过高", f"连接数: {connection_count}", "warning")
             if avg_message_time > self.alert_thresholds["websocket_message_delay"]:
-                self._add_alert("WebSocket消息延迟过高", f"平均延迟: {avg_message_time:.2f}ms")
+                self._add_alert("WebSocket消息延迟过高", f"平均延迟: {avg_message_time:.2f}ms", "warning")
         except Exception as e:
             logger.debug(f"检查WebSocket告警阈值失败: {e}")
         
@@ -144,25 +159,26 @@ class SystemMonitor:
             # 检查策略引擎状态
             engine_status = cache.get("service:status:tqsdk")
             if engine_status == "error":
-                self._add_alert("策略引擎连接失败", "TQSDK 连接异常，可能影响交易执行")
+                self._add_alert("策略引擎连接失败", "TQSDK 连接异常，可能影响交易执行", "error")
             
             # 检查风险度
             risk_degree_sim = cache.get("risk:degree:sim")
             if risk_degree_sim and risk_degree_sim > 90:
-                self._add_alert("模拟盘风险度过高", f"当前风险度: {risk_degree_sim}%")
+                self._add_alert("模拟盘风险度过高", f"当前风险度: {risk_degree_sim}%", "warning")
             
             risk_degree_real = cache.get("risk:degree:real")
             if risk_degree_real and risk_degree_real > 90:
-                self._add_alert("实盘风险度过高", f"当前风险度: {risk_degree_real}%")
+                self._add_alert("实盘风险度过高", f"当前风险度: {risk_degree_real}%", "error")
         except Exception as e:
             logger.debug(f"检查交易系统状态失败: {e}")
     
-    def _add_alert(self, title: str, message: str):
+    def _add_alert(self, title: str, message: str, level: str = "warning"):
         """添加告警"""
         alert = {
             "id": int(time.time() * 1000),
             "title": title,
             "message": message,
+            "level": level,
             "timestamp": datetime.now().isoformat(),
             "status": "unresolved"
         }
@@ -176,6 +192,28 @@ class SystemMonitor:
                 alerts = alerts[-100:]
             cache.set("monitor:alerts", alerts, expire=86400)
         logger.warning(f"告警: {title} - {message}")
+        
+        # 发送告警通知
+        try:
+            if self.notifier:
+                content = f"""**天行量化交易系统**
+
+**通知类型**: 系统监控告警
+**时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}
+**内容**: {message}
+
+**建议操作**:
+1. 登录系统查看详细信息
+2. 根据告警内容采取相应措施
+3. 如问题持续，请联系技术支持
+
+**服务状态**: 请及时处理，避免影响系统正常运行
+"""
+                self.notifier.send_alert(title, content, level)
+            else:
+                logger.warning("Notifier未初始化，无法发送告警通知")
+        except Exception as e:
+            logger.error(f"发送告警通知失败: {e}")
     
     def _cleanup_alerts(self):
         """清理过期告警"""
@@ -373,5 +411,26 @@ class SystemMonitor:
                     cache.set("monitor:alerts", alerts, expire=86400)
                 break
 
-# 创建全局监控实例
-monitor = SystemMonitor()
+# 全局监控实例
+# 延迟导入以避免循环导入
+monitor = None
+
+def get_monitor():
+    """获取监控实例"""
+    global monitor
+    if not monitor:
+        try:
+            from app.core.alert import notifier
+            monitor = SystemMonitor(notifier=notifier)
+        except ImportError:
+            # 如果无法导入notifier，创建无notifier的实例
+            monitor = SystemMonitor()
+    return monitor
+
+# 初始化监控实例
+try:
+    from app.core.alert import notifier
+    monitor = SystemMonitor(notifier=notifier)
+except ImportError:
+    # 如果无法导入notifier，创建无notifier的实例
+    monitor = SystemMonitor()

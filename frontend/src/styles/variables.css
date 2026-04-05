@@ -1,67 +1,124 @@
+/* 全局样式变量 */
+
 :root {
-  /* 色彩变量 */
+  /* 颜色变量 */
   --color-primary: #2563eb;
-  --color-primary-dark: #1d4ed8;
   --color-primary-light: #3b82f6;
-  --color-danger: #ef4444;
-  --color-danger-dark: #dc2626;
+  --color-primary-dark: #1d4ed8;
+  --color-primary-accent: #60a5fa;
+  --color-secondary: #64748b;
+  --color-secondary-light: #94a3b8;
+  --color-secondary-dark: #334155;
   --color-success: #10b981;
-  --color-success-dark: #059669;
   --color-warning: #f59e0b;
-  --color-warning-dark: #d97706;
+  --color-danger: #ef4444;
+  --color-info: #3b82f6;
+  
+  /* 背景颜色 */
+  --color-bg-light: #f8fafc;
   --color-bg-white: #ffffff;
-  --color-bg-light: #f5f7fa;
-  --color-bg-lighter: #f8fafc;
-  --color-text-primary: #0f172a;
-  --color-text-secondary: #334155;
-  --color-text-muted: #64748b;
+  --color-bg-dark: #1e293b;
+  --color-bg-lighter: #f1f5f9;
+  --color-bg-overlay: rgba(255, 255, 255, 0.8);
+  
+  /* 文本颜色 */
+  --color-text-primary: #1e293b;
+  --color-text-secondary: #64748b;
   --color-text-light: #94a3b8;
+  --color-text-muted: #94a3b8;
+  --color-text-white: #ffffff;
+  
+  /* 边框颜色 */
   --color-border: #e2e8f0;
+  --color-border-dark: #cbd5e1;
   --color-border-light: #f1f5f9;
   
-  /* 字体变量 */
-  --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  --font-size-xs: 11px;
-  --font-size-sm: 13px;
-  --font-size-base: 14px;
-  --font-size-md: 15px;
-  --font-size-lg: 16px;
-  --font-size-xl: 18px;
-  --font-size-2xl: 20px;
-  --font-size-3xl: 24px;
-  --font-size-4xl: 28px;
-  
-  /* 间距变量 */
-  --space-xs: 2px;
-  --space-sm: 6px;
-  --space-md: 12px;
-  --space-lg: 18px;
-  --space-xl: 24px;
-  --space-2xl: 36px;
-  --space-3xl: 28px;
-  --space-4xl: 36px;
-  
-  /* 圆角变量 */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
-  --radius-2xl: 24px;
-  --radius-full: 9999px;
-  
-  /* 阴影变量 */
+  /* 阴影 */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
   --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+  --shadow-header: 0 2px 8px rgba(0, 0, 0, 0.08);
   
-  /* 过渡变量 */
+  /* 圆角 */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-full: 9999px;
+  
+  /* 字体 */
+  --font-family: 'PingFang SC', 'Helvetica Neue', Helvetica, 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.25rem;
+  --font-size-2xl: 1.5rem;
+  
+  /* 字体权重 */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 700;
+  
+  /* 行高 */
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.75;
+  
+  /* 间距 */
+  --spacing-xs: 0.25rem;
+  --spacing-sm: 0.5rem;
+  --spacing-md: 1rem;
+  --spacing-lg: 1.5rem;
+  --spacing-xl: 2rem;
+  --spacing-2xl: 3rem;
+  
+  /* 兼容旧变量名 */
+  --space-xs: var(--spacing-xs);
+  --space-sm: var(--spacing-sm);
+  --space-md: var(--spacing-md);
+  --space-lg: var(--spacing-lg);
+  --space-xl: var(--spacing-xl);
+  --space-2xl: var(--spacing-2xl);
+  
+  /* 布局 */
+  --header-height: 48px;
+  --bottom-nav-height: 56px;
+  --bottom-nav-height-mobile: 64px;
+  
+  /* 安全区域 */
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-inset-left: env(safe-area-inset-left, 0px);
+  --safe-area-inset-right: env(safe-area-inset-right, 0px);
+  
+  /* 过渡动画 */
   --transition-fast: 0.15s ease;
-  --transition-normal: 0.2s ease;
-  --transition-slow: 0.3s ease;
+  --transition-normal: 0.3s ease;
+  --transition-slow: 0.5s ease;
   
-  /* 高度变量 */
-  --header-height: 60px;
-  --bottom-nav-height: 60px;
-  --bottom-nav-height-mobile: 56px;
+  /* Z-index */
+  --z-index-dropdown: 1000;
+  --z-index-sticky: 1020;
+  --z-index-fixed: 1030;
+  --z-index-modal-backdrop: 1040;
+  --z-index-modal: 1050;
+  --z-index-popover: 1060;
+  --z-index-tooltip: 1070;
+}
+
+/* 暗色模式变量 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg-light: #1e293b;
+    --color-bg-white: #334155;
+    --color-bg-dark: #0f172a;
+    --color-text-primary: #f1f5f9;
+    --color-text-secondary: #cbd5e1;
+    --color-text-light: #94a3b8;
+    --color-border: #334155;
+    --color-border-dark: #475569;
+    --color-border-light: #1e293b;
+  }
 }
