@@ -13,7 +13,7 @@ def test_health(client):
 
 
 def test_login_success(client):
-    r = client.post("/api/auth/login", json={"username": "alex", "password": "123456"})
+    r = client.post("/api/auth/login", json={"username": "admin", "password": "Aimbobox00!?"})
     assert r.status_code == 200
     data = r.json()
     assert data["code"] == 0
@@ -21,7 +21,7 @@ def test_login_success(client):
 
 
 def test_login_fail(client):
-    r = client.post("/api/auth/login", json={"username": "alex", "password": "wrong12"})
+    r = client.post("/api/auth/login", json={"username": "admin", "password": "wrong12"})
     assert r.status_code == 200
     assert r.json().get("code") == 1003
 
@@ -41,7 +41,7 @@ def test_put_strategies(client, token):
             "symbols": [{"code": "rb2605", "market": "future", "liquidity": 1.0, "trend": 1.0, "volatility": 1.0, "enabled": True}],
             "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000},
         },
-        "password": "123456",
+        "password": "Aimbobox00!?",
     }
     r = client.put("/api/strategies", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
@@ -54,7 +54,7 @@ def test_put_strategies_invalid_symbol(client, token):
             "symbols": [{"code": "invalid", "market": "future", "liquidity": 1.0, "trend": 1.0, "volatility": 1.0, "enabled": True}],
             "risk": {"max_position_per_symbol": 10, "daily_loss_limit": 5000},
         },
-        "password": "123456",
+        "password": "Aimbobox00!?",
     }
     r = client.put("/api/strategies", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
@@ -69,7 +69,7 @@ def test_post_backtest(client, token):
             "start_date": "2025-01-01",
             "end_date": "2025-01-10",
             "initial_capital": 100000,
-            "password": "123456",
+            "password": "Aimbobox00!?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -88,7 +88,7 @@ def test_get_backtest(client, token):
             "start_date": "2025-01-01",
             "end_date": "2025-01-10",
             "initial_capital": 100000,
-            "password": "123456",
+            "password": "Aimbobox00!?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -121,30 +121,30 @@ def test_get_positions(client, token):
 
 def test_strategy_start_stop(client, token):
     # 启动策略
-    r_start = client.post("/api/strategies/start-all", json={"password": "123456"}, headers={"Authorization": f"Bearer {token}"})
+    r_start = client.post("/api/strategies/start-all", json={"password": "Aimbobox00!?"}, headers={"Authorization": f"Bearer {token}"})
     assert r_start.status_code == 200
     assert r_start.json()["code"] == 0
     
     # 暂停策略
-    r_pause = client.post("/api/strategies/pause-all", json={"password": "123456"}, headers={"Authorization": f"Bearer {token}"})
+    r_pause = client.post("/api/strategies/pause-all", json={"password": "Aimbobox00!?"}, headers={"Authorization": f"Bearer {token}"})
     assert r_pause.status_code == 200
     assert r_pause.json()["code"] == 0
 
 
 def test_change_password(client, token):
     # 尝试修改密码
-    r = client.put("/api/auth/password", json={"password": "123456", "old_pwd": "123456", "new_pwd": "newpassword123"}, headers={"Authorization": f"Bearer {token}"})
+    r = client.put("/api/auth/password", json={"password": "Aimbobox00!?", "old_pwd": "Aimbobox00!?", "new_pwd": "newpassword123"}, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
     assert r.json()["code"] == 0
     
     # 用新密码登录
-    r_login = client.post("/api/auth/login", json={"username": "alex", "password": "newpassword123"})
+    r_login = client.post("/api/auth/login", json={"username": "admin", "password": "newpassword123"})
     assert r_login.status_code == 200
     assert r_login.json()["code"] == 0
     assert "token" in (r_login.json().get("data") or {})
     
     # 改回原密码
-    r_revert = client.put("/api/auth/password", json={"password": "newpassword123", "old_pwd": "newpassword123", "new_pwd": "123456"}, headers={"Authorization": f"Bearer {r_login.json()["data"]["token"]}"})
+    r_revert = client.put("/api/auth/password", json={"password": "newpassword123", "old_pwd": "newpassword123", "new_pwd": "Aimbobox00!?"}, headers={"Authorization": f"Bearer {r_login.json()["data"]["token"]}"})
     assert r_revert.status_code == 200
     assert r_revert.json()["code"] == 0
 
@@ -161,7 +161,7 @@ def test_stock_account_management(client, token):
         "password": "Aimbobox00!?",
         "broker_id": "720200",
         "mode": "sim",
-        "login_pwd": "123456"
+        "login_pwd": "Aimbobox00!?"
     }
     r_put = client.put("/api/account/stock", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert r_put.status_code == 200
@@ -180,7 +180,8 @@ def test_stock_account_test_connection(client, token):
     # 测试股票账户连接
     payload = {
         "account_id": "12345678",
-        "password": "Aimbobox00!?"
+        "password": "Aimbobox00!?",
+        "broker_id": "720200"
     }
     r = client.post("/api/account/stock/test", json=payload, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200
@@ -196,7 +197,7 @@ def test_stock_backtest(client, token):
             "start_date": "2025-01-01",
             "end_date": "2025-01-10",
             "initial_capital": 100000,
-            "password": "123456",
+            "password": "Aimbobox00!?",
         },
         headers={"Authorization": f"Bearer {token}"},
     )

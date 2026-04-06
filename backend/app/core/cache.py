@@ -107,13 +107,20 @@ class RedisCache:
         """清理过期的内存缓存"""
         current_time = time.time()
         keys_to_delete = [
-            key for key, expire_time in self._memory_cache_expiry.items()
+            key for key, expire_time in list(self._memory_cache_expiry.items())
             if expire_time < current_time
         ]
-        for key in keys_to_delete:
-            del self._memory_cache[key]
-            del self._memory_cache_expiry[key]
-            self._memory_cache_access.pop(key, None)
+        
+        if keys_to_delete:
+            with self._lock:
+                for key in keys_to_delete:
+                    if key in self._memory_cache:
+                        del self._memory_cache[key]
+                    if key in self._memory_cache_expiry:
+                        del self._memory_cache_expiry[key]
+                    if key in self._memory_cache_access:
+                        del self._memory_cache_access[key]
+                logger.debug(f"清理了 {len(keys_to_delete)} 个过期缓存")
     
     def _evict_lru_if_needed(self):
         """LRU 淘汰：当缓存接近最大条目数时，淘汰最久未使用的条目"""
@@ -123,19 +130,28 @@ class RedisCache:
             self._clean_expired_memory_cache()
             
             if len(self._memory_cache) >= eviction_threshold:
-                sorted_keys = sorted(
-                    self._memory_cache_access.keys(),
-                    key=lambda k: self._memory_cache_access.get(k, 0)
-                )
+                # 获取所有缓存键的访问时间
+                key_access = {}
+                for key in list(self._memory_cache.keys()):
+                    key_access[key] = self._memory_cache_access.get(key, 0)
+                
+                # 按访问时间排序
+                sorted_keys = sorted(key_access.keys(), key=lambda k: key_access[k])
+                
                 # 淘汰到最大容量的60%，为新数据留出空间
                 target_size = int(self._max_memory_cache_size * 0.6)
                 evict_count = len(self._memory_cache) - target_size
                 if evict_count > 0:
-                    for key in sorted_keys[:evict_count]:
-                        self._memory_cache.pop(key, None)
-                        self._memory_cache_expiry.pop(key, None)
-                        self._memory_cache_access.pop(key, None)
-                    logger.debug(f"LRU 淘汰 {evict_count} 条缓存，当前缓存大小: {len(self._memory_cache)}")
+                    evicted = 0
+                    for key in sorted_keys:
+                        if evicted >= evict_count:
+                            break
+                        if key in self._memory_cache:
+                            del self._memory_cache[key]
+                            self._memory_cache_expiry.pop(key, None)
+                            self._memory_cache_access.pop(key, None)
+                            evicted += 1
+                    logger.debug(f"LRU 淘汰 {evicted} 条缓存，当前缓存大小: {len(self._memory_cache)}")
     
     def get(self, key: str) -> Optional[Any]:
         """获取缓存值"""

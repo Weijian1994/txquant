@@ -2130,12 +2130,7 @@ input:checked:active + .slider:before {
 
 /* 复选框 */
 input[type="checkbox"] {
-  accent-color: var(--color-primary);
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all var(--transition-normal);
+  margin-right: 8px;
 }
 
 input[type="checkbox"]:hover {
@@ -2273,28 +2268,6 @@ input:checked + .slider:before {
   /* Fix checkbox */
   input[type="checkbox"] {
     -webkit-appearance: none;
-    background-color: white;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    width: 20px;
-    height: 20px;
-    position: relative;
-  }
-  
-  input[type="checkbox"]:checked {
-    background-color: var(--color-primary);
-    border-color: var(--color-primary);
-  }
-  
-  input[type="checkbox"]:checked::after {
-    content: '✓';
-    position: absolute;
-    color: white;
-    font-size: 14px;
-    font-weight: bold;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
   }
 }
 

@@ -2040,28 +2040,6 @@ function formatTime(date: Date) {
   /* Fix input fields on Safari */
   input[type="checkbox"] {
     -webkit-appearance: none;
-    background-color: white;
-    border: 1px solid #e2e8f0;
-    border-radius: 4px;
-    width: 20px;
-    height: 20px;
-    position: relative;
-  }
-  
-  input[type="checkbox"]:checked {
-    background-color: #2563eb;
-    border-color: #2563eb;
-  }
-  
-  input[type="checkbox"]:checked::after {
-    content: '✓';
-    position: absolute;
-    color: white;
-    font-size: 14px;
-    font-weight: bold;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
   }
   
   /* Improve button tap area */

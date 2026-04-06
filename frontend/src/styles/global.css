@@ -66,6 +66,52 @@ input:focus, textarea:focus, select:focus {
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
 }
 
+/* 复选框样式 */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  background-color: white;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  width: 16px;
+  height: 16px;
+  position: relative;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  padding: 0;
+}
+
+input[type="checkbox"]:checked {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+input[type="checkbox"]:checked::after {
+  content: '✓';
+  position: absolute;
+  color: white;
+  font-size: 12px;
+  font-weight: bold;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+input[type="checkbox"]:hover {
+  border-color: var(--color-primary);
+}
+
+/* 大尺寸复选框 */
+input[type="checkbox"].checkbox-lg {
+  width: 20px;
+  height: 20px;
+}
+
+input[type="checkbox"].checkbox-lg:checked::after {
+  font-size: 14px;
+}
+
 /* 滚动条样式 */
 ::-webkit-scrollbar {
   width: 6px;

@@ -297,10 +297,7 @@ onMounted(() => {
 }
 
 .remember-me input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
   margin-right: 8px;
-  accent-color: var(--color-primary);
 }
 
 .remember-me label {

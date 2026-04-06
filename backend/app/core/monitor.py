@@ -73,46 +73,116 @@ class SystemMonitor:
                 self._cleanup_alerts()
             except Exception as e:
                 logger.error(f"监控循环错误: {e}")
-            time.sleep(60)  # 每分钟收集一次
+                # 异常后直接进入finally块，由finally统一处理休眠
+            finally:
+                # 确保每次循环都有适当的休眠
+                time.sleep(60)  # 每分钟收集一次
     
     def _collect_system_metrics(self):
         """收集系统资源使用情况（非阻塞模式）"""
         try:
+            # 初始化默认值
+            cpu_usage = 0
+            memory_usage = 0
+            memory_total = 0
+            memory_used = 0
+            disk_usage = 0
+            connections = 0
+            
             # CPU使用率 - 非阻塞模式（interval=None）
             # 第一次调用会返回0，因为需要基准数据，后续调用会返回差值
-            cpu_usage = psutil.cpu_percent(interval=None)
-            
-            # 如果返回0，可能是第一次调用，尝试获取上次的值
-            if cpu_usage == 0 and "system" in self.metrics:
-                cpu_usage = self.metrics["system"].get("cpu_usage", 0)
+            try:
+                cpu_usage = psutil.cpu_percent(interval=None)
+                # 如果返回0，可能是第一次调用，尝试获取上次的值
+                if cpu_usage == 0 and "system" in self.metrics:
+                    cpu_usage = self.metrics["system"].get("cpu_usage", 0)
+            except Exception as e:
+                logger.debug(f"获取CPU使用率失败: {e}")
+                # 使用上次的值
+                if "system" in self.metrics:
+                    cpu_usage = self.metrics["system"].get("cpu_usage", 0)
             
             # 内存使用率
-            memory = psutil.virtual_memory()
-            memory_usage = memory.percent
+            try:
+                memory = psutil.virtual_memory()
+                memory_usage = memory.percent
+                memory_total = memory.total / (1024 * 1024 * 1024)  # GB
+                memory_used = memory.used / (1024 * 1024 * 1024)  # GB
+            except Exception as e:
+                logger.debug(f"获取内存使用率失败: {e}")
+                # 使用上次的值
+                if "system" in self.metrics:
+                    memory_usage = self.metrics["system"].get("memory_usage", 0)
+                    memory_total = self.metrics["system"].get("memory_total", 0)
+                    memory_used = self.metrics["system"].get("memory_used", 0)
             
             # 磁盘使用率
-            disk = psutil.disk_usage('/')
-            disk_usage = disk.percent
+            try:
+                disk = psutil.disk_usage('/')
+                disk_usage = disk.percent
+            except Exception as e:
+                logger.debug(f"获取磁盘使用率失败: {e}")
+                # 使用上次的值
+                if "system" in self.metrics:
+                    disk_usage = self.metrics["system"].get("disk_usage", 0)
             
             # 网络连接数（限制数量，避免过多时影响性能）
             try:
                 connections = len(psutil.net_connections(kind='inet'))
-            except:
-                connections = 0
+            except Exception as e:
+                logger.debug(f"获取网络连接数失败: {e}")
+                # 使用默认值0
+            
+            # 获取当前时间
+            current_time = datetime.now()
+            
+            # 验证数据有效性
+            cpu_usage = max(0, min(100, cpu_usage))
+            memory_usage = max(0, min(100, memory_usage))
+            disk_usage = max(0, min(100, disk_usage))
             
             self.metrics["system"] = {
                 "cpu_usage": cpu_usage,
                 "memory_usage": memory_usage,
+                "memory_total": round(memory_total, 2),
+                "memory_used": round(memory_used, 2),
                 "disk_usage": disk_usage,
                 "connections": connections,
-                "timestamp": datetime.now().isoformat()
+                "timestamp": current_time.isoformat(),
+                "time_str": current_time.strftime('%Y-%m-%d %H:%M:%S')
             }
             
             # 缓存系统指标
             if cache:
-                cache.set("monitor:system", self.metrics["system"], expire=3600)
+                try:
+                    cache.set("monitor:system", self.metrics["system"], expire=3600)
+                    
+                    # 存储内存使用趋势（最近10个点）
+                    memory_trend = cache.get("monitor:memory_trend") or []
+                    memory_trend.append({
+                        "usage": memory_usage,
+                        "timestamp": current_time.isoformat()
+                    })
+                    # 只保留最近10个点
+                    if len(memory_trend) > 10:
+                        memory_trend = memory_trend[-10:]
+                    cache.set("monitor:memory_trend", memory_trend, expire=3600)
+                except Exception as e:
+                    logger.debug(f"缓存系统指标失败: {e}")
         except Exception as e:
             logger.error(f"收集系统指标失败: {e}")
+            # 确保metrics有默认值
+            if "system" not in self.metrics:
+                self.metrics["system"] = {
+                    "cpu_usage": 0,
+                    "memory_usage": 0,
+                    "memory_total": 0,
+                    "memory_used": 0,
+                    "disk_usage": 0,
+                    "connections": 0,
+                    "timestamp": datetime.now().isoformat(),
+                    "time_str": datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+                }
     
     def _send_alert(self, alert_func, *args, **kwargs):
         """发送告警的通用方法，处理notifier检查和异常处理"""
@@ -133,12 +203,26 @@ class SystemMonitor:
         # 检查系统资源使用情况
         if "system" in self.metrics:
             system = self.metrics["system"]
-            if system.get("cpu_usage", 0) > self.alert_thresholds["cpu_usage"]:
-                self._send_alert(self.notifier.alert_cpu_high, system["cpu_usage"])
-            if system.get("memory_usage", 0) > self.alert_thresholds["memory_usage"]:
-                self._send_alert(self.notifier.alert_memory_high, system["memory_usage"])
-            if system.get("disk_usage", 0) > self.alert_thresholds["disk_usage"]:
-                self._send_alert(self.notifier.alert_disk_high, system["disk_usage"])
+            try:
+                cpu_usage = system.get("cpu_usage", 0)
+                if cpu_usage > self.alert_thresholds["cpu_usage"]:
+                    self._send_alert(self.notifier.alert_cpu_high, cpu_usage)
+            except Exception as e:
+                logger.debug(f"检查CPU告警阈值失败: {e}")
+            
+            try:
+                memory_usage = system.get("memory_usage", 0)
+                if memory_usage > self.alert_thresholds["memory_usage"]:
+                    self._send_alert(self.notifier.alert_memory_high, memory_usage)
+            except Exception as e:
+                logger.debug(f"检查内存告警阈值失败: {e}")
+            
+            try:
+                disk_usage = system.get("disk_usage", 0)
+                if disk_usage > self.alert_thresholds["disk_usage"]:
+                    self._send_alert(self.notifier.alert_disk_high, disk_usage)
+            except Exception as e:
+                logger.debug(f"检查磁盘告警阈值失败: {e}")
         
         # 检查WebSocket连接数和消息延迟
         try:

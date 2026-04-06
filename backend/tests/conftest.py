@@ -35,9 +35,9 @@ def client():
     # 确保测试数据库包含初始测试用户
     db = SessionLocal()
     try:
-        user = db.query(User).filter(User.username == "alex").first()
+        user = db.query(User).filter(User.username == "admin").first()
         if not user:
-            db.add(User(username="alex", password_hash=get_password_hash("123456")))
+            db.add(User(username="admin", password_hash=get_password_hash("Aimbobox00!?")))
             db.commit()
     finally:
         db.close()
@@ -49,7 +49,7 @@ def client():
 @pytest.fixture
 def token(client):
     """登录获取 token，供需认证的接口使用。"""
-    r = client.post("/api/auth/login", json={"username": "alex", "password": "123456"})
+    r = client.post("/api/auth/login", json={"username": "admin", "password": "Aimbobox00!?"})
     assert r.status_code == 200
     data = r.json()
     assert data.get("code") == 0 and data.get("data", {}).get("token")

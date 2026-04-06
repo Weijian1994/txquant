@@ -253,6 +253,22 @@ class AlertNotifier:
         if not self._should_alert("memory_high"):
             return
         
+        # 获取内存使用趋势
+        memory_trend = []
+        try:
+            from app.core.cache import cache
+            if cache:
+                memory_trend = cache.get("monitor:memory_trend") or []
+        except Exception:
+            pass
+        
+        # 构建趋势信息
+        trend_info = ""
+        if memory_trend:
+            trend_info = "\n**内存使用趋势**: "
+            for i, point in enumerate(memory_trend[-5:], 1):
+                trend_info += f"{point['usage']:.1f}% "
+        
         title = "系统通知：内存使用率过高"
         content = f"""**天行量化交易系统**
 
@@ -260,6 +276,7 @@ class AlertNotifier:
 **时间**: {self._get_current_time()}
 **内容**: 内存使用率过高
 **当前使用率**: {usage:.1f}%
+{trend_info}
 **影响**: 系统可能出现内存不足，导致服务崩溃
 
 **建议操作**:
@@ -267,6 +284,7 @@ class AlertNotifier:
 2. 考虑增加服务器内存
 3. 优化代码，减少内存占用
 4. 清理临时文件和缓存
+5. 检查是否有异常进程占用过多内存
 
 **服务状态**: 系统可能不稳定，有崩溃风险
 """
