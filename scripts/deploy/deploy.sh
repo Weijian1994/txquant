@@ -35,7 +35,7 @@ docker build -t txquant-frontend .
 # 停止并删除旧容器
 echo "停止旧容器..."
 docker stop txquant-api txquant-frontend txquant-nginx 2>/dev/null || true
-docker rm txquant-api txquant-frontend txquant-nginx 2>/dev/null || true
+docker rm -f txquant-api txquant-frontend txquant-nginx 2>/dev/null || true
 
 # 创建网络
 echo "创建Docker网络..."
@@ -73,6 +73,7 @@ docker run -d \
   -p 80:80 \
   -p 443:443 \
   -v /home/ubuntu/txquant/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro \
+  -v /home/ubuntu/txquant/ssl:/etc/letsencrypt:ro \
   nginx:alpine
 
 echo ""

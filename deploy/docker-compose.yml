@@ -40,7 +40,6 @@ services:
       - "443:443"
     volumes:
       - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - frontend-static:/usr/share/nginx/html:ro
       - ../ssl:/etc/letsencrypt:ro
     depends_on:
       - fastapi
@@ -48,4 +47,3 @@ services:
 
 volumes:
   txquant-data:
-  frontend-static:

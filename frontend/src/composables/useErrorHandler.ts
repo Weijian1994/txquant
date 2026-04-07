@@ -14,8 +14,24 @@ export function handleError(err: ApiError, defaultMessage: string = '操作失�
   // 处理网络错误
   if (err.response) {
     // 服务器返回错误
-    const data = err.response.data
+    let data = err.response.data
     const status = err.response.status
+    
+    // 检查data是否为字符串，如果是，尝试解析为JSON
+    if (typeof data === 'string') {
+      try {
+        data = JSON.parse(data)
+      } catch (e) {
+        // 如果不是有效的JSON，直接使用字符串作为错误消息
+        errorMessage = data
+        showToast({
+          message: errorMessage,
+          type: 'fail',
+          duration: 3000
+        })
+        return errorMessage
+      }
+    }
     
     // 获取错误码和错误消息
     const code = data?.code ?? data?.detail?.code

@@ -137,7 +137,18 @@ self.addEventListener('push', (event) => {
     // 处理推送数据
     let data;
     try {
-      data = event.data.json();
+      // 首先检查是否有数据
+      if (!event.data) {
+        data = { title: '天行量化', body: '您有新的消息' };
+      } else {
+        // 尝试解析为JSON
+        try {
+          data = event.data.json();
+        } catch (e) {
+          // 如果不是 JSON 格式，使用默认数据
+          data = { title: '天行量化', body: '您有新的消息' };
+        }
+      }
     } catch (e) {
       // 如果不是 JSON 格式，使用默认数据
       data = { title: '天行量化', body: '您有新的消息' };

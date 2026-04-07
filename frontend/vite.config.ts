@@ -78,8 +78,8 @@ export default defineConfig({
         assetFileNames: 'assets/[name].[hash].[ext]',
       },
     },
-    // 输出到 backend/static 目录
-    outDir: '../backend/static',
+    // 输出到 dist 目录
+    outDir: 'dist',
     // 启用CSS提取
     cssCodeSplit: true,
     // 启用sourcemap
