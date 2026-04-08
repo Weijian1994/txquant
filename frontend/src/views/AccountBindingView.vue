@@ -19,6 +19,7 @@ const { isLoading, showLoading, hideLoading, withLoading } = useLoading()
 // 期货账户
 const futureAccountId = ref('')
 const futurePassword = ref('')
+const futureCompany = ref('')
 const ctpAppId = ref('')
 const ctpAuthCode = ref('')
 const futureTestResult = ref('')
@@ -105,6 +106,7 @@ async function loadAccountData() {
       const futureRes = await getAccountFuture()
       if (futureRes.data.code === 0 && futureRes.data.data) {
         futureAccountId.value = futureRes.data.data.account_id || ''
+        futureCompany.value = futureRes.data.data.future_company || ''
         ctpAppId.value = futureRes.data.data.ctp_app_id || ''
         ctpAuthCode.value = futureRes.data.data.ctp_auth_code || ''
       } else {
@@ -131,12 +133,12 @@ async function testConnection(type: 'future' | 'stock') {
     try {
       await withLoading(async () => {
         futureTestResult.value = ''
-        const r = await testAccountFuture(futureAccountId.value, futurePassword.value, 'real', ctpAppId.value, ctpAuthCode.value)
+        const r = await testAccountFuture(futureAccountId.value, futurePassword.value, 'real', ctpAppId.value, ctpAuthCode.value, futureCompany.value)
         futureTestResult.value = r.data.data?.connected ? 'success' : 'error'
         if (r.data.data?.connected) {
           showToast('连接成功')
         } else {
-          showToast('连接失败，请检查账号密码')
+          showToast(r.data.msg || '连接失败，请检查账号密码')
         }
       }, { message: '测试连接中...' })
     } catch (error) {
@@ -172,15 +174,6 @@ function save(type: 'future' | 'stock') {
     }
     if (!futurePassword.value.trim()) {
       showToast('请输入交易密码')
-      return
-    }
-    // 验证CTP字段
-    if (!ctpAppId.value.trim()) {
-      showToast('请输入CTP App ID')
-      return
-    }
-    if (!ctpAuthCode.value.trim()) {
-      showToast('请输入Auth Code')
       return
     }
     // 验证资金账号格式（数字）
@@ -221,6 +214,7 @@ async function onPwdConfirm(login_pwd: string) {
           ctp_auth_code: ctpAuthCode.value,
           mode: 'real',
           login_pwd,
+          future_company: futureCompany.value,
         })
         if (r.data.code === 0) {
           showToast('操作成功')
@@ -299,6 +293,10 @@ async function onPwdConfirm(login_pwd: string) {
     <div class="account-title">期货账户</div>
     <div class="card">
       <div class="modal-field">
+        <div class="modal-label">期货公司</div>
+        <input v-model="futureCompany" class="modal-input" placeholder="请输入期货公司，如：徽商期货" />
+      </div>
+      <div class="modal-field">
         <div class="modal-label">资金账号</div>
         <input v-model="futureAccountId" class="modal-input" :class="{ 'input-error': showFutureAccountIdError }" placeholder="请输入资金账号" @blur="futureAccountIdTouched = true" />
         <p v-if="showFutureAccountIdError" class="error-message">{{ futureAccountIdError }}</p>
@@ -310,14 +308,6 @@ async function onPwdConfirm(login_pwd: string) {
           <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🙉' : '🙈' }}</span>
         </div>
         <p v-if="showFuturePasswordError" class="error-message">{{ futurePasswordError }}</p>
-      </div>
-      <div class="modal-field">
-        <div class="modal-label">CTP App ID</div>
-        <input v-model="ctpAppId" class="modal-input" placeholder="ctp_001" />
-      </div>
-      <div class="modal-field">
-        <div class="modal-label">Auth Code</div>
-        <input v-model="ctpAuthCode" class="modal-input" placeholder="auth_xxx" />
       </div>
       <div style="display: flex; align-items: center; gap: 12px;">
           <button class="btn-connect" @click="testConnection('future')">
@@ -332,6 +322,7 @@ async function onPwdConfirm(login_pwd: string) {
             <span>{{ futureTestResult === 'success' ? '连接成功' : '连接失败' }}</span>
           </div>
         </div>
+      <div class="info-text">使用天勤量化（TQSDK）进行交易，无需CTP参数</div>
     </div>
 
     <PasswordConfirmDialog

@@ -146,7 +146,7 @@ onMounted(() => {
 /* 登录页面 */
 .login-page {
   height: 100%;
-  background: #ffffff;
+  background: #f8fafc;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -155,29 +155,32 @@ onMounted(() => {
   overflow: hidden;
   position: relative;
   box-sizing: border-box;
-  padding: 0 20px;
+  padding: 0 24px;
   margin: 0;
 }
 
 .login-content {
   width: 100%;
-  max-width: 400px;
+  max-width: 360px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px;
+  padding: 32px 24px;
   box-sizing: border-box;
+  background: #ffffff;
+  border-radius: 20px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
 }
 
 .login-header {
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: 32px;
   width: 100%;
 }
 
 .login-title {
-  font-size: 40px;
-  font-weight: 800;
+  font-size: 28px;
+  font-weight: 700;
   background: linear-gradient(145deg, #1e3a8a, #2563eb);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -188,10 +191,11 @@ onMounted(() => {
 }
 
 .login-subtitle {
-  color: #475569;
-  font-weight: 500;
-  font-size: 16px;
+  color: #64748b;
+  font-weight: 400;
+  font-size: 14px;
   margin: 0;
+  line-height: 1.4;
 }
 
 .login-form {
@@ -202,31 +206,34 @@ onMounted(() => {
 }
 
 .form-field {
-  margin-bottom: 24px;
+  margin-bottom: 20px;
   width: 100%;
 }
 
 .field-label {
-  font-size: 14px;
+  font-size: 13px;
   color: #475569;
-  margin-bottom: 8px;
-  font-weight: 600;
+  margin-bottom: 6px;
+  font-weight: 500;
   display: block;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
 
 .form-input {
   width: 100%;
-  padding: 16px 20px;
+  padding: 12px 16px;
   border: 1px solid #e2e8f0;
-  border-radius: 24px;
-  font-size: 16px;
+  border-radius: 16px;
+  font-size: 15px;
   background: #ffffff;
   transition: border-color 0.2s, box-shadow 0.2s;
-  box-shadow: inset 0 2px 4px rgba(0,0,0,0.02);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,0.02);
   -webkit-appearance: none;
   -moz-appearance: none;
   appearance: none;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.5;
 }
 
 .form-input:focus {
@@ -243,15 +250,15 @@ onMounted(() => {
 
 .password-wrapper input {
   width: 100%;
-  padding-right: 60px;
+  padding-right: 50px;
 }
 
 .eye-icon {
   position: absolute;
-  right: 20px;
+  right: 16px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 20px;
+  font-size: 18px;
   color: #64748b;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -311,18 +318,19 @@ onMounted(() => {
 .login-button {
   background: var(--color-primary);
   color: white;
-  padding: 16px 32px;
-  border-radius: 44px;
+  padding: 12px 24px;
+  border-radius: 16px;
   text-align: center;
   font-weight: 600;
-  font-size: 17px;
+  font-size: 16px;
   width: 100%;
   border: none;
   cursor: pointer;
-  box-shadow: 0 8px 20px -8px rgba(37, 99, 235, 0.5);
+  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.4);
   transition: all 0.15s ease;
   -webkit-tap-highlight-color: transparent;
   margin-top: 8px;
+  line-height: 1.5;
 }
 
 .login-button:active {

@@ -143,12 +143,13 @@ async def get_future_account(
     row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
     if not row:
         logger.debug(f"No future account found for user {user.id}, returning default")
-        data = {"account_id": "", "ctp_app_id": None, "ctp_auth_code": None, "mode": "sim"}
+        data = {"account_id": "", "future_company": None, "ctp_app_id": None, "ctp_auth_code": None, "mode": "sim"}
         # 缓存1小时
         cache.set(cache_key, data, expire=3600)
         return ApiResponse(code=0, msg="success", data=data)
     data = {
         "account_id": row.account_id,
+        "future_company": row.future_company,
         "ctp_app_id": row.ctp_app_id,
         "ctp_auth_code": row.ctp_auth_code,
         "mode": row.mode.value,
@@ -181,18 +182,20 @@ async def put_future_account(
         if not row:
             logger.debug(f"Creating new future account for user {user.id}")
             row = FutureAccount(
-                user_id=user.id,
-                account_id=body.account_id,
-                password_encrypted=encrypted,
-                ctp_app_id=body.ctp_app_id,
-                ctp_auth_code=body.ctp_auth_code,
-                mode=FutureMode(body.mode) if body.mode in ("sim", "real") else FutureMode.sim,
-            )
+                    user_id=user.id,
+                    account_id=body.account_id,
+                    password_encrypted=encrypted,
+                    future_company=body.future_company,
+                    ctp_app_id=body.ctp_app_id,
+                    ctp_auth_code=body.ctp_auth_code,
+                    mode=FutureMode(body.mode) if body.mode in ("sim", "real") else FutureMode.sim,
+                )
             db.add(row)
         else:
             logger.debug(f"Updating existing future account for user {user.id}")
             row.account_id = body.account_id
             row.password_encrypted = encrypted
+            row.future_company = body.future_company
             row.ctp_app_id = body.ctp_app_id
             row.ctp_auth_code = body.ctp_auth_code
             row.mode = FutureMode(body.mode) if body.mode in ("sim", "real") else FutureMode.sim
@@ -222,12 +225,12 @@ def test_future_account(body: FutureAccountTestRequest):
             return ApiResponse(code=1005, msg="执行器不可用", data={"connected": False})
         
         # 记录CTP参数（供未来扩展使用）
-        logger.debug(f"测试连接CTP参数 - App ID: {body.ctp_app_id}, Auth Code: {body.ctp_auth_code}")
+        logger.debug(f"测试连接CTP参数 - App ID: {body.ctp_app_id}, Auth Code: {body.ctp_auth_code}, Future Company: {body.future_company}")
         
         executor = get_executor()
         try:
-            logger.debug(f"Connecting to future account: {body.account_id}, mode: {body.mode}")
-            connected = executor.connect(body.account_id, body.password, is_sim=(body.mode == "sim"))
+            logger.debug(f"Connecting to future account: {body.account_id}, mode: {body.mode}, company: {body.future_company}")
+            connected = executor.connect(body.account_id, body.password, is_sim=(body.mode == "sim"), future_company=body.future_company)
             if connected:
                 logger.debug(f"Successfully connected to future account: {body.account_id}")
                 try:

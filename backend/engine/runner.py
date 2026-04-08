@@ -42,7 +42,7 @@ from strategy import TradingSystem
 logger = logging.getLogger(__name__)
 
 try:
-    from tqsdk import TqApi, TqAuth
+    from tqsdk import TqApi, TqAuth, TqAccount
     TQSDK_AVAILABLE = True
 except ImportError:
     TQSDK_AVAILABLE = False

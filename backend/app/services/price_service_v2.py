@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # 尝试导入 TQSDK
 try:
-    from tqsdk import TqApi, TqAuth
+    from tqsdk import TqApi, TqAuth, TqAccount
     TQSDK_AVAILABLE = True
 except ImportError:
     TQSDK_AVAILABLE = False
@@ -240,19 +240,57 @@ class PriceServiceV2:
             
         try:
             from app.config import settings
-            account_id = settings.future_sim_account_id
-            password = settings.future_sim_password
             
-            if account_id and password:
+            # 优先使用实盘配置
+            tq_auth_username = settings.tq_auth_username
+            tq_auth_password = settings.tq_auth_password
+            tq_future_company = settings.tq_future_company
+            future_account_id = settings.future_sim_account_id
+            future_password = settings.future_sim_password
+            
+            if tq_auth_username and tq_auth_password and future_account_id and future_password:
+                # 使用 TqAccount 进行实盘交易
                 start_time = time.time()
-                logger.info(f"正在初始化 TQSDK 价格服务 (账号: {account_id})...")
+                logger.info(f"正在初始化 TQSDK 实盘价格服务 (期货公司: {tq_future_company}, 账号: {future_account_id})...")
                 cache.set("service:status:tqsdk", "connecting", expire=30)
                 
                 try:
                     import os
-                    os.environ['HTTP_PROXY'] = ''; os.environ['HTTPS_PROXY'] = ''
+                    os.environ['HTTP_PROXY'] = ''
+                    os.environ['HTTPS_PROXY'] = ''
                     
-                    self._tqauth = TqAuth(account_id, password)
+                    # 创建 TqAccount 和 TqAuth
+                    tq_account = TqAccount(tq_future_company, future_account_id, future_password)
+                    tq_auth = TqAuth(tq_auth_username, tq_auth_password)
+                    
+                    # 显式指定 web_gui=False 避免弹出浏览器
+                    self._tqapi = TqApi(tq_account, auth=tq_auth, web_gui=False)
+                    
+                    # 立即获取一次更新，确保连接建立
+                    self._tqapi.wait_update(deadline=time.time() + 5)
+                    
+                    cache.set("service:status:tqsdk", "connected", expire=30)
+                    logger.info(f"TQSDK 实盘价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
+                except Exception as e:
+                    logger.error(f"TQSDK 实盘认证初始化失败: {e}")
+                    cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
+                    if self._tqapi:
+                        try: self._tqapi.close()
+                        except: pass
+                        self._tqapi = None
+                    return False
+            elif future_account_id and future_password:
+                # 使用 TqAuth 进行模拟交易
+                start_time = time.time()
+                logger.info(f"正在初始化 TQSDK 模拟价格服务 (账号: {future_account_id})...")
+                cache.set("service:status:tqsdk", "connecting", expire=30)
+                
+                try:
+                    import os
+                    os.environ['HTTP_PROXY'] = ''
+                    os.environ['HTTPS_PROXY'] = ''
+                    
+                    self._tqauth = TqAuth(future_account_id, future_password)
                     # 显式指定 web_gui=False 避免弹出浏览器
                     self._tqapi = TqApi(auth=self._tqauth, web_gui=False)
                     
@@ -260,9 +298,9 @@ class PriceServiceV2:
                     self._tqapi.wait_update(deadline=time.time() + 5)
                     
                     cache.set("service:status:tqsdk", "connected", expire=30)
-                    logger.info(f"TQSDK 价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
+                    logger.info(f"TQSDK 模拟价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
                 except Exception as e:
-                    logger.error(f"TQSDK 认证初始化失败: {e}")
+                    logger.error(f"TQSDK 模拟认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
                         try: self._tqapi.close()
@@ -270,7 +308,7 @@ class PriceServiceV2:
                         self._tqapi = None
                     return False
             else:
-                logger.warning("未配置期货模拟账号，无法初始化 TQSDK")
+                logger.warning("未配置期货账号，无法初始化 TQSDK")
                 cache.set("service:status:tqsdk", "no_config", expire=60)
                 return False
             return True

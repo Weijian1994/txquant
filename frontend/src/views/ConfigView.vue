@@ -493,10 +493,8 @@ watch([showPassword, showAddModal], (values) => {
       <button class="error-retry" @click="onMounted()">重试</button>
     </div>
 
-
-
     <!-- 空状态 -->
-    <div v-if="symbols.length === 0" class="empty-state">
+    <div v-else-if="symbols.length === 0" class="empty-state">
       <div class="empty-icon">📊</div>
       <div class="empty-title">暂无品种配置</div>
       <div class="empty-subtitle">点击下方按钮添加交易品种</div>

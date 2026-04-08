@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # 股票模拟账号
     stock_sim_account_id: str = "18978963066"
     stock_sim_password: str = "Aimbobox00!?"
+    # TQSDK实盘配置
+    tq_future_company: str = "徽商期货"
+    tq_auth_username: str = ""
+    tq_auth_password: str = ""
     # Redis 配置
     redis_host: str = "localhost"
     redis_port: int = 6379
@@ -92,6 +96,8 @@ class Settings(BaseSettings):
     # 告警模块配置
     alert_cooldown: int = 300  # 告警冷却时间（秒）
     alert_request_timeout: int = 5  # 告警请求超时（秒）
+    # 交易引擎配置
+    auto_start_trading_engine: bool = True  # 是否自动开启交易引擎
 
 
 settings = Settings()

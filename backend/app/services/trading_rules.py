@@ -23,7 +23,7 @@ class TradingRules:
         'transfer_fee_rate': 0.00001 # 过户费 (买卖双边万0.1)
     }
 
-    # 品种特定的规则配置 (基于 2026 年最新交易所标准 + 中银期货示例)
+    # 品种特定的规则配置 (基于 2026 年最新交易所标准 + 徽商期货示例)
     # fee_type: 'fixed' (元/手) 或 'percent' (成交金额比例)
     # tick_size: 最小变动价位 (用于计算滑点)
     # slippage_ticks: 默认成交滑点 (跳数)

@@ -16,15 +16,15 @@ export function getDashboardData() {
 }
 
 export function getAccountFuture() {
-  return request.get<ApiResponse<{ account_id: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string }>>('/api/account/future')
+  return request.get<ApiResponse<{ account_id: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string; future_company?: string }>>('/api/account/future')
 }
 
-export function putAccountFuture(data: { account_id: string; password: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string; login_pwd: string }) {
+export function putAccountFuture(data: { account_id: string; password: string; ctp_app_id?: string; ctp_auth_code?: string; mode: string; login_pwd: string; future_company?: string }) {
   return request.put<ApiResponse<unknown>>('/api/account/future', data)
 }
 
-export function testAccountFuture(account_id: string, password: string, mode: string, ctp_app_id?: string, ctp_auth_code?: string) {
-  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/future/test', { account_id, password, mode, ctp_app_id, ctp_auth_code })
+export function testAccountFuture(account_id: string, password: string, mode: string, ctp_app_id?: string, ctp_auth_code?: string, future_company?: string) {
+  return request.post<ApiResponse<{ connected: boolean }>>('/api/account/future/test', { account_id, password, mode, ctp_app_id, ctp_auth_code, future_company })
 }
 
 export function getAccountStock() {
@@ -39,61 +39,7 @@ export function testAccountStock(account_id: string, password: string, broker_id
   return request.post<ApiResponse<{ connected: boolean }>>('/api/account/stock/test', { account_id, password, broker_id })
 }
 
-export function getComplianceFuture() {
-  return request.get<ApiResponse<Record<string, unknown>>>('/api/compliance/future')
-}
 
-export function postComplianceReport(data: Record<string, unknown>) {
-  return request.post<ApiResponse<unknown>>('/api/compliance/future/report', data)
-}
-
-export function postComplianceAgreement() {
-  return request.post<ApiResponse<unknown>>('/api/compliance/future/agreement')
-}
-
-export function postComplianceTestRecord(file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  return request.post<ApiResponse<unknown>>('/api/compliance/future/test-record', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
-}
-
-export function postComplianceConfirmation(file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  return request.post<ApiResponse<unknown>>('/api/compliance/future/confirmation', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
-}
-
-export function getComplianceStock() {
-  return request.get<ApiResponse<Record<string, unknown>>>('/api/compliance/stock')
-}
-
-export function postComplianceStockReport(data: Record<string, unknown>) {
-  return request.post<ApiResponse<unknown>>('/api/compliance/stock/report', data)
-}
-
-export function postComplianceStockAgreement() {
-  return request.post<ApiResponse<unknown>>('/api/compliance/stock/agreement')
-}
-
-export function postComplianceStockTestRecord(file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  return request.post<ApiResponse<unknown>>('/api/compliance/stock/test-record', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
-}
-
-export function postComplianceStockConfirmation(file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  return request.post<ApiResponse<unknown>>('/api/compliance/stock/confirmation', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
-}
 
 export function postBacktest(params: { symbols: string[]; start_date: string; end_date: string; initial_capital: number; password: string }) {
   return request.post<ApiResponse<{ task_id: number }>>('/api/backtest', params)

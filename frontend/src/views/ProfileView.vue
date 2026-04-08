@@ -7,17 +7,7 @@ import { useUserStore } from '../stores/user'
 import {
   getAccountFuture,
   getAccountStock,
-  getComplianceFuture,
-  getComplianceStock,
   getMe,
-  postComplianceReport,
-  postComplianceStockReport,
-  postComplianceAgreement,
-  postComplianceStockAgreement,
-  postComplianceTestRecord,
-  postComplianceStockTestRecord,
-  postComplianceConfirmation,
-  postComplianceStockConfirmation,
   postAvatar,
   putUsername,
   putAuthPassword,
@@ -42,8 +32,6 @@ const accountFuture = ref<{ account_id: string; mode: string; broker_id?: string
 const accountStock = ref<{ account_id: string; mode: string; broker_id?: string } | null>(null)
 
 
-const compliance = ref<Record<string, unknown>>({})
-const complianceStock = ref<Record<string, unknown>>({})
 const showPwd = ref(false)
 const pwdAction = ref<'username' | 'password' | ''>('')
 const avatarUrl = ref<string | null>(null)
@@ -57,41 +45,6 @@ const showConfirmPwd = ref(false)
 const oldPwd = ref('')
 const newPwd = ref('')
 const confirmPwd = ref('')
-const complianceTab = ref<'stock' | 'future'>('future')
-const showTestRecordModal = ref(false)
-const testRecordForm = ref({ testDate: '', testDesc: '' })
-const testRecordFile = ref<File | null>(null)
-const showConfirmationModal = ref(false)
-const confirmationFile = ref<File | null>(null)
-const showReportModal = ref(false)
-const showAgreementModal = ref(false)
-const reportForm = ref({
-  broker: '',
-  account: '',
-  software_name: '天行量化',
-  software_version: 'V1.0',
-  developer: '韦健',
-  strategy_desc: '自适应趋势跟踪策略，基于市场波动率和流动性动态调整交易参数',
-  risk_control: '包含止损、止盈、仓位控制等多重风控措施，严格控制单笔交易风险和整体账户风险'
-})
-
-
-
-// 弹框打开处理
-const onReportModalOpen = () => {
-  // 收集输入框元素
-  setTimeout(() => {
-    if (reportModalContainer.value) {
-      collectInputElements(reportModalContainer.value)
-    }
-  }, 100)
-}
-
-// 弹框关闭处理
-const onReportModalClose = () => {
-  // 清理输入框事件监听
-  cleanupInputListeners()
-}
 
 // 计算弹出框的样式 - 根据键盘高度动态调整
 const popupStyle = computed(() => {
@@ -120,8 +73,6 @@ const dialogStyle = computed(() => {
   
   return style
 })
-
-const agreementChecked = ref(false)
 
 // 推送通知设置
 const pushNotificationsEnabled = ref(false)
@@ -369,47 +320,6 @@ const bindingCount = computed(() => {
   return `已配置 ${future + stock}/2`
 })
 
-const complianceStatusText = computed(() => {
-  const s = compliance.value.status as string
-  if (s === 'submitted') return '已提交'
-  if (s === 'confirmed') return '已确认'
-  return '待提交'
-})
-
-const reportData = computed(() => compliance.value.report_data as Record<string, string> | undefined)
-const hasReportData = computed(() => !!reportData.value)
-const agreementSigned = computed(() => !!compliance.value.agreement_signed)
-const hasTestRecord = computed(() => !!compliance.value.test_record_file)
-const hasConfirmation = computed(() => !!compliance.value.confirmation_file)
-
-// 期货合规进度计算
-const futureComplianceProgress = computed(() => {
-  let progress = 0
-  if (hasReportData.value) progress++
-  if (agreementSigned.value) progress++
-  if (hasTestRecord.value) progress++
-  if (hasConfirmation.value) progress++
-  return progress
-})
-
-// 股票合规相关计算属性
-const reportDataStock = computed(() => complianceStock.value.report_data as Record<string, string> | undefined)
-const hasReportDataStock = computed(() => !!reportDataStock.value)
-const agreementSignedStock = computed(() => !!complianceStock.value.agreement_signed)
-
-// 股票合规进度计算
-const stockComplianceProgress = computed(() => {
-  let progress = 0
-  if (hasReportDataStock.value) progress++
-  if (agreementSignedStock.value) progress++
-  return progress
-})
-
-
-const showReportModalStock = ref(false)
-const showAgreementModalStock = ref(false)
-const agreementCheckedStock = ref(false)
-
 onMounted(async () => {
   // 立即显示加载状态
   showLoading({ type: 'fullscreen', message: '加载个人资料...' })
@@ -440,8 +350,6 @@ async function loadProfileDataWithCache() {
       avatarUrl.value = data.avatar
       accountFuture.value = data.accountFuture
       accountStock.value = data.accountStock
-      compliance.value = data.compliance
-      complianceStock.value = data.complianceStock
       return
     }
   }
@@ -452,12 +360,10 @@ async function loadProfileDataWithCache() {
 async function loadProfileData() {
   try {
     // 并行请求数据，提高加载速度
-    const [meRes, accountFutureRes, accountStockRes, complianceRes, complianceStockRes] = await Promise.all([
+    const [meRes, accountFutureRes, accountStockRes] = await Promise.all([
       getMe(),
       getAccountFuture(),
-      getAccountStock(),
-      getComplianceFuture(),
-      getComplianceStock()
+      getAccountStock()
     ])
     
     if (meRes.data.code === 0 && meRes.data.data) {
@@ -479,27 +385,13 @@ async function loadProfileData() {
       console.error('获取股票账户信息失败:', accountStockRes.data.msg)
     }
     
-    if (complianceRes.data.code === 0 && complianceRes.data.data) {
-      compliance.value = complianceRes.data.data as Record<string, unknown>
-    } else {
-      console.error('获取期货合规信息失败:', complianceRes.data.msg)
-    }
-    
-    if (complianceStockRes.data.code === 0 && complianceStockRes.data.data) {
-      complianceStock.value = complianceStockRes.data.data as Record<string, unknown>
-    } else {
-      console.error('获取股票合规信息失败:', complianceStockRes.data.msg)
-    }
-    
     // 缓存数据到本地存储
     const profileData = {
       timestamp: Date.now(),
       username: usernameDisplay.value,
       avatar: avatarUrl.value,
       accountFuture: accountFuture.value,
-      accountStock: accountStock.value,
-      compliance: compliance.value,
-      complianceStock: complianceStock.value
+      accountStock: accountStock.value
     }
     localStorage.setItem('profileData', JSON.stringify(profileData))
   } catch (error) {
@@ -508,158 +400,8 @@ async function loadProfileData() {
   }
 }
 
-async function refreshCompliance() {
-  try {
-    const r = await getComplianceFuture()
-    if (r.data.code === 0 && r.data.data) {
-      compliance.value = r.data.data as Record<string, unknown>
-      // 更新本地缓存
-      updateLocalCache()
-    }
-  } catch {}
-}
-
-async function refreshComplianceStock() {
-  try {
-    const r = await getComplianceStock()
-    if (r.data.code === 0 && r.data.data) {
-      complianceStock.value = r.data.data as Record<string, unknown>
-      // 更新本地缓存
-      updateLocalCache()
-    }
-  } catch {}
-}
-
-function updateLocalCache() {
-  // 更新本地缓存
-  const profileData = {
-    timestamp: Date.now(),
-    username: usernameDisplay.value,
-    avatar: avatarUrl.value,
-    accountFuture: accountFuture.value,
-    accountStock: accountStock.value,
-    compliance: compliance.value,
-    complianceStock: complianceStock.value
-  }
-  localStorage.setItem('profileData', JSON.stringify(profileData))
-}
-
 function goBinding() {
   router.push('/account-binding')
-}
-
-function onStockComplianceTab() {
-  complianceTab.value = 'stock'
-}
-
-function openReportModal() {
-  if (reportData.value) {
-    reportForm.value = {
-      broker: reportData.value.broker || '',
-      account: reportData.value.account || '',
-      software_name: reportData.value.software_name || '',
-      software_version: reportData.value.software_version || '',
-      developer: reportData.value.developer || '',
-      strategy_desc: reportData.value.strategy_desc || '',
-      risk_control: reportData.value.risk_control || '',
-    }
-  } else {
-    reportForm.value = { broker: '', account: '', software_name: '', software_version: '', developer: '', strategy_desc: '', risk_control: '' }
-  }
-  showReportModal.value = true
-}
-
-function openReportModalStock() {
-  showReportModalStock.value = true
-}
-
-function openAgreementModal() {
-  showAgreementModal.value = true
-}
-
-function openAgreementModalStock() {
-  showAgreementModalStock.value = true
-}
-
-async function submitReport() {
-  const f = reportForm.value
-  if (!f.broker?.trim()) {
-    showToast('请填写经纪商')
-    return
-  }
-  if (!f.account?.trim()) {
-    showToast('请填写账户')
-    return
-  }
-  if (!f.software_name?.trim()) {
-    showToast('请填写软件名称')
-    return
-  }
-  if (!f.strategy_desc?.trim()) {
-    showToast('请填写策略描述')
-    return
-  }
-  if (!f.risk_control?.trim()) {
-    showToast('请填写风控措施')
-    return
-  }
-  try {
-    await withLoading(async () => {
-      const r = await postComplianceReport(f)
-      if (r.data.code === 0) {
-        showReportModal.value = false
-        showToast('报告已提交')
-        await refreshCompliance()
-      } else showToast(r.data.msg || '提交失败')
-    }, { message: '提交报告中...' })
-  } catch (error) {
-    console.error('提交报告失败:', error)
-    showToast('提交失败')
-  }
-}
-
-
-
-async function submitAgreement() {
-  if (!agreementChecked.value) {
-    showToast('请先勾选同意协议')
-    return
-  }
-  try {
-    await withLoading(async () => {
-      const r = await postComplianceAgreement()
-      if (r.data.code === 0) {
-        showAgreementModal.value = false
-        agreementChecked.value = false
-        showToast('签署成功')
-        await refreshCompliance()
-      } else showToast(r.data.msg || '签署失败')
-    }, { message: '签署协议中...' })
-  } catch (error) {
-    console.error('签署协议失败:', error)
-    showToast('签署失败')
-  }
-}
-
-async function submitAgreementStock() {
-  if (!agreementCheckedStock.value) {
-    showToast('请先勾选同意协议')
-    return
-  }
-  try {
-    await withLoading(async () => {
-      const r = await postComplianceStockAgreement()
-      if (r.data.code === 0) {
-        showAgreementModalStock.value = false
-        agreementCheckedStock.value = false
-        showToast('签署成功')
-        await refreshComplianceStock()
-      } else showToast(r.data.msg || '签署失败')
-    }, { message: '签署协议中...' })
-  } catch (error) {
-    console.error('签署协议失败:', error)
-    showToast('签署失败')
-  }
 }
 
 function goBacktest() {
@@ -713,7 +455,7 @@ async function onAvatarChange(e: Event) {
 const pendingUsernameSubmit = ref('')
 
 // 监听弹窗显示状态
-watch([showUsernameDialog, showPasswordDialog, showTestRecordModal, showConfirmationModal, showReportModal, showAgreementModal, showReportModalStock, showAgreementModalStock], (values) => {
+watch([showUsernameDialog, showPasswordDialog], (values) => {
   const anyModalVisible = values.some(v => v)
   console.log('Modal visibility changed:', anyModalVisible)
   if (anyModalVisible) {
@@ -803,119 +545,6 @@ async function submitPasswordChange() {
     showToast('修改失败')
   }
 }
-
-function openTestRecordModal() {
-  testRecordForm.value = { testDate: new Date().toISOString().slice(0, 10), testDesc: '' }
-  testRecordFile.value = null
-  showTestRecordModal.value = true
-}
-
-
-
-function onTestRecordFileChange(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (file) {
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png']
-    if (!allowedTypes.includes(file.type)) {
-      showToast('只支持上传 PDF、JPG、PNG 格式的文件')
-      return
-    }
-    const maxSize = 10 * 1024 * 1024 // 10MB
-    if (file.size > maxSize) {
-      showToast('文件大小不能超过 10MB')
-      return
-    }
-    testRecordFile.value = file
-  }
-  ;(e.target as HTMLInputElement).value = ''
-}
-
-
-
-async function submitTestRecord() {
-  if (!testRecordFile.value) {
-    showToast('请选择要上传的文件')
-    return
-  }
-  try {
-    await withLoading(async () => {
-      const r = await postComplianceTestRecord(testRecordFile.value)
-      if (r.data.code === 0) {
-        showTestRecordModal.value = false
-        showToast('测试记录已上传')
-        await refreshCompliance()
-      } else showToast(r.data.msg || '上传失败')
-    }, { message: '上传测试记录中...' })
-  } catch (error) {
-    console.error('上传测试记录失败:', error)
-    showToast('上传失败')
-  }
-}
-
-
-
-function openConfirmationModal() {
-  confirmationFile.value = null
-  showConfirmationModal.value = true
-}
-
-
-
-function onConfirmationFileChange(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (file) {
-    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png']
-    if (!allowedTypes.includes(file.type)) {
-      showToast('只支持上传 PDF、JPG、PNG 格式的文件')
-      return
-    }
-    const maxSize = 10 * 1024 * 1024 // 10MB
-    if (file.size > maxSize) {
-      showToast('文件大小不能超过 10MB')
-      return
-    }
-    confirmationFile.value = file
-  }
-  ;(e.target as HTMLInputElement).value = ''
-}
-
-
-
-async function submitConfirmation() {
-  if (!confirmationFile.value) {
-    showToast('请选择要上传的文件')
-    return
-  }
-  try {
-    await withLoading(async () => {
-      const r = await postComplianceConfirmation(confirmationFile.value)
-      if (r.data.code === 0) {
-        showConfirmationModal.value = false
-        showToast('确认函已上传，合规状态更新')
-        await refreshCompliance()
-      } else showToast(r.data.msg || '上传失败')
-    }, { message: '上传确认函中...' })
-  } catch (error) {
-    console.error('上传确认函失败:', error)
-    showToast('上传失败')
-  }
-}
-
-async function submitStockReportViaApp() {
-  try {
-    await withLoading(async () => {
-      const r = await postComplianceStockReport({ submitted_via_app: true })
-      if (r.data.code === 0) {
-        showReportModalStock.value = false
-        showToast('报告状态已更新')
-        await refreshComplianceStock()
-      } else showToast(r.data.msg || '更新失败')
-    }, { message: '更新报告状态中...' })
-  } catch (error) {
-    console.error('更新报告状态失败:', error)
-    showToast('更新失败')
-  }
-}
 </script>
 
 <template>
@@ -933,7 +562,7 @@ async function submitStockReportViaApp() {
       <label class="avatar-wrap">
         <div class="avatar" :style="avatarUrl ? { backgroundImage: `url(${avatarUrl})`, backgroundSize: 'cover' } : {}">
           {{ avatarUrl ? '' : '👨‍💼' }}
-          <span class="avatar-overlay">点击上传</span>
+
         </div>
         <input type="file" accept="image/*" class="hidden" @change="onAvatarChange" />
       </label>
@@ -959,52 +588,6 @@ async function submitStockReportViaApp() {
         <span :class="accountFuture?.account_id ? 'ok' : 'muted'">{{ accountFuture?.account_id ? '已绑定' : '未绑定' }}</span>
       </div>
       <button class="btn-secondary" style="margin-top: 14px; width:100%;" @click="goBinding">管理账户</button>
-    </div>
-    <div class="compliance-tabs">
-      <div class="compliance-tab" :class="{ active: complianceTab === 'stock' }" @click="onStockComplianceTab">股票合规</div>
-      <div class="compliance-tab" :class="{ active: complianceTab === 'future' }" @click="complianceTab = 'future'">期货合规</div>
-    </div>
-    <div v-show="complianceTab === 'future'" class="compliance-menu">
-      <div class="card" style="border-left: 4px solid #f59e0b;">
-        <div style="display: flex; justify-content: space-between;">
-          <span style="color:#0f172a;">合规状态（期货）</span>
-          <span class="status-badge">{{ complianceStatusText }}</span>
-        </div>
-        <div style="margin-top: 12px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-            <span style="font-size: 14px; color: #64748b;">进度</span>
-            <span style="font-size: 14px; color: #64748b;">{{ futureComplianceProgress }}/4</span>
-          </div>
-          <div style="width: 100%; height: 6px; background: #f1f5f9; border-radius: 3px;">
-            <div style="height: 100%; background: #2563eb; border-radius: 3px; transition: width 0.3s ease;" :style="{ width: (futureComplianceProgress / 4) * 100 + '%' }"></div>
-          </div>
-        </div>
-      </div>
-      <div class="menu-item menu-item-no-arrow" @click="openReportModal"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportData ? '已填写' : '去填写' }}</span></div>
-      <div class="menu-item menu-item-no-arrow" @click="openAgreementModal"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSigned ? '已签署' : '未签署' }}</span></div>
-      <div class="menu-item menu-item-no-arrow" @click="openTestRecordModal"><span class="menu-left">📎 上传测试记录</span><span class="menu-right">{{ hasTestRecord ? '已上传' : '0个文件' }}</span></div>
-      <div class="menu-item menu-item-no-arrow" @click="openConfirmationModal"><span class="menu-left">📁 上传确认函</span><span class="menu-right">{{ hasConfirmation ? '已上传' : '未上传' }}</span></div>
-    </div>
-    <div v-show="complianceTab === 'stock'" class="compliance-menu">
-      <div class="card" style="border-left: 4px solid #10b981;">
-        <div style="display: flex; justify-content: space-between;">
-          <span style="color:#0f172a;">合规状态（股票）</span>
-          <span class="status-badge" :style="{ background: complianceStock.value?.status === 'confirmed' ? '#10b981' : complianceStock.value?.status === 'submitted' ? '#f59e0b' : '#64748b' }">
-            {{ complianceStock.value?.status === 'submitted' ? '已提交' : complianceStock.value?.status === 'confirmed' ? '已确认' : '待提交' }}
-          </span>
-        </div>
-        <div style="margin-top: 12px;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-            <span style="font-size: 14px; color: #64748b;">进度</span>
-            <span style="font-size: 14px; color: #64748b;">{{ stockComplianceProgress }}/2</span>
-          </div>
-          <div style="width: 100%; height: 6px; background: #f1f5f9; border-radius: 3px;">
-            <div style="height: 100%; background: #10b981; border-radius: 3px; transition: width 0.3s ease;" :style="{ width: (stockComplianceProgress / 2) * 100 + '%' }"></div>
-          </div>
-        </div>
-      </div>
-      <div class="menu-item menu-item-no-arrow" @click="openReportModalStock"><span class="menu-left">📄 程序化交易报告</span><span class="menu-right">{{ hasReportDataStock ? '已提交' : '去提交' }}</span></div>
-      <div class="menu-item menu-item-no-arrow" @click="openAgreementModalStock"><span class="menu-left">✍️ 委托协议签署</span><span class="menu-right">{{ agreementSignedStock ? '已签署' : '未签署' }}</span></div>
     </div>
     <div class="card" style="margin-top: 12px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
@@ -1109,145 +692,7 @@ async function submitStockReportViaApp() {
       </div>
     </van-popup>
 
-    <van-popup :show="showReportModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModal = false" :lock-scroll="true" @open="onReportModalOpen" @close="onReportModalClose" :style="popupStyle">
-      <div class="modal modal-scrollable" ref="reportModalContainer" :style="dialogStyle">
-        <!-- 弹框头部 -->
-        <div class="modal-header">
-          <div class="modal-title">程序化交易报告（期货）</div>
-          <div class="modal-close" @click="showReportModal = false">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M18 6L6 18" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M6 6L18 18" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-        </div>
-        
 
-        <!-- 弹框内容 -->
-        <div class="modal-content">
-          <div class="step-panel">
-            <div class="modal-field">
-              <div class="modal-label">经纪商</div>
-              <input v-model="reportForm.broker" class="modal-input" placeholder="例如：中银期货" />
-            </div>
-            <div class="modal-field">
-              <div class="modal-label">账户</div>
-              <input v-model="reportForm.account" class="modal-input" placeholder="例如：12345678" />
-            </div>
-            <div class="modal-hint">
-              提示：其他信息已使用默认值，提交后如需修改请联系客服
-            </div>
-          </div>
-        </div>
-        
-        <!-- 操作按钮 -->
-        <div class="modal-buttons">
-          <div class="modal-btn confirm" @click="submitReport">提交报告</div>
-        </div>
-      </div>
-    </van-popup>
-
-    <van-popup :show="showAgreementModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModal = false" :lock-scroll="true" :style="popupStyle">
-      <div class="modal" :style="dialogStyle">
-        <div class="modal-title">委托协议签署</div>
-        <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
-          <p style="font-size:12px;">《中银期货程序化交易委托协议》......</p>
-        </div>
-        <div style="display:flex; align-items:center; gap:8px; margin-bottom:20px;">
-          <input type="checkbox" id="agreeCheckFuture" style="width:20px; height:20px;" v-model="agreementChecked">
-          <label for="agreeCheckFuture">我已阅读并同意以上协议</label>
-        </div>
-        <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showAgreementModal = false">取消</div>
-          <div class="modal-btn confirm" @click="submitAgreement">确认签署</div>
-        </div>
-      </div>
-    </van-popup>
-
-    <van-popup :show="showTestRecordModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showTestRecordModal = false" :lock-scroll="true" :style="popupStyle">
-      <div class="modal" :style="dialogStyle">
-        <div class="modal-title">上传测试记录</div>
-        <div class="modal-field">
-          <div class="modal-label">测试时间</div>
-          <input v-model="testRecordForm.testDate" type="date" class="modal-input" />
-        </div>
-        <div class="modal-field">
-          <div class="modal-label">内容描述</div>
-          <textarea v-model="testRecordForm.testDesc" class="modal-input" placeholder="例如：连续3天模拟测试通过" rows="3" />
-        </div>
-        <div class="modal-field">
-          <div class="modal-label">上传附件</div>
-          <label class="file-upload-area" style="display:block; border:2px dashed #e2e8f0; border-radius:16px; padding:20px; text-align:center; color:#64748b; cursor:pointer;">
-            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onTestRecordFileChange" />
-            <span>{{ testRecordFile ? testRecordFile.name : '点击选择文件' }}</span>
-          </label>
-        </div>
-        <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showTestRecordModal = false">取消</div>
-          <div class="modal-btn confirm" @click="submitTestRecord">上传</div>
-        </div>
-      </div>
-    </van-popup>
-
-    <van-popup :show="showConfirmationModal" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showConfirmationModal = false" :lock-scroll="true" :style="popupStyle">
-      <div class="modal" :style="dialogStyle">
-        <div class="modal-title">上传确认函</div>
-        <div class="modal-field">
-          <div class="modal-label">期货公司确认函</div>
-          <label class="file-upload-area" style="display:block; border:2px dashed #2563eb; border-radius:16px; padding:30px; text-align:center; margin-bottom:20px; cursor:pointer;">
-            <div style="font-size:40px;">📸</div>
-            <div style="color:#64748b;">点击选择图片</div>
-            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="hidden" @change="onConfirmationFileChange" />
-            <span v-if="confirmationFile" style="display:block; margin-top:10px;">{{ confirmationFile.name }}</span>
-          </label>
-        </div>
-        <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showConfirmationModal = false">取消</div>
-          <div class="modal-btn confirm" @click="submitConfirmation">上传</div>
-        </div>
-      </div>
-    </van-popup>
-
-    <!-- 股票合规模态框 -->
-    <van-popup :show="showReportModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showReportModalStock = false" :lock-scroll="true" :style="popupStyle">
-      <div class="modal" :style="dialogStyle">
-        <div class="modal-title">程序化交易报告（股票）</div>
-        <div style="padding: 16px; background: #f8fafc; border-radius: 16px; margin-bottom: 20px;">
-          <p style="margin-bottom: 12px;">国金证券程序化交易报备请通过佣金宝APP完成，具体步骤如下：</p>
-          <ol style="margin-left: 20px; margin-bottom: 12px;">
-            <li style="margin-bottom: 8px;">登录佣金宝APP</li>
-            <li style="margin-bottom: 8px;">搜索"QMT"</li>
-            <li style="margin-bottom: 8px;">找到开通入口</li>
-            <li style="margin-bottom: 8px;">填写信息</li>
-            <li style="margin-bottom: 8px;">签署《程序化交易风险揭示书》</li>
-            <li style="margin-bottom: 8px;">视频认证（记得说明"申请QMT权限"）</li>
-          </ol>
-          <p style="margin-bottom: 12px;"><strong>资金要求：</strong>账户连续20个交易日日均资产保持在10万至50万元之间</p>
-          <p style="color: #64748b;">完成APP申请后，请点击下方按钮更新状态。</p>
-        </div>
-        <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showReportModalStock = false">取消</div>
-          <div class="modal-btn confirm" @click="submitStockReportViaApp">我已提交</div>
-        </div>
-      </div>
-    </van-popup>
-
-    <van-popup :show="showAgreementModalStock" position="bottom" round teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }" @click-overlay="showAgreementModalStock = false" :lock-scroll="true" :style="popupStyle">
-      <div class="modal" :style="dialogStyle">
-        <div class="modal-title">委托协议签署</div>
-        <div style="max-height:200px; overflow-y:auto; background:#f8fafc; padding:12px; border-radius:16px; margin-bottom:16px;">
-          <p style="font-size:12px;">《国金证券程序化交易委托协议》......</p>
-        </div>
-        <div style="display:flex; align-items:center; gap:8px; margin-bottom:20px;">
-          <input type="checkbox" id="agreeCheckStock" style="width:20px; height:20px;" v-model="agreementCheckedStock">
-          <label for="agreeCheckStock">我已阅读并同意以上协议</label>
-        </div>
-        <div class="modal-buttons">
-          <div class="modal-btn cancel" @click="showAgreementModalStock = false">取消</div>
-          <div class="modal-btn confirm" @click="submitAgreementStock">确认签署</div>
-        </div>
-      </div>
-    </van-popup>
 
 
   </div>
@@ -1755,56 +1200,7 @@ textarea.modal-input {
   transform: scaleX(1);
 }
 
-/* 合规标签 */
-.compliance-tabs {
-  display: flex;
-  gap: var(--space-md);
-  margin-bottom: var(--space-lg);
-  background: var(--color-bg-lighter);
-  padding: 4px;
-  border-radius: var(--radius-full);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
-}
 
-.compliance-tab {
-  flex: 1;
-  padding: var(--space-md);
-  text-align: center;
-  background: transparent;
-  border-radius: var(--radius-full);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-light);
-  cursor: pointer;
-  transition: all var(--transition-normal);
-  border: 1px solid transparent;
-  -webkit-tap-highlight-color: transparent;
-  position: relative;
-  overflow: hidden;
-}
-
-.compliance-tab:hover {
-  color: var(--color-primary);
-}
-
-.compliance-tab:active {
-  transform: scale(0.98);
-}
-
-.compliance-tab.active {
-  background: var(--color-bg-white);
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
-}
-
-/* 菜单项 */
-.compliance-menu {
-  background: var(--color-bg-white);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  box-shadow: var(--shadow-card);
-  margin-bottom: var(--space-lg);
-}
 
 .menu-item {
   display: flex;

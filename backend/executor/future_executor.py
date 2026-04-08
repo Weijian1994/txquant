@@ -188,7 +188,7 @@ class FutureExecutor:
         except Exception:
             return False
 
-    def connect(self, account_id: str = None, password: str = None, is_sim: bool = True):
+    def connect(self, account_id: str = None, password: str = None, is_sim: bool = True, future_company: str = None):
         """连接到交易接口"""
         if not TQSDK_AVAILABLE:
             logger.error("TQSDK 未安装，无法连接")
@@ -235,9 +235,61 @@ class FutureExecutor:
             # 连接交易接口
             start_connect_time = time.time()
             try:
-                # TQSDK 2.0+ 必须提供 auth 参数
-                logger.info(f"开始建立 TQSDK 连接握手 (账号: {final_account_id})...")
-                self.api = TqApi(auth=TqAuth(final_account_id, final_password))
+                # 根据交易模式选择连接方式
+                if is_sim:
+                    # 模拟盘：使用 TqAuth
+                    logger.info(f"开始建立 TQSDK 模拟盘连接 (账号: {final_account_id})...")
+                    self.api = TqApi(auth=TqAuth(final_account_id, final_password))
+                else:
+                    # 实盘：使用 TqAccount
+                    logger.info(f"开始建立 TQSDK 实盘连接 (账号: {final_account_id})...")
+                    # 优先使用传入的期货公司名称，否则使用配置文件的
+                    tq_future_company = future_company or settings.tq_future_company
+                    tq_auth_username = settings.tq_auth_username
+                    tq_auth_password = settings.tq_auth_password
+                    
+                    if not tq_future_company:
+                        error_msg = f"期货公司名称不能为空，请检查配置或传入参数"
+                        logger.error(error_msg)
+                        raise ValueError(error_msg)
+                    
+                    if not tq_auth_username:
+                        error_msg = "快期认证用户名不能为空"
+                        logger.error(error_msg)
+                        raise ValueError(error_msg)
+                    
+                    if not tq_auth_password:
+                        error_msg = "快期认证密码不能为空"
+                        logger.error(error_msg)
+                        raise ValueError(error_msg)
+                    
+                    # 创建 TqAccount 和 TqAuth
+                    tq_account = TqAccount(tq_future_company, final_account_id, final_password)
+                    tq_auth = TqAuth(tq_auth_username, tq_auth_password)
+                    
+                    # 添加重试机制，最多尝试3次
+                    max_retries = 3
+                    for retry in range(max_retries):
+                        try:
+                            # 使用 TqAccount 连接实盘
+                            self.api = TqApi(tq_account, auth=tq_auth, web_gui=False)
+                            break
+                        except Exception as e:
+                            # 处理 TqAccount 特有的异常
+                            error_msg = str(e)
+                            if "期货公司" in error_msg:
+                                logger.error(f"期货公司配置错误: {error_msg}")
+                            elif "账户" in error_msg or "密码" in error_msg:
+                                logger.error(f"账户验证失败: {error_msg}")
+                            else:
+                                logger.error(f"连接实盘失败: {error_msg}")
+                            
+                            if retry < max_retries - 1:
+                                logger.warning(f"连接实盘失败，第 {retry + 1} 次重试")
+                                time.sleep(2)  # 等待2秒后重试
+                            else:
+                                logger.error(f"连接实盘失败，已尝试 {max_retries} 次")
+                                raise
                 
                 # 更新 TQSDK 状态到 Redis
                 try:

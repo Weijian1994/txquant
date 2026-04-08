@@ -19,6 +19,7 @@ class FutureAccount(Base):
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
     account_id = Column(String(50), nullable=False)
     password_encrypted = Column(String(200), nullable=False)
+    future_company = Column(String(100), nullable=True)
     ctp_app_id = Column(String(100), nullable=True)
     ctp_auth_code = Column(String(200), nullable=True)
     mode = Column(Enum(FutureMode), default=FutureMode.sim, nullable=False)

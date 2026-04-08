@@ -59,11 +59,7 @@ try:
 except Exception as e:
     print(f"Error: account module import failed: {e}")
 
-try:
-    from app.api import compliance
-    print("Success: compliance module imported")
-except Exception as e:
-    print(f"Error: compliance module import failed: {e}")
+
 
 try:
     from app.api import backtest
@@ -232,6 +228,27 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("测试环境：跳过价格服务 V2 初始化")
     
+    # 自动启动交易引擎（模拟盘）
+    if settings.auto_start_trading_engine and not is_testing:
+        try:
+            from executor.future_executor import get_executor
+            from app.core.encrypt import decrypt_account_password
+            
+            executor = get_executor()
+            # 使用配置文件中的模拟盘账号
+            connected = executor.connect(
+                settings.future_sim_account_id,
+                settings.future_sim_password,
+                is_sim=True,
+                future_company=settings.tq_future_company
+            )
+            if connected:
+                logger.info("交易引擎自动启动成功")
+            else:
+                logger.warning("交易引擎自动启动失败")
+        except Exception as e:
+            logger.error(f"交易引擎自动启动失败: {e}")
+    
     yield
     
     # 停止系统监控
@@ -331,7 +348,6 @@ app.include_router(dashboard.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(strategies.router, prefix="/api")
 app.include_router(account.router, prefix="/api")
-app.include_router(compliance.router, prefix="/api")
 # 条件导入backtest模块
 try:
     app.include_router(backtest.router, prefix="/api")
