@@ -76,6 +76,77 @@ def verify_backup_integrity():
         logger.error(f"备份验证异常: {e}")
 
 
+def check_timeout_orders():
+    """检查超时订单并自动撤单
+    
+    使用单一数据库会话处理整个撤单流程，确保数据一致性。
+    每个订单独立处理，失败不影响其他订单。
+    """
+    try:
+        from app.config import settings
+        
+        if not settings.enable_auto_cancel:
+            return
+        
+        from app.db import SessionLocal
+        from app.models.order import Order, OrderStatus
+        from executor.future_executor import get_executor
+        from sqlalchemy import func as sql_func
+        from sqlalchemy.orm import Session
+        
+        executor = get_executor()
+        
+        # 使用单一数据库会话处理整个流程
+        with SessionLocal() as db:
+            try:
+                # 获取数据库当前时间
+                db_now = db.query(sql_func.now()).scalar()
+                
+                # 查询超时未成交的订单 - 使用FOR UPDATE锁定行，防止并发修改
+                # 基于updated_at判断超时，确保考虑订单的最后活跃时间
+                timeout_orders = db.query(Order).filter(
+                    Order.status.in_([OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]),
+                    Order.updated_at < db_now - timedelta(seconds=settings.order_timeout_seconds)
+                ).with_for_update().all()  # 添加行级锁
+                
+                if not timeout_orders:
+                    db.commit()  # 释放锁
+                    return
+                
+                logger.info(f"发现 {len(timeout_orders)} 个超时订单需要撤单")
+                
+                # 逐个处理超时订单
+                for order in timeout_orders:
+                    try:
+                        # 再次检查订单状态（确保在锁内状态未变更）
+                        if order.status not in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]:
+                            logger.info(f"订单 {order.order_id} 状态已变更，跳过")
+                            continue
+                        
+                        # 执行撤单
+                        cancel_result = executor.cancel_order(order.order_id)
+                        if cancel_result:
+                            # 更新订单状态
+                            order.status = OrderStatus.canceled
+                            logger.info(f"自动撤单成功: {order.order_id}")
+                        else:
+                            logger.warning(f"自动撤单失败: {order.order_id}")
+                    except Exception as e:
+                        logger.error(f"自动撤单异常: {order.order_id}, 错误: {e}")
+                        # 单个订单失败不影响其他订单
+                
+                # 提交所有变更
+                db.commit()
+                logger.info(f"自动撤单任务完成，共处理 {len(timeout_orders)} 个订单")
+                
+            except Exception as e:
+                logger.error(f"数据库操作异常: {e}")
+                db.rollback()
+                raise
+    except Exception as e:
+        logger.error(f"检查超时订单异常: {e}")
+
+
 def start_scheduler():
     """启动定时任务调度器"""
     from app.config import settings
@@ -104,11 +175,22 @@ def start_scheduler():
         replace_existing=True
     )
     
+    # 每分钟检查一次超时订单
+    scheduler.add_job(
+        check_timeout_orders,
+        'interval',
+        minutes=1,
+        id="check_timeout_orders",
+        name="检查超时订单并自动撤单",
+        replace_existing=True
+    )
+    
     scheduler.start()
     logger.info("定时任务调度器已启动")
     logger.info(f"  - 每日备份: 凌晨 {settings.backup_hour:02d}:00")
     logger.info(f"  - 清理日志: 凌晨 {settings.cleanup_hour:02d}:00")
     logger.info(f"  - 验证备份: 凌晨 {settings.verify_hour:02d}:00")
+    logger.info("  - 检查超时订单: 每分钟")
 
 
 def stop_scheduler():

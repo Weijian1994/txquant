@@ -373,33 +373,37 @@ onMounted(() => {
   }
   
   .login-content {
-    padding: 16px;
+    padding: 28px 20px;
   }
   
   .login-header {
-    margin-bottom: 32px;
+    margin-bottom: 28px;
   }
   
   .login-title {
-    font-size: 36px;
+    font-size: 24px;
   }
   
   .form-field {
-    margin-bottom: 20px;
+    margin-bottom: 18px;
   }
   
   .form-input {
-    padding: 14px 18px;
+    padding: 11px 14px;
   }
   
   .login-button {
-    padding: 14px 24px;
-    font-size: 16px;
+    padding: 11px 22px;
+    font-size: 15px;
   }
   
   .eye-icon {
-    right: 18px;
-    font-size: 18px;
+    right: 14px;
+    font-size: 17px;
+  }
+  
+  .remember-me {
+    margin-bottom: 22px;
   }
 }
 </style>

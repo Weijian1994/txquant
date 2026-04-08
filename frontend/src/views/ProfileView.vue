@@ -587,17 +587,17 @@ async function submitPasswordChange() {
         <span class="muted">期货账户</span>
         <span :class="accountFuture?.account_id ? 'ok' : 'muted'">{{ accountFuture?.account_id ? '已绑定' : '未绑定' }}</span>
       </div>
-      <button class="btn-secondary" style="margin-top: 14px; width:100%;" @click="goBinding">管理账户</button>
+      <button class="btn-secondary" style="margin-top: 10px; width:100%;" @click="goBinding">管理账户</button>
     </div>
-    <div class="card" style="margin-top: 12px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+    <div class="card" style="margin-top: 8px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
         <div class="menu-left" style="font-weight:600; color:#0f172a;">🔐 账号安全</div>
       </div>
       <div class="menu-item" style="border-bottom: none;" @click="openPasswordFor('password')">
         <span class="menu-left">修改登录密码</span>
       </div>
     </div>
-    <div class="card" style="margin-top: 12px;">
+    <div class="card" style="margin-top: 8px;">
       <!-- 通知权限状态（仅在被拒绝或不支持时显示简短提示） -->
       <div v-if="notificationPermissionStatus === 'denied'" class="permission-status denied">
         ⚠️ 通知权限已被禁用，请在浏览器设置中开启通知权限
@@ -606,7 +606,7 @@ async function submitPasswordChange() {
         ℹ️ 当前环境暂不支持网页通知功能
       </div>
       
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
         <div class="push-notification-title">
           <span>🔔</span>
           <span>推送通知</span>
@@ -1170,8 +1170,8 @@ textarea.modal-input {
 .card {
   background: var(--color-bg-white);
   border-radius: var(--radius-xl);
-  padding: var(--space-xl);
-  margin-bottom: var(--space-lg);
+  padding: var(--space-lg);
+  margin-bottom: var(--space-md);
   border: 1px solid var(--color-border-light);
   box-shadow: var(--shadow-card);
   transition: all var(--transition-normal);
@@ -1206,7 +1206,7 @@ textarea.modal-input {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-lg);
+  padding: var(--space-md);
   border-bottom: 1px solid var(--color-border-light);
   cursor: pointer;
   transition: all var(--transition-normal);
@@ -1265,21 +1265,21 @@ textarea.modal-input {
 .menu-left {
   display: flex;
   align-items: center;
-  gap: var(--space-md);
+  gap: var(--space-sm);
   color: var(--color-text-primary);
   font-weight: var(--font-weight-semibold);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
 }
 
 /* 通知设置菜单样式 */
 .notification-settings {
-  margin-top: var(--space-md);
-  padding-top: var(--space-md);
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
   border-top: 1px solid var(--color-border-light);
 }
 
 .notification-settings .menu-item {
-  padding: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
   cursor: default;
   display: flex;
   justify-content: space-between;
@@ -1378,7 +1378,7 @@ input:checked:active + .slider:before {
   gap: var(--space-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
 }
 
 .menu-right {

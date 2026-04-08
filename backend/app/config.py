@@ -98,6 +98,9 @@ class Settings(BaseSettings):
     alert_request_timeout: int = 5  # 告警请求超时（秒）
     # 交易引擎配置
     auto_start_trading_engine: bool = True  # 是否自动开启交易引擎
+    # 订单超时设置
+    order_timeout_seconds: int = 300  # 默认5分钟
+    enable_auto_cancel: bool = True  # 是否启用自动撤单
 
 
 settings = Settings()

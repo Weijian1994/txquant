@@ -64,3 +64,7 @@ export function exportTradingRecords(timeRange: string = 'all', symbol?: string)
 export function getTradingSymbols() {
   return request.get<ApiResponse<Array<{value: string, label: string}>>>('/api/trading-record/symbols')
 }
+
+export function cancelOrder(orderId: string) {
+  return request.post<ApiResponse<unknown>>(`/api/orders/${orderId}/cancel`)
+}

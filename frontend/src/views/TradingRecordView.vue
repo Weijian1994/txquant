@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
-import { getTradingRecords, getTradingStatistics, exportTradingRecords } from '../api/tradingRecord'
+import { showToast, Popup } from 'vant'
+import { getTradingRecords, getTradingStatistics, exportTradingRecords, cancelOrder } from '../api/tradingRecord'
 import { useAccountStore } from '../stores/account'
 import TradingStatsCard from '../components/TradingStatsCard.vue'
 import LoadingComponent from '../components/LoadingComponent.vue'
@@ -55,6 +55,11 @@ const touchStartY = ref(0)
 const touchEndY = ref(0)
 const pullDistance = ref(0)
 const isPulling = ref(false)
+
+// 撤单相关状态
+const cancelLoading = ref(false)
+const cancelDialogVisible = ref(false)
+const orderToCancel = ref(null)
 
 // 格式化日期，只显示月-日
 function formatDate(dateString: string): string {
@@ -382,6 +387,38 @@ onUnmounted(() => {
     console.log('组件已卸载')
   }
 })
+
+// 打开撤单确认对话框
+function openCancelDialog(order) {
+  orderToCancel.value = order
+  cancelDialogVisible.value = true
+}
+
+// 执行撤单
+async function confirmCancel() {
+  if (!orderToCancel.value) return
+  
+  cancelLoading.value = true
+  try {
+    const response = await cancelOrder(orderToCancel.value.order_id)
+    if (response.data.code === 0) {
+      showToast('撤单成功')
+      // 刷新交易记录
+      await loadTradingRecords(true)
+    } else {
+      showToast(response.data.msg || '撤单失败')
+    }
+  } catch (error) {
+    if (import.meta.env.DEV) {
+      console.error('撤单失败:', error)
+    }
+    showToast('网络错误，请稍后重试')
+  } finally {
+    cancelLoading.value = false
+    cancelDialogVisible.value = false
+    orderToCancel.value = null
+  }
+}
 </script>
 
 <template>
@@ -519,6 +556,14 @@ onUnmounted(() => {
             </div>
             <div class="record-footer">
               <span class="record-status">{{ record.status === 'completed' ? '已成交' : '未成交' }}</span>
+              <button 
+                v-if="['pending', 'submitted', 'partial_filled'].includes(record.status)" 
+                class="cancel-btn" 
+                :disabled="cancelLoading"
+                @click="openCancelDialog(record)"
+              >
+                撤单
+              </button>
             </div>
           </div>
           
@@ -535,6 +580,23 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- 撤单确认对话框 -->
+    <Popup v-model:show="cancelDialogVisible" position="center" :round="true" class="cancel-dialog">
+      <div class="dialog-content">
+        <div class="dialog-title">确认撤单</div>
+        <div class="dialog-message">
+          确定要撤销订单 <span class="order-id">{{ orderToCancel?.order_id }}</span> 吗？
+        </div>
+        <div class="dialog-actions">
+          <button class="btn-cancel" @click="cancelDialogVisible = false">取消</button>
+          <button class="btn-confirm" @click="confirmCancel" :disabled="cancelLoading">
+            <span v-if="!cancelLoading">确认撤单</span>
+            <span v-else class="loading-spinner-sm"></span>
+          </button>
+        </div>
+      </div>
+    </Popup>
   </div>
 </template>
 
@@ -1291,5 +1353,116 @@ onUnmounted(() => {
   }
   
 
+}
+
+/* 撤单按钮 */
+.cancel-btn {
+  font-size: 10px;
+  color: var(--color-primary);
+  background: rgba(37, 99, 235, 0.1);
+  padding: 2px 6px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  transition: all var(--transition-normal);
+  margin-left: 8px;
+  border: none;
+  outline: none;
+}
+
+.cancel-btn:hover {
+  background: rgba(37, 99, 235, 0.2);
+  color: var(--color-primary-dark);
+}
+
+.cancel-btn:active {
+  transform: scale(0.95);
+}
+
+.cancel-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: rgba(37, 99, 235, 0.05);
+}
+
+/* 撤单对话框 */
+.cancel-dialog {
+  width: 80%;
+  max-width: 300px;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15);
+}
+
+.dialog-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.dialog-title {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  margin-bottom: 16px;
+}
+
+.dialog-message {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+  margin-bottom: 24px;
+  line-height: 1.4;
+}
+
+.order-id {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-primary);
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+  justify-content: center;
+}
+
+.btn-cancel,
+.btn-confirm {
+  padding: 8px 24px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+  transition: all var(--transition-normal);
+  border: none;
+  outline: none;
+}
+
+.btn-cancel {
+  background: var(--color-bg-lighter);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border);
+}
+
+.btn-cancel:hover {
+  background: var(--color-bg-light);
+}
+
+.btn-confirm {
+  background: var(--color-primary);
+  color: var(--color-bg-white);
+  border: 1px solid var(--color-primary);
+}
+
+.btn-confirm:hover {
+  background: var(--color-primary-dark);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.3);
+}
+
+.btn-confirm:disabled {
+  background: var(--color-primary-light);
+  cursor: not-allowed;
+  opacity: 0.7;
 }
 </style>

@@ -219,7 +219,7 @@ def execute_strategy_with_trading_system(
         from app.models.account import Account
         db_account = db.query(Account).filter(Account.user_id == user_id).first()
         total_capital = db_account.total_asset if db_account else 100000
-        system = TradingSystem(total_capital=total_capital)
+        system = TradingSystem(total_capital=total_capital, enable_auto_signal=True)
         
         # 获取账户信息，用于风险计算
         account = executor.get_account()

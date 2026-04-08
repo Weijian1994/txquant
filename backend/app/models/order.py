@@ -8,6 +8,7 @@ from app.db import Base
 class OrderStatus(str, enum.Enum):
     pending = "pending"
     submitted = "submitted"
+    partial_filled = "partial_filled"
     filled = "filled"
     canceled = "canceled"
     rejected = "rejected"
