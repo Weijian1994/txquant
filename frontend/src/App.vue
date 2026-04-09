@@ -37,7 +37,9 @@ watch(() => route.path, async () => {
   <div id="app">
     <div class="app-container">
       <!-- 中间内容区域 -->
-      <div class="content-wrapper">
+      <div class="content-wrapper" :class="{
+        'no-padding-bottom': (route.meta as any).noBottomPadding
+      }">
         <router-view v-slot="{ Component }">
           <transition name="page" mode="out-in">
             <keep-alive include="Home,Config,Profile,AccountBinding,Backtest,TradingRecord">
@@ -93,10 +95,19 @@ watch(() => route.path, async () => {
   padding-bottom: var(--bottom-nav-height);
 }
 
+/* 无底部padding的页面 */
+.content-wrapper.no-padding-bottom {
+  padding-bottom: 0 !important;
+}
+
 /* 响应式调整 */
 @media screen and (max-width: 390px) {
   .content-wrapper {
     padding-bottom: var(--bottom-nav-height-mobile);
+  }
+  
+  .content-wrapper.no-padding-bottom {
+    padding-bottom: 0 !important;
   }
 }
 

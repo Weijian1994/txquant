@@ -666,24 +666,11 @@ input::-webkit-date-and-time-value {
   font-family: var(--font-family);
 }
 
-/* 覆盖全局媒体查询的底部间距，因为本页面没有底部导航栏 */
-@media (max-width: 375px) {
-  .page {
-    padding-bottom: var(--space-sm);
-  }
-}
 
-@media (min-width: 376px) and (max-width: 428px) {
-  .page {
-    padding-bottom: var(--space-md);
-  }
-}
 
-@media (min-width: 429px) and (max-width: 768px) {
-  .page {
-    padding-bottom: var(--space-md);
-  }
-}
+
+
+
 
 /* iPhone 13 specific adjustments */
 @media screen and (max-width: 390px) {

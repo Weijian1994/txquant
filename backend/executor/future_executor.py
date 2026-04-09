@@ -424,8 +424,23 @@ class FutureExecutor:
                     # 非阻塞等待，减少CPU占用
                     self.api.wait_update(0.1)  # 等待100ms
                 
+                # 计算订单盈亏
+                if order.status == "FINISHED":
+                    # 获取持仓信息，用于计算盈亏
+                    positions = self.get_positions()
+                    if positions and symbol in positions:
+                        pos = positions[symbol]
+                        if hasattr(pos, 'float_profit'):
+                            order.pnl = float(pos.float_profit)
+                        else:
+                            order.pnl = 0.0
+                    else:
+                        order.pnl = 0.0
+                else:
+                    order.pnl = 0.0
+                
                 self.orders[order.order_id] = order
-                logger.info(f"下单成功: {order.order_id}, 状态: {order.status}")
+                logger.info(f"下单成功: {order.order_id}, 状态: {order.status}, 盈亏: {order.pnl}")
                 return order
             except Exception as e:
                 logger.error(f"下单失败: {e}")
@@ -889,18 +904,101 @@ class FutureExecutor:
             return False
 
 
-# 单例模式
+# 线程局部存储，用于隔离不同用户的执行器实例
+import threading
+_executor_instances = threading.local()
+
+# 全局单例执行器实例
 _executor_instance = None
 
-def get_executor(new_instance: bool = False) -> FutureExecutor:
+def get_executor(new_instance: bool = False, user_id: int = None) -> FutureExecutor:
     """获取执行器实例
     
     Args:
         new_instance: 是否返回新实例，默认为 False (返回单例)
+        user_id: 用户 ID，用于隔离不同用户的执行器实例
     """
+    # 如果指定了 user_id，使用线程局部存储来隔离不同用户的执行器实例
+    if user_id is not None:
+        if not hasattr(_executor_instances, 'instances'):
+            _executor_instances.instances = {}
+        if user_id not in _executor_instances.instances or new_instance:
+            _executor_instances.instances[user_id] = FutureExecutor()
+        return _executor_instances.instances[user_id]
+    
+    # 否则使用全局单例
     global _executor_instance
     if new_instance:
         return FutureExecutor()
     if _executor_instance is None:
         _executor_instance = FutureExecutor()
     return _executor_instance
+
+
+def remove_executor(user_id: int = None) -> bool:
+    """移除执行器实例
+    
+    当用户会话结束时调用，清理对应的执行器实例，防止内存泄漏。
+    
+    Args:
+        user_id: 用户 ID，如果为 None 则清理全局单例
+        
+    Returns:
+        bool: 是否成功移除
+    """
+    global _executor_instance
+    
+    if user_id is not None:
+        # 清理指定用户的执行器实例
+        if hasattr(_executor_instances, 'instances') and user_id in _executor_instances.instances:
+            try:
+                executor = _executor_instances.instances[user_id]
+                # 断开连接并清理资源
+                if executor.connected:
+                    executor.disconnect()
+                del _executor_instances.instances[user_id]
+                logger.info(f"已清理用户 {user_id} 的执行器实例")
+                return True
+            except Exception as e:
+                logger.error(f"清理用户 {user_id} 的执行器实例失败: {e}")
+                return False
+        return False
+    else:
+        # 清理全局单例
+        if _executor_instance is not None:
+            try:
+                if _executor_instance.connected:
+                    _executor_instance.disconnect()
+                _executor_instance = None
+                logger.info("已清理全局执行器实例")
+                return True
+            except Exception as e:
+                logger.error(f"清理全局执行器实例失败: {e}")
+                return False
+        return False
+
+
+def cleanup_all_executors() -> int:
+    """清理所有执行器实例
+    
+    用于系统关闭时清理所有执行器实例，防止资源泄漏。
+    
+    Returns:
+        int: 清理的实例数量
+    """
+    global _executor_instance
+    cleaned_count = 0
+    
+    # 清理线程局部存储中的实例
+    if hasattr(_executor_instances, 'instances'):
+        user_ids = list(_executor_instances.instances.keys())
+        for user_id in user_ids:
+            if remove_executor(user_id):
+                cleaned_count += 1
+    
+    # 清理全局单例
+    if remove_executor():
+        cleaned_count += 1
+    
+    logger.info(f"共清理 {cleaned_count} 个执行器实例")
+    return cleaned_count

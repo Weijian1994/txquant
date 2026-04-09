@@ -102,7 +102,7 @@ function goToPage(page: number) {
 const isLoading = ref(true)
 const errorMsg = ref('')
 
-onMounted(async () => {
+async function initData() {
   isLoading.value = true
   errorMsg.value = ''
   
@@ -121,6 +121,10 @@ onMounted(async () => {
   } finally {
     isLoading.value = false
   }
+}
+
+onMounted(async () => {
+  await initData()
   
   // 监听输入框焦点
   document.addEventListener('focusin', handleFocusIn)
@@ -490,7 +494,7 @@ watch([showPassword, showAddModal], (values) => {
     <div v-else-if="errorMsg" class="error-container">
       <div class="error-icon">⚠️</div>
       <div class="error-text">{{ errorMsg }}</div>
-      <button class="error-retry" @click="onMounted()">重试</button>
+      <button class="error-retry" @click="initData()">重试</button>
     </div>
 
     <!-- 空状态 -->
@@ -757,6 +761,12 @@ watch([showPassword, showAddModal], (values) => {
         >
           ?
         </span>
+      </div>
+      
+      <!-- 风险提示 -->
+      <div class="risk-warning" v-if="calculateRiskLevel() > 70">
+        <div class="risk-warning-icon">⚠️</div>
+        <div class="risk-warning-text">当前风险等级较高，请谨慎操作</div>
       </div>
       
       <div class="risk-row">
@@ -1311,17 +1321,18 @@ watch([showPassword, showAddModal], (values) => {
 .btn-secondary {
   background: #ffffff;
   color: #2563eb;
-  padding: 12px 32px;
-  border-radius: 44px;
+  padding: var(--space-xs);
+  border-radius: var(--radius-btn);
   text-align: center;
-  font-weight: 600;
-  font-size: 16px;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-md);
   cursor: pointer;
   border: 1px solid #d9e6f2;
   box-shadow: 0 4px 12px rgba(0,0,0,0.08);
-  transition: all 0.3s ease;
+  transition: all var(--transition-normal);
   width: 100%;
-  margin: 2px 0;
+  margin-top: var(--space-xs);
+  margin-bottom: var(--space-xs);
   -webkit-tap-highlight-color: transparent;
   position: relative;
   overflow: hidden;
@@ -1345,6 +1356,7 @@ watch([showPassword, showAddModal], (values) => {
   border-radius: 16px;
   padding: 16px;
   margin-bottom: 0;
+  margin-top: var(--space-xs);
   border: 1px solid #f0f4fa;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
   transition: all 0.2s ease;
@@ -1499,6 +1511,32 @@ watch([showPassword, showAddModal], (values) => {
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 风险提示 */
+.risk-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  background: #fffbeb;
+  border: 1px solid #fef3c7;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  animation: fadeIn 0.3s ease-out;
+}
+
+.risk-warning-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.risk-warning-text {
+  font-size: 12px;
+  color: #92400e;
+  font-weight: 500;
+  line-height: 1.4;
+  flex: 1;
 }
 
 .risk-row {

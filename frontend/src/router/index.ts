@@ -9,7 +9,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/LoginView.vue'), 
     meta: { 
       requiresAuth: false,
-      title: '登录'
+      title: '登录',
+      noBottomPadding: true
     } 
   },
   { path: '/', redirect: '/home' },
@@ -46,7 +47,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/AccountBindingView.vue'), 
     meta: { 
       requiresAuth: true,
-      title: '账户绑定'
+      title: '账户绑定',
+      noBottomPadding: true
     } 
   },
   { 
@@ -55,7 +57,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../views/BacktestView.vue'), 
     meta: { 
       requiresAuth: true,
-      title: '回测'
+      title: '回测',
+      noBottomPadding: true
     } 
   },
   { 

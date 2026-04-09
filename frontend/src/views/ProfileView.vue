@@ -575,29 +575,29 @@ async function submitPasswordChange() {
       </div>
     </div>
     <div class="card" style="border: 1px solid #e2e8f0;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
         <span style="font-weight:600; color:#0f172a;">🔒 账户绑定</span>
         <span class="muted">{{ bindingCount }}</span>
       </div>
-      <div style="display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f1f5f9;">
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9;">
         <span class="muted">股票账户</span>
         <span :class="accountStock?.account_id ? 'ok' : 'muted'">{{ accountStock?.account_id ? '已绑定' : '未绑定' }}</span>
       </div>
-      <div style="display: flex; justify-content: space-between; padding: 8px 0;">
+      <div style="display: flex; justify-content: space-between; padding: 6px 0;">
         <span class="muted">期货账户</span>
         <span :class="accountFuture?.account_id ? 'ok' : 'muted'">{{ accountFuture?.account_id ? '已绑定' : '未绑定' }}</span>
       </div>
-      <button class="btn-secondary" style="margin-top: 10px; width:100%;" @click="goBinding">管理账户</button>
+      <button class="btn-secondary" style="margin-top: 8px; width:100%;" @click="goBinding">管理账户</button>
     </div>
-    <div class="card" style="margin-top: 8px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
         <div class="menu-left" style="font-weight:600; color:#0f172a;">🔐 账号安全</div>
       </div>
       <div class="menu-item" style="border-bottom: none;" @click="openPasswordFor('password')">
         <span class="menu-left">修改登录密码</span>
       </div>
     </div>
-    <div class="card" style="margin-top: 8px;">
+    <div class="card">
       <!-- 通知权限状态（仅在被拒绝或不支持时显示简短提示） -->
       <div v-if="notificationPermissionStatus === 'denied'" class="permission-status denied">
         ⚠️ 通知权限已被禁用，请在浏览器设置中开启通知权限
@@ -606,7 +606,7 @@ async function submitPasswordChange() {
         ℹ️ 当前环境暂不支持网页通知功能
       </div>
       
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
         <div class="push-notification-title">
           <span>🔔</span>
           <span>推送通知</span>
@@ -1062,9 +1062,9 @@ textarea.modal-input {
 .avatar-section {
   display: flex;
   align-items: center;
-  gap: var(--space-lg);
-  margin-bottom: var(--space-xl);
-  padding: var(--space-lg);
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+  padding: var(--space-xs);
   background: var(--color-bg-white);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-card);
@@ -1170,8 +1170,7 @@ textarea.modal-input {
 .card {
   background: var(--color-bg-white);
   border-radius: var(--radius-xl);
-  padding: var(--space-lg);
-  margin-bottom: var(--space-md);
+  padding: var(--space-xs);
   border: 1px solid var(--color-border-light);
   box-shadow: var(--shadow-card);
   transition: all var(--transition-normal);
@@ -1206,13 +1205,15 @@ textarea.modal-input {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--space-md);
+  padding: 4px var(--space-xs);
   border-bottom: 1px solid var(--color-border-light);
   cursor: pointer;
   transition: all var(--transition-normal);
   background: var(--color-bg-white);
   position: relative;
   overflow: hidden;
+  margin-top: 2px;
+  margin-bottom: 2px;
 }
 
 .menu-item:not(.menu-item-no-arrow)::after {
@@ -1272,20 +1273,20 @@ textarea.modal-input {
 }
 
 /* 通知设置菜单样式 */
-.notification-settings {
-  margin-top: var(--space-sm);
-  padding-top: var(--space-sm);
-  border-top: 1px solid var(--color-border-light);
-}
-
-.notification-settings .menu-item {
-  padding: var(--space-sm) var(--space-md);
-  cursor: default;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin: 0 -var(--space-md);
-}
+  .notification-settings {
+    margin-top: 2px;
+    padding-top: 2px;
+    border-top: 1px solid var(--color-border-light);
+  }
+  
+  .notification-settings .menu-item {
+    padding: 4px var(--space-xs);
+    cursor: default;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 0 -var(--space-xs);
+  }
 
 .notification-settings .menu-item::after {
   display: none;
@@ -1444,7 +1445,7 @@ input:checked:active + .slider:before {
 .btn-danger {
   background: linear-gradient(145deg, var(--color-danger), var(--color-danger-dark));
   color: white;
-  padding: var(--space-lg);
+  padding: var(--space-xs);
   border-radius: var(--radius-btn);
   text-align: center;
   font-weight: var(--font-weight-semibold);
@@ -1453,7 +1454,8 @@ input:checked:active + .slider:before {
   border: none;
   transition: all var(--transition-normal);
   width: 100%;
-  margin-top: var(--space-xl);
+  margin-top: var(--space-xs);
+  margin-bottom: var(--space-xs);
   -webkit-tap-highlight-color: transparent;
   box-shadow: 0 8px 20px -8px rgba(239, 68, 68, 0.3);
   position: relative;
@@ -1670,7 +1672,7 @@ input:checked + .slider:before {
 /* 页面布局 */
 .page {
   min-height: 100%;
-  padding: var(--space-lg);
+  padding: var(--space-xs);
   background: var(--color-bg);
   font-family: var(--font-family);
 }
@@ -1678,29 +1680,32 @@ input:checked + .slider:before {
 /* 覆盖全局媒体查询的底部间距，因为本页面没有底部导航栏 */
 @media (max-width: 375px) {
   .page {
-    padding-bottom: var(--space-sm);
+    padding: 4px;
+    padding-bottom: calc(4px + 60px);
   }
 }
 
 @media (min-width: 376px) and (max-width: 428px) {
   .page {
-    padding-bottom: var(--space-md);
+    padding: var(--space-xs);
+    padding-bottom: calc(var(--space-xs) + 60px);
   }
 }
 
 @media (min-width: 429px) and (max-width: 768px) {
   .page {
-    padding-bottom: var(--space-md);
+    padding: var(--space-xs);
+    padding-bottom: calc(var(--space-xs) + 60px);
   }
 }
 
 /* iPhone 13 specific adjustments */
 /* 通知权限状态 */
 .permission-status {
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-radius: 8px;
   font-size: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   text-align: left;
   line-height: 1.4;
 }
@@ -1737,7 +1742,7 @@ input:checked + .slider:before {
   
   .avatar-section {
     gap: var(--space-md);
-    margin-bottom: var(--space-lg);
+    margin-bottom: var(--space-md);
     padding: var(--space-md);
   }
   

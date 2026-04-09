@@ -60,7 +60,6 @@ async def get_dashboard_data(
         summary_res, future_res, stock_res, strategies_res = results
         
         # 尝试从 Redis 缓存获取持仓数据
-        from app.core.cache import cache
         positions_data = cache.hgetall(f"positions:{user.id}")
         
         if positions_data:

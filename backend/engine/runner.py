@@ -196,8 +196,8 @@ def execute_strategy_with_trading_system(
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        # 获取K线数据 - 使用TQSDK格式的合约代码，改为1分钟周期以提高信号频率
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=600)
+        # 获取K线数据 - 使用TQSDK格式的合约代码，改为5分钟周期
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=120)
         
         if len(klines) < 120:
             logger.warning(f"K线数据不足: {symbol}")
@@ -365,7 +365,7 @@ def execute_strategy_with_trading_system(
                 # 增加日志以验证监控是否运行
                 # logger.debug(f"监控持仓止损止盈: {symbol}")
                 
-                klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
+                klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=1)
                 if len(klines) > 0:
                     current_price = klines['close'][-1]
                     # 模拟环境中手动注入 current_price
@@ -457,8 +457,8 @@ def execute_strategy_ma_fallback(
         slow_period = 5
         logger.info(f"速通模式参数 - 快线: {fast_period}, 慢线: {slow_period}")
 
-        # 获取K线数据 - 切换为 1 分钟周期，加速信号产生
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=100)
+        # 获取K线数据 - 切换为 5 分钟周期
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=100)
         
         # 诊断：输出当前最新 K 线的时间和价格
         if len(klines) > 0:
@@ -627,7 +627,7 @@ def test_open_position(future_executor):
         logger.info(f"测试合约: {tqsdk_symbol}")
         
         # 获取当前价格作为限价
-        klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
+        klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=1)
         logger.info(f"获取K线数据: {len(klines)} 条")
         
         if len(klines) > 0:

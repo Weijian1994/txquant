@@ -27,7 +27,7 @@ EXECUTOR_AVAILABLE = True
 
 # 尝试导入执行器
 try:
-    from executor.future_executor import FutureExecutor
+    from executor import get_future_executor
     EXECUTOR_AVAILABLE = True
 except Exception as e:
     logger.warning(f"执行器导入失败: {e}")
@@ -230,16 +230,13 @@ def close_positions(
     # 连接执行器
     # 在循环外创建执行器实例，避免频繁的连接和资源浪费
     try:
-        # 直接创建一个新的 FutureExecutor 实例
-        future_executor = FutureExecutor()
-        # 设置用户 ID，确保执行器使用正确的用户 ID 进行同步
-        future_executor.user_id = user.id
+        # 获取期货执行器实例，传入用户 ID 以确保线程安全
+        future_executor = get_future_executor(user_id=user.id)
         logger.info(f"获取期货执行器成功: {future_executor}")
         
         # 检查执行器是否连接，如果没有连接，尝试连接
         if not future_executor.connected:
             logger.info("执行器未连接，尝试连接...")
-            from app.config import settings
             # 使用配置文件中的账号和密码连接
             connected = future_executor.connect(
                 account_id=settings.future_sim_account_id,
@@ -248,7 +245,6 @@ def close_positions(
             )
             if not connected:
                 logger.error("执行器连接失败")
-                db.commit()
                 results = []
                 for symbol in body.symbols:
                     results.append({"symbol": symbol, "success": False, "message": "执行器连接失败"})
@@ -259,7 +255,6 @@ def close_positions(
         logger.error(f"获取期货执行器失败: {e}")
         import traceback
         logger.error(traceback.format_exc())
-        db.commit()
         results = []
         for symbol in body.symbols:
             results.append({"symbol": symbol, "success": False, "message": "获取期货执行器失败"})
@@ -292,11 +287,16 @@ def close_positions(
                 logger.info(f"tqsdk_symbol: {tqsdk_symbol}")
                 logger.info(f"tqsdk_symbol in positions: {tqsdk_symbol in positions}")
                 # 检查是否有类似的品种代码
-                for pos_symbol in positions:
-                    logger.info(f"持仓品种代码: {pos_symbol}")
-                    if symbol in pos_symbol:
-                        logger.info(f"找到包含 {symbol} 的持仓品种代码: {pos_symbol}")
-                has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
+                try:
+                    for pos_symbol in positions:
+                        logger.info(f"持仓品种代码: {pos_symbol}")
+                        if symbol in pos_symbol:
+                            logger.info(f"找到包含 {symbol} 的持仓品种代码: {pos_symbol}")
+                    has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
+                except (TypeError, AttributeError):
+                    logger.error("获取持仓失败: 持仓数据格式错误")
+                    results.append({"symbol": symbol, "success": False, "message": "获取持仓失败: 数据格式错误"})
+                    continue
                 
                 # 同时从数据库中获取持仓记录
                 from app.models.position import Position, PositionMarket
@@ -366,14 +366,19 @@ def close_positions(
                         results.append({"symbol": symbol, "success": False, "message": f"获取当前价格失败: {e}"})
                         continue
                     
+                    # 确定平仓手数：使用用户指定的手数，如果没有指定则平全部
+                    close_volume = body.volume if body.volume is not None else volume
+                    # 确保平仓手数不超过持仓手数
+                    close_volume = min(close_volume, volume)
+                    
                     # 执行平仓订单
-                    logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={volume}, price={current_price}")
+                    logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={close_volume}, price={current_price}")
                     try:
                         order = future_executor.place_order(
                             symbol=tqsdk_symbol,
                             direction=direction,
                             offset="CLOSE",
-                            volume=volume,
+                            volume=close_volume,
                             price=current_price
                         )
                         
@@ -479,7 +484,6 @@ def close_positions(
                 results.append({"symbol": symbol, "success": False, "message": f"获取持仓失败: {e}"})
                 continue
         except Exception as e:
-            db.rollback()
             logger.error(f"平仓操作失败: {e}")
             import traceback
             logger.error(traceback.format_exc())
@@ -492,40 +496,9 @@ def close_positions(
     cache.delete("service:status:tqsdk")
     cache.delete("service:heartbeat:price")
     
-    # 确保策略引擎在同步数据时，能够正确处理持仓记录
-    try:
-        # 直接删除数据库中的所有持仓记录，不依赖 TQSDK 同步
-        from app.models.position import Position, PositionMarket
-        
-        # 一次性删除所有持仓记录
-        db_positions = db.query(Position).filter(
-            Position.user_id == user.id, 
-            Position.market == PositionMarket.future
-        ).all()
-        
-        if db_positions:
-            logger.info(f"删除数据库中的 {len(db_positions)} 条持仓记录")
-            for pos in db_positions:
-                logger.info(f"删除持仓记录: id={pos.id}, symbol={pos.symbol}")
-                db.delete(pos)
-            db.commit()
-            logger.info(f"成功删除 {len(db_positions)} 条持仓记录")
-        else:
-            logger.info("数据库中已没有持仓记录，无需删除")
-        
-        # 最后检查一次
-        db_positions = db.query(Position).filter(
-            Position.user_id == user.id, 
-            Position.market == PositionMarket.future
-        ).all()
-        if db_positions:
-            logger.error(f"警告：数据库中仍有 {len(db_positions)} 条持仓记录")
-        else:
-            logger.info("确认：数据库中已没有持仓记录")
-            
-    except Exception as e:
-        logger.error(f"同步数据失败: {e}")
-        db.rollback()
+    # 清理缓存
+    cache.delete(f"account:{user.id}:*" )
+    cache.delete(f"dashboard:{user.id}:*" )
     
     log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
     return ApiResponse(code=0, msg="success", data={"results": results})

@@ -228,9 +228,9 @@ class MarketStageDiagnoser:
         high = df['high'].values
         low = df['low'].values
         
-        # 移动平均线
-        ma20 = pd.Series(close).rolling(20).mean().iloc[-1]  # 20日均线
-        ma60 = pd.Series(close).rolling(60).mean().iloc[-1]  # 60日均线
+        # 移动平均线 - 调整为5分钟K线周期
+        ma20 = pd.Series(close).rolling(10).mean().iloc[-1]  # 10周期均线 (50分钟)
+        ma60 = pd.Series(close).rolling(20).mean().iloc[-1]  # 20周期均线 (100分钟)
         ma_ratio = abs(ma20 - ma60) / ma60 if ma60 != 0 else 0  # 均线差异比例
         
         # ADX 趋势强度
@@ -268,8 +268,8 @@ class MarketStageDiagnoser:
             'close': close[-1]
         }
     
-    def _calculate_adx(self, high, low, close, period=10):
-        """计算 ADX - 缩短周期，提高敏感度"""
+    def _calculate_adx(self, high, low, close, period=8):
+        """计算 ADX - 调整为5分钟K线周期"""
         plus_dm = np.where(high[1:] > high[:-1], high[1:] - high[:-1], 0)
         minus_dm = np.where(low[:-1] > low[1:], low[:-1] - low[1:], 0)
         tr = np.maximum(high[1:] - low[1:], np.maximum(abs(high[1:] - close[:-1]), abs(low[1:] - close[:-1])))
@@ -284,14 +284,14 @@ class MarketStageDiagnoser:
         
         return adx.iloc[-1] if len(adx) > 0 else 20
     
-    def _calculate_atr(self, high, low, close, period=10):
-        """计算 ATR - 缩短周期，提高敏感度"""
+    def _calculate_atr(self, high, low, close, period=8):
+        """计算 ATR - 调整为5分钟K线周期"""
         tr = np.maximum(high[1:] - low[1:], np.maximum(abs(high[1:] - close[:-1]), abs(low[1:] - close[:-1])))
         atr = pd.Series(tr).rolling(period).mean()
         return atr.iloc[-1] if len(atr) > 0 else 0
     
-    def _calculate_rsi(self, close, period=10):
-        """计算 RSI - 缩短周期，提高敏感度"""
+    def _calculate_rsi(self, close, period=8):
+        """计算 RSI - 调整为5分钟K线周期"""
         delta = np.diff(close)
         gain = np.where(delta > 0, delta, 0)
         loss = np.where(delta < 0, -delta, 0)
@@ -304,8 +304,8 @@ class MarketStageDiagnoser:
         
         return rsi.iloc[-1] if len(rsi) > 0 else 50
     
-    def _calculate_bbands(self, close, period=15, std_dev=1.8):
-        """计算布林带 - 缩短周期，减小标准差，提高敏感度"""
+    def _calculate_bbands(self, close, period=12, std_dev=1.8):
+        """计算布林带 - 调整为5分钟K线周期"""
         sma = pd.Series(close).rolling(period).mean()
         std = pd.Series(close).rolling(period).std()
         
