@@ -228,11 +228,11 @@ class PriceServiceV2:
                 return
             
             from app.db import SessionLocal
-            from app.models.position import Position
+            from sqlalchemy import text
             
             db = SessionLocal()
             try:
-                count = db.query(Position).count()
+                count = int(db.execute(text("SELECT COUNT(*) FROM positions")).scalar() or 0)
                 self._has_positions = count > 0
                 set_cache("has_positions", self._has_positions)
             finally:

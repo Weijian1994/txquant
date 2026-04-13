@@ -13,7 +13,8 @@ LOG_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.a
 os.makedirs(LOG_DIR, exist_ok=True)
 
 # 日志文件名
-LOG_FILE = os.path.join(LOG_DIR, "txquant.log")
+_PID = os.getpid()
+LOG_FILE = os.path.join(LOG_DIR, f"txquant.{_PID}.log") if getattr(settings, "app_env", "dev") == "dev" else os.path.join(LOG_DIR, "txquant.log")
 
 # 日志配置
 def setup_logging():
@@ -27,14 +28,15 @@ def setup_logging():
         pass
     # 创建根日志记录器
     logger = logging.getLogger()
-    logger.setLevel(logging.DEBUG)
+    level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
+    logger.setLevel(getattr(logging, level_name, logging.INFO))
     
     # 清除现有处理器
     logger.handlers.clear()
     
     # 控制台处理器
     console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
+    console_handler.setLevel(logger.level)
     console_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
@@ -45,9 +47,10 @@ def setup_logging():
             LOG_FILE,
             maxBytes=10 * 1024 * 1024,
             backupCount=5,
-            encoding='utf-8'
+            encoding='utf-8',
+            delay=True,
         )
-        file_handler.setLevel(logging.DEBUG)
+        file_handler.setLevel(logger.level)
         file_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(lineno)d - %(message)s')
         file_handler.setFormatter(file_formatter)
         logger.addHandler(file_handler)
@@ -55,6 +58,7 @@ def setup_logging():
     # 禁用某些库的日志
     logging.getLogger('urllib3').setLevel(logging.WARNING)
     logging.getLogger('tqsdk').setLevel(logging.WARNING)
+    logging.getLogger('shinny_structlog').setLevel(logging.WARNING)
     logging.getLogger('akshare').setLevel(logging.WARNING)
     logging.getLogger('fastapi').setLevel(logging.INFO)
     
@@ -81,9 +85,6 @@ def sensitive_log(func):
         
         return func(*sensitive_args, **sensitive_kwargs)
     return wrapper
-
-# 初始化日志
-setup_logging()
 
 # 创建全局日志记录器
 logger = logging.getLogger(__name__)

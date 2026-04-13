@@ -464,12 +464,12 @@ class RiskManager:
             # 计算涨跌幅
             change_percent = (market_index - previous_close) / previous_close * 100
             
-            # 模拟A股熔断机制，先检查5%再检查7%
-            if abs(change_percent) >= 5:
-                logger.warning(f"风控: 触发5%熔断，暂停交易15分钟")
-                return False
-            elif abs(change_percent) >= 7:
+            # 模拟A股熔断机制，应该先检查7%再检查5%
+            if abs(change_percent) >= 7:
                 logger.warning(f"风控: 触发7%熔断，暂停交易至收盘")
+                return False
+            elif abs(change_percent) >= 5:
+                logger.warning(f"风控: 触发5%熔断，暂停交易15分钟")
                 return False
         
         return True

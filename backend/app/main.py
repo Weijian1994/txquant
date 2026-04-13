@@ -130,8 +130,8 @@ async def lifespan(app: FastAPI):
     setup_logging()
     logger.info("System starting...")
     
-    # 创建数据库表
-    Base.metadata.create_all(bind=engine)
+    # 在生产/正式开发环境建议使用 Alembic 迁移，而非 create_all
+    # Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         if db.query(User).first() is None:
