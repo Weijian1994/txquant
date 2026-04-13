@@ -21,6 +21,12 @@ provide('modal', {
   }
 })
 
+// 计算是否显示PWA安装提示
+const showPwaPrompt = computed(() => {
+  // 在Welcome页面不显示安装提示
+  return route.name !== 'Welcome'
+})
+
 // 监听路由变化，重置滚动条
 watch(() => route.path, async () => {
   await nextTick()
@@ -52,7 +58,7 @@ watch(() => route.path, async () => {
       <BottomNav v-if="showNav && !showModal" />
     </div>
     <!-- PWA安装提示 -->
-    <PwaInstallPrompt />
+    <PwaInstallPrompt v-if="showPwaPrompt" />
     <!-- 添加到主屏幕引导 -->
     <AddToHomeScreen />
   </div>

@@ -4,6 +4,7 @@ import { onMounted, ref } from 'vue'
 
 const router = useRouter()
 const isLoaded = ref(false)
+// 禁用安装提示功能，因为系统只有一人使用
 const showInstallPrompt = ref(false)
 let deferredPrompt = null
 
@@ -42,18 +43,8 @@ onMounted(() => {
   // 立即显示内容，减少延迟
   isLoaded.value = true
   
-  // 检查用户是否之前已拒绝安装提示
-  if (!localStorage.getItem('dismissedInstallPrompt')) {
-    // 监听PWA安装事件
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault()
-      deferredPrompt = e
-      // 延迟显示安装提示，例如在用户停留30秒后
-      setTimeout(() => {
-        showInstallPrompt.value = true
-      }, 30000)
-    })
-  }
+  // 禁用安装提示功能，因为系统只有一人使用
+  // 不再监听PWA安装事件
 })
 </script>
 
@@ -105,54 +96,7 @@ onMounted(() => {
         </button>
       </div>
       
-      <!-- 安装提示弹出框 -->
-      <div v-if="showInstallPrompt" class="install-prompt" :class="{ 'loaded': showInstallPrompt }">
-        <div class="install-content">
-          <div class="install-icon">
-            <div class="app-icon">
-              <div class="dice-face front">
-                <div class="dot center"></div>
-              </div>
-              <div class="dice-face back">
-                <div class="dot top-left"></div>
-                <div class="dot top-right"></div>
-                <div class="dot center"></div>
-                <div class="dot bottom-left"></div>
-                <div class="dot bottom-right"></div>
-              </div>
-              <div class="dice-face right">
-                <div class="dot top-left"></div>
-                <div class="dot bottom-right"></div>
-              </div>
-              <div class="dice-face left">
-                <div class="dot top-left"></div>
-                <div class="dot center"></div>
-                <div class="dot bottom-right"></div>
-              </div>
-              <div class="dice-face top">
-                <div class="dot top-left"></div>
-                <div class="dot top-right"></div>
-                <div class="dot bottom-left"></div>
-                <div class="dot bottom-right"></div>
-              </div>
-              <div class="dice-face bottom">
-                <div class="dot top-right"></div>
-                <div class="dot bottom-left"></div>
-              </div>
-            </div>
-          </div>
-          <h3 class="install-title">安装天行量化</h3>
-          <p class="install-description">将应用安装到桌面或主屏幕，获得更稳定的交易通知和更佳的使用体验。</p>
-          <div class="install-buttons">
-            <button class="install-button" @click="installApp" aria-label="立即安装" tabindex="0">
-              立即安装
-            </button>
-            <button class="dismiss-button" @click="dismissInstallPrompt" aria-label="以后再说" tabindex="0">
-              以后再说
-            </button>
-          </div>
-        </div>
-      </div>
+      <!-- 安装提示功能已禁用，因为系统只有一人使用 -->
     </div>
   </div>
 </template>
@@ -472,185 +416,5 @@ onMounted(() => {
   }
 }
 
-/* 安装提示弹出框 */
-.install-prompt {
-  width: 100%;
-  max-width: 360px;
-  margin-top: 20px;
-  opacity: 0;
-  transform: translateY(20px);
-  transition: all 0.6s ease-out;
-}
-
-.install-prompt.loaded {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.install-content {
-  padding: 24px;
-  box-sizing: border-box;
-  background: #ffffff;
-  border-radius: 20px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
-  text-align: center;
-  position: relative;
-  z-index: 1;
-}
-
-.install-icon {
-  margin-bottom: 16px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  perspective: 1000px;
-}
-
-.app-icon {
-  width: 48px;
-  height: 48px;
-  position: relative;
-  transform-style: preserve-3d;
-  animation: roll 4s ease-in-out infinite;
-  transition: all 0.3s ease;
-}
-
-.app-icon .dice-face {
-  position: absolute;
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: linear-gradient(145deg, #f8f9fa, #e9ecef);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  border: 1px solid #ddd;
-}
-
-.app-icon .dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background-color: #333;
-  position: absolute;
-}
-
-.app-icon .front { transform: rotateY(0deg) translateZ(24px); }
-.app-icon .back { transform: rotateY(180deg) translateZ(24px); }
-.app-icon .right { transform: rotateY(90deg) translateZ(24px); }
-.app-icon .left { transform: rotateY(-90deg) translateZ(24px); }
-.app-icon .top { transform: rotateX(90deg) translateZ(24px); }
-.app-icon .bottom { transform: rotateX(-90deg) translateZ(24px); }
-
-.app-icon .center { top: 50%; left: 50%; transform: translate(-50%, -50%); }
-.app-icon .top-left { top: 25%; left: 25%; }
-.app-icon .top-right { top: 25%; right: 25%; }
-.app-icon .bottom-left { bottom: 25%; left: 25%; }
-.app-icon .bottom-right { bottom: 25%; right: 25%; }
-
-.app-icon .front .dot,
-.app-icon .top .dot {
-  background: linear-gradient(145deg, #e53e3e, #c53030);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-.install-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #1e293b;
-  margin-bottom: 8px;
-}
-
-.install-description {
-  color: #64748b;
-  font-weight: 400;
-  font-size: 14px;
-  margin: 0 0 24px 0;
-  line-height: 1.4;
-}
-
-.install-buttons {
-  display: flex;
-  gap: 12px;
-  justify-content: center;
-}
-
-.install-button {
-  background: var(--color-primary);
-  color: white;
-  padding: 16px 24px;
-  border-radius: 16px;
-  text-align: center;
-  font-weight: 600;
-  font-size: 16px;
-  border: none;
-  cursor: pointer;
-  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.4);
-  transition: all 0.15s ease;
-  -webkit-tap-highlight-color: transparent;
-  line-height: 1.5;
-  min-height: 48px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex: 1;
-}
-
-.install-button:active {
-  transform: scale(0.97);
-  box-shadow: 0 4px 12px -6px var(--color-primary);
-}
-
-.install-button:focus {
-  outline: 2px solid rgba(37, 99, 235, 0.5);
-  outline-offset: 2px;
-}
-
-.dismiss-button {
-  background: #f1f5f9;
-  color: #64748b;
-  padding: 16px 24px;
-  border-radius: 16px;
-  text-align: center;
-  font-weight: 500;
-  font-size: 16px;
-  border: none;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  -webkit-tap-highlight-color: transparent;
-  line-height: 1.5;
-  min-height: 48px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex: 1;
-}
-
-.dismiss-button:active {
-  transform: scale(0.97);
-  background: #e2e8f0;
-}
-
-.dismiss-button:focus {
-  outline: 2px solid rgba(100, 116, 139, 0.5);
-  outline-offset: 2px;
-}
-
-/* 响应式调整 - 安装提示 */
-@media screen and (max-width: 390px) {
-  .install-content {
-    padding: 20px;
-  }
-  
-  .install-buttons {
-    flex-direction: column;
-  }
-  
-  .install-button,
-  .dismiss-button {
-    padding: 11px 22px;
-    font-size: 15px;
-  }
-}
+/* 安装提示功能已禁用，相关样式已移除 */
 </style>
