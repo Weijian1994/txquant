@@ -58,12 +58,12 @@ class PriceServiceV2:
     @property
     def price_cache(self) -> Dict[str, float]:
         """返回价格缓存（从 Redis 读取）"""
-        from app.core.cache import cache
+        from app.core.cache_utils import get_cache
         prices = {}
         for symbol in self._subscribed_symbols:
-            price = cache.get(f"price:{symbol}")
-            if price is not None:
-                prices[symbol] = price
+            price_data = get_cache("price", symbol=symbol)
+            if price_data is not None and isinstance(price_data, dict) and "price" in price_data:
+                prices[symbol] = price_data["price"]
         return prices
         
     async def start(self):
@@ -207,13 +207,22 @@ class PriceServiceV2:
                     logger.error(f"TQSDK 等待更新失败: {e}")
                     time.sleep(1)
                 
+                # 执行数据一致性检查
+                try:
+                    from app.services.data_consistency_service import get_data_consistency_service
+                    consistency_service = get_data_consistency_service()
+                    consistency_service.check_data_consistency()
+                except Exception as e:
+                    logger.error(f"执行数据一致性检查失败: {e}")
+                
         except Exception as e:
             logger.error(f"价格服务 V2 线程运行错误: {e}")
 
     def _check_should_run_sync(self):
         """同步版检查是否应该运行"""
         try:
-            has_positions = cache.get("service:has_positions")
+            from app.core.cache_utils import get_cache, set_cache
+            has_positions = get_cache("has_positions")
             if has_positions is not None:
                 self._has_positions = has_positions
                 return
@@ -225,7 +234,7 @@ class PriceServiceV2:
             try:
                 count = db.query(Position).count()
                 self._has_positions = count > 0
-                cache.set("service:has_positions", self._has_positions, expire=5)
+                set_cache("has_positions", self._has_positions)
             finally:
                 db.close()
         except Exception as e:
@@ -236,6 +245,7 @@ class PriceServiceV2:
         """同步版初始化 TQSDK"""
         if not TQSDK_AVAILABLE: 
             cache.set("service:status:tqsdk", "missing_library", expire=60)
+            logger.warning("TQSDK 库未安装，无法初始化价格服务")
             return False
             
         try:
@@ -248,6 +258,8 @@ class PriceServiceV2:
             future_account_id = settings.future_sim_account_id
             future_password = settings.future_sim_password
             
+            logger.debug(f"TQSDK 初始化配置: 授权用户={tq_auth_username}, 期货公司={tq_future_company}, 账户={future_account_id}")
+            
             if tq_auth_username and tq_auth_password and future_account_id and future_password:
                 # 使用 TqAccount 进行实盘交易
                 start_time = time.time()
@@ -256,17 +268,25 @@ class PriceServiceV2:
                 
                 try:
                     import os
+                    # 清除代理设置，避免连接问题
                     os.environ['HTTP_PROXY'] = ''
                     os.environ['HTTPS_PROXY'] = ''
+                    logger.debug("已清除代理设置")
+                    
+                    # 延迟导入，避免启动时失败
+                    from tqsdk import TqAccount, TqAuth, TqApi
                     
                     # 创建 TqAccount 和 TqAuth
+                    logger.debug("正在创建 TqAccount 和 TqAuth")
                     tq_account = TqAccount(tq_future_company, future_account_id, future_password)
                     tq_auth = TqAuth(tq_auth_username, tq_auth_password)
                     
                     # 显式指定 web_gui=False 避免弹出浏览器
+                    logger.debug("正在初始化 TqApi")
                     self._tqapi = TqApi(tq_account, auth=tq_auth, web_gui=False)
                     
                     # 立即获取一次更新，确保连接建立
+                    logger.debug("正在等待 TQSDK 连接建立")
                     self._tqapi.wait_update(deadline=time.time() + 5)
                     
                     cache.set("service:status:tqsdk", "connected", expire=30)
@@ -275,8 +295,11 @@ class PriceServiceV2:
                     logger.error(f"TQSDK 实盘认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
-                        try: self._tqapi.close()
-                        except: pass
+                        try: 
+                            self._tqapi.close()
+                            logger.debug("已关闭 TQSDK 连接")
+                        except: 
+                            pass
                         self._tqapi = None
                     return False
             elif future_account_id and future_password:
@@ -287,14 +310,22 @@ class PriceServiceV2:
                 
                 try:
                     import os
+                    # 清除代理设置，避免连接问题
                     os.environ['HTTP_PROXY'] = ''
                     os.environ['HTTPS_PROXY'] = ''
+                    logger.debug("已清除代理设置")
                     
+                    # 延迟导入，避免启动时失败
+                    from tqsdk import TqAuth, TqApi
+                    
+                    logger.debug("正在创建 TqAuth")
                     self._tqauth = TqAuth(future_account_id, future_password)
                     # 显式指定 web_gui=False 避免弹出浏览器
+                    logger.debug("正在初始化 TqApi")
                     self._tqapi = TqApi(auth=self._tqauth, web_gui=False)
                     
                     # 立即获取一次更新，确保连接建立
+                    logger.debug("正在等待 TQSDK 连接建立")
                     self._tqapi.wait_update(deadline=time.time() + 5)
                     
                     cache.set("service:status:tqsdk", "connected", expire=30)
@@ -303,8 +334,11 @@ class PriceServiceV2:
                     logger.error(f"TQSDK 模拟认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
-                        try: self._tqapi.close()
-                        except: pass
+                        try: 
+                            self._tqapi.close()
+                            logger.debug("已关闭 TQSDK 连接")
+                        except: 
+                            pass
                         self._tqapi = None
                     return False
             else:
@@ -314,6 +348,8 @@ class PriceServiceV2:
             return True
         except Exception as e:
             logger.error(f"TQSDK 核心初始化异常: {e}")
+            import traceback
+            logger.debug(f"TQSDK 初始化异常堆栈: {traceback.format_exc()}")
             cache.set("service:status:tqsdk", "exception", expire=30)
             return False
 
@@ -341,7 +377,8 @@ class PriceServiceV2:
     def _get_symbols_to_subscribe_sync(self) -> Set[str]:
         """同步版获取订阅品种"""
         try:
-            position_symbols = cache.get("position:symbols")
+            from app.core.cache_utils import get_cache, set_cache
+            position_symbols = get_cache("position_symbols")
             if position_symbols: return set(position_symbols)
             
             from app.db import SessionLocal
@@ -350,7 +387,7 @@ class PriceServiceV2:
             try:
                 positions = db.query(Position.symbol).all()
                 syms = [p.symbol for p in positions]
-                cache.set("position:symbols", syms, expire=60)
+                set_cache("position_symbols", syms)
                 return set(syms)
             finally:
                 db.close()
@@ -383,32 +420,59 @@ class PriceServiceV2:
     
     def _process_price_updates_sync(self):
         """同步版处理价格更新"""
-        if not self._tqapi: return
+        start_time = time.time()
+        if not self._tqapi:
+            # TQSDK未初始化，尝试从缓存获取数据
+            logger.debug("TQSDK未初始化，尝试从缓存获取数据")
+            self._process_price_updates_from_cache()
+            return
         
         # 检查市场状态，调整缓存过期时间
         market_open = self._is_market_open()
+        logger.debug(f"市场状态: {'交易时间' if market_open else '非交易时间'}")
         
-        # 根据市场状态设置缓存过期时间
-        from app.config import settings
-        if market_open:
-            price_expire = settings.trading_hours_price_expire  # 交易时间：从配置文件读取
-        else:
-            price_expire = settings.market_closed_price_expire  # 收盘后：从配置文件读取
+        # 导入缓存工具
+        from app.core.cache_utils import set_cache, delete_cache_with_dependencies, get_cache
+        
+        processed_count = 0
+        success_count = 0
         
         for symbol in self._subscribed_symbols:
             try:
                 tqsdk_symbol = self._format_tqsdk_symbol(symbol)
-                quote = self._tqapi.get_quote(tqsdk_symbol)
+                quote = None
                 price = 0.0
                 source = "none"
                 
-                # 1. 优先尝试实时最新价
-                if quote and hasattr(quote, 'last_price'):
-                    price = float(quote.last_price)
-                    if price == price and price > 0:
-                        source = "TQSDK_QUOTE"
+                logger.debug(f"处理品种 {symbol} 的价格更新")
                 
-                # 2. 如果实时价无效 (NaN/0)，尝试从预订阅的 K 线中提取
+                # 1. 尝试获取TQSDK行情数据
+                try:
+                    quote = self._tqapi.get_quote(tqsdk_symbol)
+                    logger.debug(f"获取TQSDK行情成功 {symbol}")
+                except Exception as e:
+                    logger.debug(f"获取TQSDK行情失败 {symbol}: {e}")
+                
+                open_price = None
+                if quote is not None and hasattr(quote, "open"):
+                    try:
+                        open_price = float(quote.open)
+                        if not (open_price == open_price and open_price > 0):
+                            open_price = None
+                    except Exception:
+                        open_price = None
+                
+                # 2. 优先尝试实时最新价
+                if quote and hasattr(quote, 'last_price'):
+                    try:
+                        price = float(quote.last_price)
+                        if price == price and price > 0:
+                            source = "TQSDK_QUOTE"
+                            logger.debug(f"从TQSDK获取实时价格 {symbol}: {price}")
+                    except Exception as e:
+                        logger.debug(f"处理TQSDK最新价失败 {symbol}: {e}")
+                
+                # 3. 如果实时价无效 (NaN/0)，尝试从预订阅的 K 线中提取
                 if not (price == price and price > 0):
                     try:
                         # 尝试获取最近的 1 分钟收盘价
@@ -424,40 +488,115 @@ class PriceServiceV2:
                     except Exception as e:
                         logger.debug(f"通过 K 线获取 {symbol} 价格失败: {e}")
 
-                # 3. 如果还是无效，尝试昨收/昨结作为最后兜底
-                if not (price == price and price > 0):
-                    alt_price = float(quote.pre_settlement) if hasattr(quote, 'pre_settlement') else 0.0
-                    if not (alt_price == alt_price and alt_price > 0):
-                        alt_price = float(quote.last_price_yesterday) if hasattr(quote, 'last_price_yesterday') else 0.0
-                    
-                    if alt_price == alt_price and alt_price > 0:
-                        price = alt_price
-                        source = "TQSDK_SETTLEMENT"
-                        logger.info(f"合约 {symbol} 实时/K线均无效，使用昨收/昨结作为兜底: {price}")
-
-                # 4. 如果 TQSDK 完全失效，尝试从缓存中获取之前的价格
-                if not (price == price and price > 0):
-                    cached_price = cache.get(f"price:{symbol}")
-                    if cached_price and "price" in cached_price:
-                        price = cached_price["price"]
-                        source = "CACHE"
-                        logger.info(f"合约 {symbol} TQSDK 数据无效，使用缓存价格: {price}")
-
-                # 5. 写入缓存并发布更新
-                if price == price and price > 0:
-                    price_data = {"price": price, "timestamp": time.time(), "source": source, "symbol": symbol, "market_open": market_open}
-                    cache.set(f"price:{symbol}", price_data, expire=price_expire)
-                    
-                    # 同时存一份简洁代码的 Key，确保兼容性
-                    symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
-                    if symbol_code != symbol:
-                        cache.set(f"price:{symbol_code}", price_data, expire=price_expire)
+                # 4. 如果还是无效，尝试昨收/昨结作为最后兜底
+                if not (price == price and price > 0) and quote:
+                    try:
+                        alt_price = float(quote.pre_settlement) if hasattr(quote, 'pre_settlement') else 0.0
+                        if not (alt_price == alt_price and alt_price > 0):
+                            alt_price = float(quote.last_price_yesterday) if hasattr(quote, 'last_price_yesterday') else 0.0
                         
-                    cache.publish("price:updates", price_data)
+                        if alt_price == alt_price and alt_price > 0:
+                            price = alt_price
+                            source = "TQSDK_SETTLEMENT"
+                            logger.info(f"合约 {symbol} 实时/K线均无效，使用昨收/昨结作为兜底: {price}")
+                    except Exception as e:
+                        logger.debug(f"获取昨收/昨结失败 {symbol}: {e}")
+
+                # 5. 如果 TQSDK 完全失效，尝试从缓存中获取之前的价格
+                if not (price == price and price > 0):
+                    try:
+                        cached_price = get_cache("price", symbol=symbol)
+                        if cached_price and "price" in cached_price:
+                            price = cached_price["price"]
+                            source = "CACHE"
+                            logger.info(f"合约 {symbol} TQSDK 数据无效，使用缓存价格: {price}")
+                    except Exception as e:
+                        logger.debug(f"从缓存获取价格失败 {symbol}: {e}")
+
+                # 6. 如果缓存也失效，尝试从数据库获取
+                if not (price == price and price > 0):
+                    try:
+                        from app.db import SessionLocal
+                        from app.models.instrument import Instrument
+                        db = SessionLocal()
+                        try:
+                            # 提取品种代码
+                            symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                            # 从数据库获取最新价格
+                            instrument = db.query(Instrument).filter(
+                                Instrument.symbol == symbol_code,
+                                Instrument.is_active == True
+                            ).first()
+                            if instrument and instrument.last_price:
+                                price = instrument.last_price
+                                source = "DATABASE"
+                                logger.info(f"合约 {symbol} 缓存也无效，使用数据库价格: {price}")
+                        finally:
+                            db.close()
+                    except Exception as e:
+                        logger.debug(f"从数据库获取价格失败 {symbol}: {e}")
+
+                # 7. 写入缓存并发布更新
+                if price == price and price > 0:
+                    try:
+                        price_data = {"price": price, "open": open_price, "timestamp": time.time(), "source": source, "symbol": symbol, "market_open": market_open}
+                        # 使用统一的缓存工具设置价格缓存
+                        set_cache("price", price_data, symbol=symbol)
+                        
+                        # 同时存一份简洁代码的 Key，确保兼容性
+                        symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                        if symbol_code != symbol:
+                            set_cache("price", price_data, symbol=symbol_code)
+                            
+                        # 使依赖于价格的缓存失效
+                        delete_cache_with_dependencies("price", symbol=symbol)
+                        if symbol_code != symbol:
+                            delete_cache_with_dependencies("price", symbol=symbol_code)
+                            
+                        cache.publish("price:updates", price_data)
+                        success_count += 1
+                        logger.debug(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
+                    except Exception as e:
+                        logger.error(f"写入缓存或发布更新失败 {symbol}: {e}")
                 else:
                     logger.debug(f"合约 {symbol} 暂无任何有效价格数据 (last_price={quote.last_price if quote else 'N/A'})")
+                processed_count += 1
             except Exception as e:
-                logger.debug(f"处理价格更新失败 {symbol}: {e}")
+                logger.error(f"处理价格更新失败 {symbol}: {e}")
+                import traceback
+                logger.debug(f"处理价格更新异常堆栈: {traceback.format_exc()}")
+                # 尝试从缓存获取并发布
+                self._fallback_to_cache(symbol)
+        
+        process_time = time.time() - start_time
+        logger.info(f"价格更新处理完成，共处理 {processed_count} 个品种，成功 {success_count} 个，耗时 {process_time:.2f} 秒")
+                
+    def _process_price_updates_from_cache(self):
+        """当TQSDK未初始化时，从缓存处理价格更新"""
+        try:
+            from app.core.cache_utils import get_cache
+            for symbol in self._subscribed_symbols:
+                # 从缓存获取价格
+                cached_price = get_cache("price", symbol=symbol)
+                if cached_price and "price" in cached_price:
+                    # 重新发布缓存的价格数据
+                    cache.publish("price:updates", cached_price)
+                    logger.debug(f"从缓存发布价格更新: {symbol} = {cached_price['price']}")
+        except Exception as e:
+            logger.error(f"从缓存处理价格更新失败: {e}")
+            
+    def _fallback_to_cache(self, symbol: str):
+        """当处理价格更新失败时，回退到缓存"""
+        try:
+            from app.core.cache_utils import get_cache
+            # 从缓存获取价格
+            cached_price = get_cache("price", symbol=symbol)
+            if cached_price and "price" in cached_price:
+                # 重新发布缓存的价格数据
+                cache.publish("price:updates", cached_price)
+                logger.debug(f"回退到缓存: {symbol} = {cached_price['price']}")
+        except Exception as e:
+            logger.error(f"回退到缓存失败 {symbol}: {e}")
 
     def _sync_to_db_if_needed_sync(self):
         """同步版定期同步数据库"""
@@ -479,43 +618,83 @@ class PriceServiceV2:
             self._last_db_sync = current_time
         except Exception as e:
             logger.error(f"同步到数据库失败: {e}")
-
+            
     def _sync_positions_to_db_sync(self):
         """同步版同步持仓价格到数据库"""
+        start_time = time.time()
         from app.db import SessionLocal
         from app.models.account import Account
         from sqlalchemy import text
         db = SessionLocal()
         try:
-            positions = db.execute(text("SELECT id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, fee, market, mode, updated_at FROM positions")).fetchall()
-            if not positions: return
+            # 优化：只查询有持仓的用户，减少数据量
+            positions = db.execute(text("SELECT id, user_id, symbol, direction, volume, entry_price, actual_entry_price, current_price, unrealized_pnl, fee, market, mode, updated_at FROM positions")).fetchall()
+            if not positions: 
+                logger.debug("没有持仓数据需要同步")
+                return
             
             position_updates, user_pnl, user_positions = [], {}, {}
+            updated_count = 0
+            now_dt = datetime.now()
             
+            # 批量获取价格数据，减少重复查询
+            symbols = set()
             for pos in positions:
-                id, user_id, symbol, direction, volume, entry_price, current_price, unrealized_pnl, fee, market, mode, created_at = pos
-                symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
-                price_data = cache.get(f"price:{symbol_code}")
+                symbol = pos[2]  # symbol 是第三个字段
+                symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                symbols.add(symbol_code)
+            
+            # 批量获取价格
+            symbol_prices = {}
+            for symbol in symbols:
+                price = self.get_price(symbol)
+                if price:
+                    symbol_prices[symbol] = price
+            
+            def _valid_price(v):
+                try:
+                    fv = float(v)
+                    if fv == fv and fv > 0:
+                        return fv
+                except Exception:
+                    pass
+                return None
+
+            for pos in positions:
+                id, user_id, symbol, direction, volume, entry_price, actual_entry_price, current_price, unrealized_pnl, fee, market, mode, created_at = pos
+                symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                price = symbol_prices.get(symbol_code)
                 
-                if price_data and "price" in price_data:
-                    price = price_data["price"]
+                if price:
                     from app.services.trading_rules import TradingRules
                     multiplier = TradingRules.get_multiplier(symbol_code)
                     new_unrealized_pnl = 0.0
-                    if entry_price:
+                    price_f = _valid_price(price)
+                    entry_f = _valid_price(entry_price)
+                    actual_entry_f = _valid_price(actual_entry_price)
+                    cost_f = actual_entry_f or entry_f
+                    if price_f and cost_f:
                         if direction == "long" or direction == 1:
-                            new_unrealized_pnl = (price - entry_price) * volume * multiplier
+                            new_unrealized_pnl = (price_f - cost_f) * volume * multiplier
                         else:
-                            new_unrealized_pnl = (entry_price - price) * volume * multiplier
+                            new_unrealized_pnl = (cost_f - price_f) * volume * multiplier
                     
                     net_unrealized_pnl = new_unrealized_pnl - (fee or 0.0)
-                    user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
-                    # 使用字典格式，便于SQLAlchemy批量执行
-                    position_updates.append({
-                        "price": price, 
-                        "unrealized_pnl": net_unrealized_pnl, 
-                        "id": id
-                    })
+                    
+                    # 只有当价格或盈亏发生变化时才更新
+                    if abs(price - current_price) > 0.01 or abs(net_unrealized_pnl - (unrealized_pnl or 0.0)) > 0.01:
+                        user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
+                        # 使用字典格式，便于SQLAlchemy批量执行
+                        position_updates.append({
+                            "price": price, 
+                            "unrealized_pnl": net_unrealized_pnl, 
+                            "updated_at": now_dt,
+                            "id": id
+                        })
+                        updated_count += 1
+                    else:
+                        # 价格未变化，使用原有盈亏
+                        user_pnl[user_id] = user_pnl.get(user_id, 0.0) + (unrealized_pnl or 0.0)
                     
                     # 格式化时间，处理 datetime 或 str 类型
                     formatted_created_at = None
@@ -528,7 +707,8 @@ class PriceServiceV2:
                     if user_id not in user_positions: user_positions[user_id] = {}
                     user_positions[user_id][str(id)] = {
                         "symbol": symbol_code, "direction": direction if isinstance(direction, str) else ("long" if direction == 1 else "short"),
-                        "volume": volume, "entry_price": entry_price, "current_price": price, "unrealized_pnl": net_unrealized_pnl,
+                        "volume": volume, "entry_price": float(cost_f) if cost_f else (entry_price or 0.0), "actual_entry_price": float(actual_entry_f) if actual_entry_f else 0.0,
+                        "current_price": price, "unrealized_pnl": net_unrealized_pnl if price else (unrealized_pnl or 0.0),
                         "fee": fee or 0.0, "market": market or "future", "mode": mode or "sim",
                         "created_at": formatted_created_at
                     }
@@ -545,7 +725,7 @@ class PriceServiceV2:
                     if user_id not in user_positions: user_positions[user_id] = {}
                     user_positions[user_id][str(id)] = {
                         "symbol": symbol_code, "direction": direction if isinstance(direction, str) else ("long" if direction == 1 else "short"),
-                        "volume": volume, "entry_price": entry_price, "current_price": current_price, "unrealized_pnl": unrealized_pnl,
+                        "volume": volume, "entry_price": entry_price, "actual_entry_price": actual_entry_price or 0.0, "current_price": current_price, "unrealized_pnl": unrealized_pnl,
                         "fee": fee or 0.0, "market": market or "future", "mode": mode or "sim",
                         "created_at": formatted_created_at
                     }
@@ -557,7 +737,7 @@ class PriceServiceV2:
                 # 使用批量更新语句，减少数据库交互次数
                 update_query = text("""
                 UPDATE positions 
-                SET current_price = :price, unrealized_pnl = :unrealized_pnl 
+                SET current_price = :price, unrealized_pnl = :unrealized_pnl, updated_at = :updated_at
                 WHERE id = :id
                 """)
                 # 批量执行更新
@@ -573,29 +753,61 @@ class PriceServiceV2:
                     realized_pnl = account.realized_pnl or 0.0
                     account.today_pnl = realized_pnl + floating_pnl
                     account.total_asset = total_asset
+                    account.updated_at = datetime.now()
                     # 缓存账户汇总
-                    cache.set(f"account:{user_id}", {
+                    from app.core.cache_utils import set_cache
+                    set_cache("account", {
                         "total_asset": total_asset, 
                         "static_balance": static_balance, 
                         "today_pnl": account.today_pnl, 
                         "realized_pnl": realized_pnl, 
                         "floating_pnl": floating_pnl
-                    }, expire=60)
+                    }, user_id=user_id)
             
-            # 更新持仓缓存 (Hash Set)
+            # 批量更新持仓缓存 (Hash Set)
             for user_id, positions_data in user_positions.items():
-                logger.debug(f"更新Redis持仓缓存: user_id={user_id}, positions_data={positions_data}")
-                cache.hsetall(f"positions:{user_id}", positions_data)
-                cache.expire(f"positions:{user_id}", 60)
-                
+                if positions_data:
+                    # 先清除旧缓存，再设置新缓存
+                    cache.delete(f"data:{user_id}:positions")
+                    # 批量设置缓存
+                    for pos_id, pos_data in positions_data.items():
+                        cache.hset(f"data:{user_id}:positions", pos_id, pos_data)
+                    cache.expire(f"data:{user_id}:positions", 60)
+                    logger.debug(f"更新Redis持仓缓存: user_id={user_id}, positions_count={len(positions_data)}")
+            
             db.commit()
-            if position_updates:
-                logger.info(f"同步完成，更新 {len(position_updates)} 个持仓价格")
+            sync_time = time.time() - start_time
+            if updated_count > 0:
+                logger.info(f"同步完成，更新 {updated_count} 个持仓价格，耗时 {sync_time:.2f} 秒")
+            else:
+                logger.debug(f"同步完成，无持仓价格更新，耗时 {sync_time:.2f} 秒")
         except Exception as e:
             logger.error(f"同步持仓失败: {e}")
             db.rollback()
         finally:
             db.close()
+            
+    def notify_price_change(self, symbol: str, price: float):
+        """通知价格变化，触发同步
+        
+        Args:
+            symbol: 品种代码
+            price: 最新价格
+        """
+        try:
+            # 立即同步数据库
+            self._sync_positions_to_db_sync()
+            # 发布价格更新事件
+            cache.publish("price:updates", {
+                "symbol": symbol,
+                "price": price,
+                "timestamp": time.time()
+            })
+            logger.debug(f"价格变化通知处理完成: {symbol} = {price}")
+        except Exception as e:
+            logger.error(f"处理价格变化通知失败: {e}")
+
+
             
     def _format_tqsdk_symbol(self, symbol: str) -> str:
         """格式化为 TQSDK 合约代码"""
@@ -626,7 +838,8 @@ class PriceServiceV2:
     def get_price(self, symbol: str) -> Optional[float]:
         """获取品种价格（同步方法，供其他模块调用）"""
         # 从 Redis 获取
-        price_data = cache.get(f"price:{symbol}")
+        from app.core.cache_utils import get_cache
+        price_data = get_cache("price", symbol=symbol)
         if price_data and "price" in price_data:
             return price_data["price"]
         return None
@@ -634,8 +847,9 @@ class PriceServiceV2:
     async def notify_position_change(self):
         """通知持仓变化（由外部调用）"""
         # 清除缓存，强制重新查询
-        cache.delete("service:has_positions")
-        cache.delete("position:symbols")
+        from app.core.cache_utils import delete_cache
+        delete_cache("has_positions")
+        delete_cache("position_symbols")
         logger.debug("持仓变化通知已处理")
 
 

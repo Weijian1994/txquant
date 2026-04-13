@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 
 from app.db import get_db
 from app.models.user import User
@@ -40,31 +41,21 @@ router = APIRouter(prefix="/account", tags=["account"])
 @router.get("/summary", response_model=ApiResponse)
 async def get_account_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     # 总是获取最新的风险度
-    risk_degree_sim = cache.get(f"risk:degree:sim:{user.id}") or 0.0
-    risk_degree_real = cache.get(f"risk:degree:real:{user.id}") or 0.0
+    from app.core.cache_utils import get_cache, get_cache_key
+    risk_degree_sim = get_cache("risk_degree", user_id=user.id, mode="sim") or 0.0
+    risk_degree_real = get_cache("risk_degree", user_id=user.id, mode="real") or 0.0
     
     # 基础账户数据
     from app.config import settings
     static_balance = settings.default_initial_balance  # 默认初始资金
-    realized_pnl = 0.0
-    
-    # 尝试获取账户数据，但如果表不存在或没有记录，使用默认值
-    try:
-        from app.models.account import Account
-        row = db.query(Account).filter(Account.user_id == user.id).first()
-        if row:
-            static_balance = getattr(row, 'static_balance', settings.default_initial_balance) or settings.default_initial_balance
-            realized_pnl = getattr(row, 'realized_pnl', 0.0) or 0.0
-    except Exception as e:
-        # 表不存在或其他错误，使用默认值
-        pass
-    
-    # 获取实时持仓数据并计算浮动盈亏
-    from app.models.position import Position
-    positions = db.query(Position).filter(Position.user_id == user.id).all()
-    
+    today_realized_pnl = 0.0
     total_floating_pnl_asset = 0.0
     total_floating_pnl_today = 0.0
+    
+    # 从PriceServiceV2获取价格数据
+    # 从Redis获取持仓数据
+    positions_data = cache.hgetall(get_cache_key("positions", user_id=user.id))
+    
     from app.services.trading_rules import TradingRules
     from datetime import datetime
     now = datetime.now()
@@ -72,53 +63,81 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 检查是否是交易时间
     is_trading_time = not TradingRules.is_market_closed()
     
-    for pos in positions:
-        symbol = pos.symbol.split('.')[-1] if '.' in pos.symbol else pos.symbol
-        
-        price_data = cache.get(f"price:{symbol}")
-        current_price = price_data.get("price") if price_data else pos.current_price
-        
-        # 如果不是交易时间，使用持仓的当前价格（通常是上次收盘价格）
-        if not is_trading_time:
-            current_price = pos.current_price
-        
-        if current_price and pos.entry_price:
-            multiplier = TradingRules.get_multiplier(symbol)
-            direction = pos.direction or "long"
-            
-            pnl = 0.0
-            if direction == "long" or direction == 1 or direction == "BUY":
-                pnl = (current_price - pos.entry_price) * pos.volume * multiplier
-            else:
-                pnl = (pos.entry_price - current_price) * pos.volume * multiplier
-            
-            # 计算开仓手续费 (基于名义价值)
-            # 判断是否为今日开仓
-            is_today_open = pos.updated_at and pos.updated_at.date() == now.date()
-            
-            open_fee = TradingRules.calculate_fee(symbol, pos.volume, pos.entry_price, is_open=True)
-            
-            # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
-            # 总资产和今日盈亏都扣除开仓手续费
-            floating_pnl_for_asset = pnl - open_fee
-            floating_pnl_for_today = pnl - open_fee
-            
-            total_floating_pnl_asset += floating_pnl_for_asset
-            total_floating_pnl_today += floating_pnl_for_today
+    # 处理持仓数据
+    if positions_data:
+        def _valid_price(v):
+            try:
+                fv = float(v)
+                if fv == fv and fv > 0:
+                    return fv
+            except Exception:
+                pass
+            return None
+
+        for pos_id, pos_data in positions_data.items():
+            if isinstance(pos_data, dict):
+                symbol = pos_data.get("symbol", "")
+                volume = pos_data.get("volume", 0)
+                direction = pos_data.get("direction", "long")
+                entry_price = pos_data.get("entry_price", 0)
+                actual_entry_price = pos_data.get("actual_entry_price", 0)
+                current_price = pos_data.get("current_price", entry_price)
+                
+                if volume and volume > 0:
+                    price_data = get_cache("price", symbol=symbol)
+                    if not price_data and symbol and "." in symbol:
+                        price_data = get_cache("price", symbol=symbol.split(".")[-1])
+
+                    latest_price = _valid_price(price_data.get("price") if isinstance(price_data, dict) else None) if price_data else None
+                    open_price = _valid_price(price_data.get("open") if isinstance(price_data, dict) else None) if price_data else None
+
+                    current_f = _valid_price(latest_price) or _valid_price(current_price)
+                    entry_f = _valid_price(entry_price)
+                    actual_entry_f = _valid_price(actual_entry_price)
+                    cost_f = actual_entry_f or entry_f or (open_price if (open_price and is_trading_time) else None)
+
+                    if not current_f or not cost_f:
+                        if is_trading_time:
+                            logger.warning(f"today_pnl skipped: symbol={symbol}, volume={volume}, current={current_f}, cost={cost_f}")
+                        continue
+                    
+                    multiplier = TradingRules.get_multiplier(symbol)
+                    pnl = 0.0
+                    
+                    if direction == "long" or direction == 1:
+                        pnl = (current_f - cost_f) * volume * multiplier
+                    else:
+                        pnl = (cost_f - current_f) * volume * multiplier
+                    
+                    # 计算开仓手续费 (基于名义价值)
+                    open_fee = TradingRules.calculate_fee(symbol, volume, cost_f, is_open=True)
+                    
+                    # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+                    floating_pnl_for_asset = pnl - open_fee
+                    total_floating_pnl_asset += floating_pnl_for_asset
+                    total_floating_pnl_today += floating_pnl_for_asset
+    
+    # 尝试从数据库获取已实现盈亏
+    from app.models.account import Account
+    account = db.query(Account).filter(Account.user_id == user.id).first()
+    if account:
+        static_balance = account.static_balance or static_balance
+        today_realized_pnl = account.realized_pnl or 0.0
     
     data = {
         "total_asset": static_balance + total_floating_pnl_asset, 
         "static_balance": static_balance,
-        "today_pnl": realized_pnl + total_floating_pnl_today,
-        "realized_pnl": realized_pnl,
-        "floating_pnl": total_floating_pnl_today,
+        "today_pnl": today_realized_pnl + total_floating_pnl_today,  # 今日盈亏 = 今日已实现盈亏 + 今日浮动盈亏
+        "realized_pnl": today_realized_pnl,  # 今日已实现盈亏
+        "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏
         "risk_degree_sim": risk_degree_sim,
         "risk_degree_real": risk_degree_real,
         "is_trading_time": is_trading_time
     }
     
     # 缓存实时计算结果
-    cache.set(f"account:{user.id}", data, expire=5)
+    from app.core.cache_utils import set_cache
+    set_cache("account", data, user_id=user.id)
     
     return ApiResponse(
         code=0,

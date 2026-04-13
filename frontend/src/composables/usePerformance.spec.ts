@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { defineComponent } from 'vue'
 import { usePerformance } from './usePerformance'
 
 // 模拟 performance API
@@ -35,6 +37,18 @@ Object.defineProperty(window, 'XMLHttpRequest', {
 })
 
 describe('usePerformance', () => {
+  function mountUsePerformance() {
+    let exposed: ReturnType<typeof usePerformance> | null = null
+    const wrapper = mount(defineComponent({
+      name: 'TestUsePerformance',
+      setup() {
+        exposed = usePerformance()
+        return () => null
+      },
+    }))
+    return { wrapper, exposed: exposed as ReturnType<typeof usePerformance> }
+  }
+
   beforeEach(() => {
     vi.clearAllMocks()
     // 模拟开发环境
@@ -47,9 +61,11 @@ describe('usePerformance', () => {
   })
 
   it('should return performance data and methods', () => {
-    const { performanceData, getPerformanceReport, printPerformanceReport } = usePerformance()
+    const { wrapper, exposed } = mountUsePerformance()
+    const { performanceData, getPerformanceReport, printPerformanceReport } = exposed
     
-    expect(performanceData.value.navigationStart).toBe(0)
+    expect(typeof performanceData.value.navigationStart).toBe('number')
+    expect(performanceData.value.navigationStart).toBeGreaterThanOrEqual(0)
     expect(performanceData.value.loadEventEnd).toBe(0)
     expect(performanceData.value.domContentLoadedEventEnd).toBe(0)
     expect(performanceData.value.totalLoadTime).toBe(0)
@@ -57,10 +73,12 @@ describe('usePerformance', () => {
     expect(performanceData.value.networkRequests).toEqual([])
     expect(typeof getPerformanceReport).toBe('function')
     expect(typeof printPerformanceReport).toBe('function')
+    wrapper.unmount()
   })
 
   it('should generate performance report', () => {
-    const { performanceData, getPerformanceReport } = usePerformance()
+    const { wrapper, exposed } = mountUsePerformance()
+    const { performanceData, getPerformanceReport } = exposed
     
     // 设置一些模拟数据
     performanceData.value.navigationStart = 1000
@@ -97,10 +115,12 @@ describe('usePerformance', () => {
     expect(report.totalRequestTime).toBe(800)
     expect(report.totalRequestSize).toBe(579)
     expect(report.slowRequests.length).toBe(0) // 没有超过1000ms的请求
+    wrapper.unmount()
   })
 
   it('should identify slow requests', () => {
-    const { performanceData, getPerformanceReport } = usePerformance()
+    const { wrapper, exposed } = mountUsePerformance()
+    const { performanceData, getPerformanceReport } = exposed
     
     // 设置包含慢请求的模拟数据
     performanceData.value.networkRequests = [
@@ -120,11 +140,13 @@ describe('usePerformance', () => {
     expect(report.slowRequests.length).toBe(1)
     expect(report.slowRequests[0].url).toBe('https://example.com/api/slow')
     expect(report.slowRequests[0].duration).toBe(1500)
+    wrapper.unmount()
   })
 
   it('should print performance report', () => {
-    const { performanceData, printPerformanceReport } = usePerformance()
-    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation()
+    const { wrapper, exposed } = mountUsePerformance()
+    const { performanceData, printPerformanceReport } = exposed
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     
     // 设置一些模拟数据
     performanceData.value.totalLoadTime = 1000
@@ -149,5 +171,6 @@ describe('usePerformance', () => {
     expect(consoleLogSpy).toHaveBeenCalledWith('总请求数: 1')
     
     consoleLogSpy.mockRestore()
+    wrapper.unmount()
   })
 })

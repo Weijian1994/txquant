@@ -51,7 +51,7 @@ class SystemMonitor:
             self.monitoring_thread = threading.Thread(target=self._monitor_loop)
             self.monitoring_thread.daemon = True
             self.monitoring_thread.start()
-            logger.info("系统监控已启动")
+            logger.info("System monitor started")
     
     def stop_monitoring(self):
         """停止监控"""
@@ -59,7 +59,7 @@ class SystemMonitor:
             self.running = False
             if self.monitoring_thread:
                 self.monitoring_thread.join()
-            logger.info("系统监控已停止")
+            logger.info("System monitor stopped")
     
     def _monitor_loop(self):
         """监控循环"""
@@ -72,7 +72,7 @@ class SystemMonitor:
                 # 清理过期告警
                 self._cleanup_alerts()
             except Exception as e:
-                logger.error(f"监控循环错误: {e}")
+                logger.error(f"Monitor loop error: {e}")
                 # 异常后直接进入finally块，由finally统一处理休眠
             finally:
                 # 确保每次循环都有适当的休眠
@@ -246,13 +246,28 @@ class SystemMonitor:
                 self._add_alert("策略引擎连接失败", "TQSDK 连接异常，可能影响交易执行", "error")
             
             # 检查风险度
-            risk_degree_sim = cache.get("risk:degree:sim")
-            if risk_degree_sim and risk_degree_sim > 90:
-                self._add_alert("模拟盘风险度过高", f"当前风险度: {risk_degree_sim}%", "warning")
-            
-            risk_degree_real = cache.get("risk:degree:real")
-            if risk_degree_real and risk_degree_real > 90:
-                self._add_alert("实盘风险度过高", f"当前风险度: {risk_degree_real}%", "error")
+            from app.core.cache_utils import get_cache, get_cache_key
+            risk_degree_sim = get_cache("risk_degree", user_id=1, mode="sim")
+            risk_degree_real = get_cache("risk_degree", user_id=1, mode="real")
+
+            if cache.redis:
+                try:
+                    sim_keys = cache.redis.keys(get_cache_key("risk_degree", user_id="*", mode="sim"))
+                    if sim_keys:
+                        risk_degree_sim = max([float(cache.get(k) or 0.0) for k in sim_keys] + [float(risk_degree_sim or 0.0)])
+                except Exception:
+                    pass
+                try:
+                    real_keys = cache.redis.keys(get_cache_key("risk_degree", user_id="*", mode="real"))
+                    if real_keys:
+                        risk_degree_real = max([float(cache.get(k) or 0.0) for k in real_keys] + [float(risk_degree_real or 0.0)])
+                except Exception:
+                    pass
+
+            if risk_degree_sim and float(risk_degree_sim) > 90:
+                self._add_alert("模拟盘风险度过高", f"当前风险度: {float(risk_degree_sim)}%", "warning")
+            if risk_degree_real and float(risk_degree_real) > 90:
+                self._add_alert("实盘风险度过高", f"当前风险度: {float(risk_degree_real)}%", "error")
         except Exception as e:
             logger.debug(f"检查交易系统状态失败: {e}")
     

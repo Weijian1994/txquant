@@ -4,6 +4,7 @@
 import os
 import logging
 import time
+import sys
 from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
 from app.config import settings
 
@@ -17,6 +18,13 @@ LOG_FILE = os.path.join(LOG_DIR, "txquant.log")
 # 日志配置
 def setup_logging():
     """设置日志配置"""
+    try:
+        if hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
+        if hasattr(sys.stderr, "reconfigure"):
+            sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     # 创建根日志记录器
     logger = logging.getLogger()
     logger.setLevel(logging.DEBUG)
@@ -31,17 +39,18 @@ def setup_logging():
     console_handler.setFormatter(console_formatter)
     logger.addHandler(console_handler)
     
-    # 文件处理器（按大小轮转）
-    file_handler = RotatingFileHandler(
-        LOG_FILE,
-        maxBytes=10 * 1024 * 1024,  # 10MB
-        backupCount=5,  # 保留5个备份
-        encoding='utf-8'  # 设置文件编码为utf-8
-    )
-    file_handler.setLevel(logging.DEBUG)
-    file_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(lineno)d - %(message)s')
-    file_handler.setFormatter(file_formatter)
-    logger.addHandler(file_handler)
+    is_testing = (getattr(settings, "app_env", "dev") == "test") or ("PYTEST_CURRENT_TEST" in os.environ)
+    if not is_testing:
+        file_handler = RotatingFileHandler(
+            LOG_FILE,
+            maxBytes=10 * 1024 * 1024,
+            backupCount=5,
+            encoding='utf-8'
+        )
+        file_handler.setLevel(logging.DEBUG)
+        file_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(module)s:%(lineno)d - %(message)s')
+        file_handler.setFormatter(file_formatter)
+        logger.addHandler(file_handler)
     
     # 禁用某些库的日志
     logging.getLogger('urllib3').setLevel(logging.WARNING)

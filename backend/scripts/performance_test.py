@@ -42,7 +42,7 @@ class PerformanceTester:
             "timestamp": datetime.now().isoformat()
         }
         
-    def login(self, username: str = "alex", password: str = "123456") -> bool:
+    def login(self, username: str, password: str) -> bool:
         """登录获取 Token"""
         try:
             response = requests.post(
@@ -53,17 +53,17 @@ class PerformanceTester:
                 data = response.json()
                 if data.get("code") == 0:
                     self.token = data["data"]["token"]
-                    print(f"✅ 登录成功，获取 Token")
+                    print("OK 登录成功，获取 Token")
                     return True
-            print(f"❌ 登录失败: {response.text}")
+            print(f"ERR 登录失败: {response.text}")
             return False
         except Exception as e:
-            print(f"❌ 登录异常: {e}")
+            print(f"ERR 登录异常: {e}")
             return False
     
     def test_cpu_memory(self, duration: int = 60):
         """测试 CPU 和内存使用率"""
-        print(f"\n📊 测试 CPU 和内存使用率（{duration}秒）...")
+        print(f"\n测试 CPU 和内存使用率（{duration}秒）...")
         
         cpu_samples = []
         memory_samples = []
@@ -83,17 +83,17 @@ class PerformanceTester:
         self.results["cpu_usage"] = cpu_samples
         self.results["memory_usage"] = memory_samples
         
-        print(f"✅ CPU 平均使用率: {statistics.mean(cpu_samples):.2f}%")
-        print(f"✅ CPU 最高使用率: {max(cpu_samples):.2f}%")
-        print(f"✅ 内存平均使用率: {statistics.mean(memory_samples):.2f}%")
-        print(f"✅ 内存最高使用率: {max(memory_samples):.2f}%")
+        print(f"OK CPU 平均使用率: {statistics.mean(cpu_samples):.2f}%")
+        print(f"OK CPU 最高使用率: {max(cpu_samples):.2f}%")
+        print(f"OK 内存平均使用率: {statistics.mean(memory_samples):.2f}%")
+        print(f"OK 内存最高使用率: {max(memory_samples):.2f}%")
     
     def test_api_response_time(self, iterations: int = 100):
         """测试 API 响应时间"""
-        print(f"\n📊 测试 API 响应时间（{iterations}次请求）...")
+        print(f"\n测试 API 响应时间（{iterations}次请求）...")
         
         if not self.token:
-            print("❌ 未登录，跳过 API 测试")
+            print("ERR 未登录，跳过 API 测试")
             return
         
         headers = {"Authorization": f"Bearer {self.token}"}
@@ -126,17 +126,17 @@ class PerformanceTester:
         self.results["api_response_time"] = response_times
         
         if response_times:
-            print(f"✅ 平均响应时间: {statistics.mean(response_times):.2f}ms")
-            print(f"✅ 最小响应时间: {min(response_times):.2f}ms")
-            print(f"✅ 最大响应时间: {max(response_times):.2f}ms")
-            print(f"✅ 95% 分位响应时间: {statistics.quantiles(response_times, n=20)[18]:.2f}ms")
+            print(f"OK 平均响应时间: {statistics.mean(response_times):.2f}ms")
+            print(f"OK 最小响应时间: {min(response_times):.2f}ms")
+            print(f"OK 最大响应时间: {max(response_times):.2f}ms")
+            print(f"OK 95% 分位响应时间: {statistics.quantiles(response_times, n=20)[18]:.2f}ms")
     
     async def test_websocket_latency(self, duration: int = 30):
         """测试 WebSocket 延迟"""
-        print(f"\n📊 测试 WebSocket 延迟（{duration}秒）...")
+        print(f"\n测试 WebSocket 延迟（{duration}秒）...")
         
         if not self.token:
-            print("❌ 未登录，跳过 WebSocket 测试")
+            print("ERR 未登录，跳过 WebSocket 测试")
             return
         
         latencies = []
@@ -167,19 +167,19 @@ class PerformanceTester:
                     await asyncio.sleep(1)
         
         except Exception as e:
-            print(f"❌ WebSocket 测试失败: {e}")
+            print(f"ERR WebSocket 测试失败: {e}")
         
         self.results["ws_latency"] = latencies
         
         if latencies:
-            print(f"✅ 平均延迟: {statistics.mean(latencies):.2f}ms")
-            print(f"✅ 最小延迟: {min(latencies):.2f}ms")
-            print(f"✅ 最大延迟: {max(latencies):.2f}ms")
+            print(f"OK 平均延迟: {statistics.mean(latencies):.2f}ms")
+            print(f"OK 最小延迟: {min(latencies):.2f}ms")
+            print(f"OK 最大延迟: {max(latencies):.2f}ms")
     
     def generate_report(self):
         """生成性能报告"""
         print("\n" + "=" * 60)
-        print("📈 性能测试报告")
+        print("性能测试报告")
         print("=" * 60)
         
         print(f"\n测试时间: {self.results['timestamp']}")
@@ -218,23 +218,35 @@ class PerformanceTester:
         report_file = f"performance_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
         with open(report_file, 'w') as f:
             json.dump(self.results, f, indent=2)
-        print(f"\n📄 详细报告已保存: {report_file}")
+        print(f"\n详细报告已保存: {report_file}")
 
 
 async def main():
     """主函数"""
-    print("🚀 性能测试开始")
+    print("Performance test start")
     print("=" * 60)
     
     tester = PerformanceTester()
     
     # 测试 CPU 和内存
-    tester.test_cpu_memory(duration=30)
+    tester.test_cpu_memory(duration=int(os.environ.get("PERF_CPU_SECONDS", "10")))
+
+    username = os.environ.get("PERF_TEST_USER")
+    password = os.environ.get("PERF_TEST_PASS")
+    if username and password:
+        if tester.login(username=username, password=password):
+            tester.test_api_response_time(iterations=int(os.environ.get("PERF_API_ITERS", "30")))
+            try:
+                await tester.test_websocket_latency(duration=int(os.environ.get("PERF_WS_SECONDS", "10")))
+            except Exception as e:
+                print(f"ERR WebSocket 测试异常: {e}")
+    else:
+        print("PERF_TEST_USER/PERF_TEST_PASS not set; skip API/WebSocket tests")
     
     # 生成报告
     tester.generate_report()
     
-    print("\n✅ 性能测试完成")
+    print("\nPerformance test done")
 
 
 if __name__ == "__main__":

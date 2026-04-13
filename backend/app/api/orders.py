@@ -7,7 +7,7 @@ from app.models.user import User
 from app.models.order import Order, OrderStatus
 from app.schemas.common import ApiResponse
 from app.core.deps import get_current_user
-from datetime import datetime
+from datetime import datetime, timedelta
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 logger = logging.getLogger(__name__)
@@ -27,8 +27,25 @@ def get_orders(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
-    rows = db.query(Order).filter(Order.user_id == user.id, Order.created_at >= today_start).order_by(Order.created_at.desc()).limit(100).all()
+    # 查询最近一周的订单记录
+    one_week_ago = datetime.utcnow() - timedelta(days=7)
+    rows = db.query(Order).filter(Order.user_id == user.id, Order.created_at >= one_week_ago).order_by(Order.created_at.desc()).limit(100).all()
+    
+    # 尝试从TQSDK同步订单信息
+    try:
+        from executor.future_executor import get_executor
+        executor = get_executor()
+        if executor and executor.connected:
+            executor.user_id = user.id
+            executor.sync_to_db(db)
+            db.commit()
+            # 重新查询订单记录
+            rows = db.query(Order).filter(Order.user_id == user.id, Order.created_at >= one_week_ago).order_by(Order.created_at.desc()).limit(100).all()
+    except Exception as e:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.error(f"同步订单信息失败: {e}")
+    
     data = [
         {
             "id": r.id,

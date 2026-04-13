@@ -24,7 +24,7 @@ router = APIRouter(tags=["websocket"])
 connections: Dict[int, Set[WebSocket]] = {}
 MAX_CONNECTIONS_PER_USER = 5  # 默认每用户最大连接数
 MAX_TOTAL_CONNECTIONS = 100  # 默认总最大连接数
-DATA_UPDATE_INTERVAL = 0.5  # 优化频率：0.5秒更新一次（提升实时感）
+DATA_UPDATE_INTERVAL = 1.0  # 优化频率：每秒更新一次
 DATA_UPDATE_INTERVAL_AFTER_MARKET = 30  # 收盘后更新频率：30秒更新一次
 
 # 系统负载阈值
@@ -37,6 +37,7 @@ MIN_TOTAL_CONNECTIONS = 50  # 总最小连接数
 
 # 全局更新任务
 _update_task: Optional[asyncio.Task] = None
+_last_zero_pnl_log: Dict[int, float] = {}
 
 
 async def stop_periodic_data_update():
@@ -192,26 +193,39 @@ def _calculate_hold_time(created_at_str: Optional[str]) -> str:
 async def get_user_data_from_cache(user_id: int) -> tuple:
     """从缓存或数据库获取用户数据"""
     try:
-        # 从 Redis 获取账户基础数据 (静态权益、已实现盈亏)
-        account_base = cache.get(f"account:{user_id}")
+        from app.core.cache_utils import get_cache_key
+
+        account_key = get_cache_key("account", user_id=user_id)
+        positions_key = get_cache_key("positions", user_id=user_id)
+
+        account_base = cache.get(account_key)
         logger.debug(f"从缓存获取账户基础数据: {account_base}")
         
         if not account_base:
-            # 如果缓存过期，从数据库获取最新的基础数据
-            from app.db import SessionLocal
-            from app.models.account import Account
-            db = SessionLocal()
+            # 如果缓存过期，调用 get_account_summary 函数获取最新的账户数据
+            from app.api.account import get_account_summary
+            from app.core.deps import get_db
+            
+            # 创建临时用户对象
+            class TempUser:
+                def __init__(self, user_id):
+                    self.id = user_id
+            
+            user = TempUser(user_id)
+            db = next(get_db())
             try:
-                row = db.query(Account).filter(Account.user_id == user_id).first()
-                if row:
+                # 调用 get_account_summary 函数获取最新的账户数据
+                response = await get_account_summary(db=db, user=user)
+                if getattr(response, "code", None) == 0 and getattr(response, "data", None):
+                    account_data = response.data
                     account_base = {
-                        "static_balance": float(row.static_balance or 100000.0),
-                        "realized_pnl": float(row.realized_pnl or 0.0)
+                        "static_balance": float(account_data.get("static_balance", 100000.0)),
+                        "realized_pnl": float(account_data.get("realized_pnl", 0.0))
                     }
-                    # 重新存入缓存，5秒过期
-                    cache.set(f"account:{user_id}", account_base, expire=5)
-                    logger.debug(f"从数据库获取账户基础数据: {account_base}")
+                    cache.set(account_key, account_base, expire=5)
+                    logger.debug(f"从 get_account_summary 获取账户基础数据: {account_base}")
                 else:
+                    # 如果获取失败，使用默认值
                     account_base = {
                         "static_balance": 100000.0,
                         "realized_pnl": 0.0
@@ -223,8 +237,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         static_balance = account_base.get("static_balance", 100000.0)
         realized_pnl = account_base.get("realized_pnl", 0.0)
         
-        # 从 Redis 获取持仓数据
-        positions_data = cache.hgetall(f"positions:{user_id}")
+        positions_data = cache.hgetall(positions_key)
         logger.debug(f"从Redis获取持仓数据: {positions_data}")
         
         # 合并同品种持仓逻辑
@@ -234,10 +247,24 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         import json
         now = datetime.now()
         
+        def _valid_price(v):
+            try:
+                fv = float(v)
+                if fv == fv and fv > 0:
+                    return fv
+            except Exception:
+                pass
+            return None
+        
         # 批量获取价格数据以优化性能
         symbols_to_fetch = set()
-        for pos_data in positions_data.values():
-            # 确保 pos_data 是字典
+        for raw_pos_data in positions_data.values():
+            pos_data = raw_pos_data
+            if isinstance(pos_data, (bytes, bytearray)):
+                try:
+                    pos_data = pos_data.decode("utf-8")
+                except Exception:
+                    continue
             if isinstance(pos_data, str):
                 try:
                     pos_data = json.loads(pos_data)
@@ -247,24 +274,45 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 symbol = pos_data.get("symbol", "")
                 if symbol:
                     symbols_to_fetch.add(symbol)
-                    # 添加可能的变体 Key
                     if '.' in symbol:
-                        symbols_to_fetch.add(symbol.split('.')[1])
                         symbols_to_fetch.add(symbol.split('.')[-1])
-                    else:
-                        symbols_to_fetch.add(symbol)
         
         # 批量获取价格
         price_map = {}
         for s in symbols_to_fetch:
-            p_data = cache.get(f"price:{s}")
+            price_key = get_cache_key("price", symbol=s)
+            p_data = cache.get(price_key)
+            if not p_data:
+                legacy = cache.get(f"price:{s}")
+                if legacy:
+                    p_data = legacy
+                    try:
+                        from app.core.cache_utils import set_cache
+                        if isinstance(legacy, dict) and "price" in legacy:
+                            set_cache("price", legacy, symbol=s)
+                        else:
+                            set_cache("price", {"price": legacy, "timestamp": 0, "source": "LEGACY", "symbol": s}, symbol=s)
+                    except Exception:
+                        pass
             if p_data:
                 price_map[s] = p_data
         
-        for pos_id, pos_data in positions_data.items():
+        for pos_id, raw_pos_data in positions_data.items():
+            pos_data = raw_pos_data
+            if isinstance(pos_data, (bytes, bytearray)):
+                try:
+                    pos_data = pos_data.decode("utf-8")
+                except Exception:
+                    continue
+            if isinstance(pos_data, str):
+                try:
+                    pos_data = json.loads(pos_data)
+                except json.JSONDecodeError:
+                    continue
             if isinstance(pos_data, dict):
                 symbol = pos_data.get("symbol", "")
                 entry_price = pos_data.get("entry_price", 0)
+                actual_entry_price = pos_data.get("actual_entry_price", 0)
                 volume = pos_data.get("volume", 0)
                 direction_raw = pos_data.get("direction", "long")
                 direction = "long" if direction_raw in ["long", 1, "1"] else "short"
@@ -273,7 +321,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 
                 # 唯一键：品种 + 方向 + 模式
                 # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
-                symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
+                symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
                 key = f"{symbol_code}_{direction}_{mode}"
                 
                 # 从预取的 price_map 获取最新价格
@@ -287,7 +335,13 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                             price_data = price_map[p]
                             break
                 
-                current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else pos_data.get("current_price")
+                latest_price = _valid_price(price_data.get("price")) if (price_data and isinstance(price_data, dict)) else None
+                open_price = _valid_price(price_data.get("open")) if (price_data and isinstance(price_data, dict)) else None
+                current_price = latest_price or _valid_price(pos_data.get("current_price")) or None
+                entry_f = _valid_price(entry_price)
+                actual_entry_f = _valid_price(actual_entry_price)
+                is_trading_time = not TradingRules.is_market_closed()
+                cost_price = actual_entry_f or entry_f or (open_price if (open_price and is_trading_time) else None)
                 
                 # 判断资产类型
                 is_stock = False
@@ -318,15 +372,15 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 multiplier = TradingRules.get_multiplier(symbol_code)
                 
                 # 计算开仓手续费 (基于名义价值)
-                open_fee = TradingRules.calculate_fee(symbol_code, volume, entry_price, is_open=True)
+                open_fee = TradingRules.calculate_fee(symbol_code, volume, cost_price or 0.0, is_open=True)
                 
                 # 计算最新盈亏
                 unrealized_pnl = 0.0
-                if current_price and entry_price:
+                if current_price and cost_price:
                     if direction == "long" or direction == 1:
-                        unrealized_pnl = (current_price - entry_price) * volume * multiplier
+                        unrealized_pnl = (current_price - cost_price) * volume * multiplier
                     else:
-                        unrealized_pnl = (entry_price - current_price) * volume * multiplier
+                        unrealized_pnl = (cost_price - current_price) * volume * multiplier
 
                 # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
                 net_unrealized_pnl = unrealized_pnl - open_fee
@@ -341,7 +395,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         "symbol": symbol_code,
                         "direction": direction,
                         "volume": volume,
-                        "entry_price_sum": entry_price * volume,
+                        "entry_price_sum": (cost_price or 0.0) * volume,
                         "current_price": current_price,
                         "unrealized_pnl": net_unrealized_pnl,
                         "floating_pnl_for_asset": floating_pnl_for_asset,
@@ -352,18 +406,18 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         "created_at": created_at,
                         "is_today": is_today_open,
                         "merged_ids": [pos_id],
-                        "margin_sum": TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                        "margin_sum": TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
                     }
                 else:
                     item = merged_map[key]
                     item["volume"] += volume
-                    item["entry_price_sum"] += entry_price * volume
+                    item["entry_price_sum"] += (cost_price or 0.0) * volume
                     item["unrealized_pnl"] += net_unrealized_pnl
                     item["floating_pnl_for_asset"] += floating_pnl_for_asset
                     item["floating_pnl_for_today"] += floating_pnl_for_today
                     item["fee"] += open_fee
                     item["merged_ids"].append(pos_id)
-                    item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                    item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
                     if is_today_open:
                         item["is_today"] = True # 如果有多个持仓且其中一个是今天开的，整体标记为包含今日仓
                     if created_at and (not item["created_at"] or created_at < item["created_at"]):
@@ -405,12 +459,34 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         
         # 实时计算总资产和今日盈亏
         # 统一使用 float() 转换，避免 JSON 序列化 Decimal 错误
+        # 检查是否是交易时间
+        is_trading_time = not TradingRules.is_market_closed()
+        today_pnl_value = float(realized_pnl + total_floating_pnl_today)
+        if is_trading_time and merged_map and abs(today_pnl_value) < 1e-9:
+            now_ts = now.timestamp()
+            last_ts = _last_zero_pnl_log.get(user_id, 0.0)
+            if now_ts - last_ts >= 30:
+                missing_price = 0
+                missing_cost = 0
+                sample = []
+                for _, item in merged_map.items():
+                    if item.get("volume", 0) <= 0:
+                        continue
+                    if not item.get("current_price"):
+                        missing_price += 1
+                    if item.get("entry_price_sum", 0) <= 0:
+                        missing_cost += 1
+                    if len(sample) < 5:
+                        sample.append(item.get("symbol"))
+                logger.warning(f"today_pnl=0 in trading time: user_id={user_id}, positions={len(merged_map)}, missing_price={missing_price}, missing_cost={missing_cost}, sample={sample}")
+                _last_zero_pnl_log[user_id] = now_ts
         realtime_account_data = {
             "total_asset": float(static_balance + total_floating_pnl_asset),
-            "today_pnl": float(realized_pnl + total_floating_pnl_today),
+            "today_pnl": today_pnl_value,
             "static_balance": float(static_balance),
             "realized_pnl": float(realized_pnl),
-            "floating_pnl": float(total_floating_pnl_today)
+            "floating_pnl": float(total_floating_pnl_today),
+            "is_trading_time": is_trading_time
         }
         
         return realtime_account_data, position_list
@@ -430,7 +506,7 @@ async def periodic_data_update():
     while True:
         try:
             # 检查市场状态
-            market_closed = is_market_closed()
+            market_closed = TradingRules.is_market_closed()
             
             # 根据市场状态选择更新间隔
             if market_closed:
@@ -491,7 +567,7 @@ async def periodic_data_update():
         except Exception as e:
             logger.error(f"定期更新数据失败: {e}")
             # 异常时使用当前的更新间隔
-            market_closed = is_market_closed()
+            market_closed = TradingRules.is_market_closed()
             update_interval = DATA_UPDATE_INTERVAL_AFTER_MARKET if market_closed else DATA_UPDATE_INTERVAL
             await asyncio.sleep(update_interval)
 
@@ -558,12 +634,9 @@ async def websocket_endpoint(websocket: WebSocket):
     # 保持连接
     try:
         while True:
-            # 接收消息，设置超时
+            # 接收消息，不设置超时，避免因心跳超时导致连接断开
             try:
-                message = await asyncio.wait_for(
-                    websocket.receive_text(),
-                    timeout=60
-                )
+                message = await websocket.receive_text()
                 
                 # 处理心跳
                 try:
@@ -572,12 +645,9 @@ async def websocket_endpoint(websocket: WebSocket):
                         await websocket.send_json({"type": "pong"})
                 except json.JSONDecodeError:
                     pass
-                    
-            except asyncio.TimeoutError:
-                # 心跳超时
-                logger.debug(f"WebSocket 心跳超时: {user_id}")
+            except Exception:
+                # 处理接收消息的异常
                 break
-                
     except WebSocketDisconnect:
         logger.debug(f"用户 {user_id} 断开连接")
     finally:

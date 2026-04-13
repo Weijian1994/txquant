@@ -8,6 +8,13 @@ import * as strategyApi from '../api/strategy'
 
 vi.mock('vant', () => ({
   showToast: vi.fn(),
+  Popup: {
+    name: 'Popup',
+    props: ['show'],
+    emits: ['update:show'],
+    template: '<div><slot /></div>',
+  },
+  showConfirmDialog: vi.fn(),
 }))
 
 vi.mock('../api/user', () => ({
@@ -15,6 +22,7 @@ vi.mock('../api/user', () => ({
   getAccountSummary: vi.fn(),
   getPositions: vi.fn(),
   closePositions: vi.fn(),
+  getDashboardData: vi.fn(),
 }))
 
 vi.mock('../api/strategy', () => ({
@@ -42,28 +50,27 @@ const router = createRouter({
 })
 
 describe('HomeView', () => {
+  let pinia: ReturnType<typeof createPinia>
+  let consoleLogSpy: ReturnType<typeof vi.spyOn>
   beforeEach(async () => {
-    setActivePinia(createPinia())
+    pinia = createPinia()
+    setActivePinia(pinia)
     vi.clearAllMocks()
+    consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     await router.push('/home')
+  })
+  
+  afterEach(() => {
+    consoleLogSpy.mockRestore()
   })
 
   it('shows asset information', async () => {
-    vi.mocked(userApi.getAccountFuture).mockResolvedValue({
-      data: { code: 0, data: { mode: 'sim' } },
-    } as any)
-    vi.mocked(userApi.getAccountSummary).mockResolvedValue({
-      data: { code: 0, data: { total_asset: 100000, today_pnl: 500 } },
-    } as any)
-    vi.mocked(strategyApi.getStrategies).mockResolvedValue({
-      data: { code: 0, data: { status: 'paused' } },
-    } as any)
-    vi.mocked(userApi.getPositions).mockResolvedValue({
-      data: { code: 0, data: [] },
+    vi.mocked(userApi.getDashboardData).mockResolvedValue({
+      data: { code: 0, data: { summary: { total_asset: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
     } as any)
 
     const wrapper = mount(HomeView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
     await flushPromises()
 
@@ -72,21 +79,12 @@ describe('HomeView', () => {
   })
 
   it('shows strategy control', async () => {
-    vi.mocked(userApi.getAccountFuture).mockResolvedValue({
-      data: { code: 0, data: { mode: 'sim' } },
-    } as any)
-    vi.mocked(userApi.getAccountSummary).mockResolvedValue({
-      data: { code: 0, data: { total_asset: 100000, today_pnl: 500 } },
-    } as any)
-    vi.mocked(strategyApi.getStrategies).mockResolvedValue({
-      data: { code: 0, data: { status: 'paused' } },
-    } as any)
-    vi.mocked(userApi.getPositions).mockResolvedValue({
-      data: { code: 0, data: [] },
+    vi.mocked(userApi.getDashboardData).mockResolvedValue({
+      data: { code: 0, data: { summary: { total_asset: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
     } as any)
 
     const wrapper = mount(HomeView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
     await flushPromises()
 
@@ -94,23 +92,21 @@ describe('HomeView', () => {
   })
 
   it('shows position list', async () => {
-    vi.mocked(userApi.getAccountFuture).mockResolvedValue({
-      data: { code: 0, data: { mode: 'sim' } },
-    } as any)
-    vi.mocked(userApi.getAccountSummary).mockResolvedValue({
-      data: { code: 0, data: { total_asset: 100000, today_pnl: 500 } },
-    } as any)
-    vi.mocked(strategyApi.getStrategies).mockResolvedValue({
-      data: { code: 0, data: { status: 'paused' } },
-    } as any)
-    vi.mocked(userApi.getPositions).mockResolvedValue({
-      data: { code: 0, data: [
-        { symbol: 'rb2605', direction: 'long', volume: 2, unrealized_pnl: 100, mode: 'sim' }
-      ] },
+    vi.mocked(userApi.getDashboardData).mockResolvedValue({
+      data: {
+        code: 0,
+        data: {
+          summary: { total_asset: 100000, today_pnl: 500 },
+          future: { mode: 'sim' },
+          stock: null,
+          strategies: { status: 'paused' },
+          positions: [{ symbol: 'rb2605', direction: 'long', volume: 2, unrealized_pnl: 100, mode: 'sim' }]
+        }
+      },
     } as any)
 
     const wrapper = mount(HomeView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
     await flushPromises()
 
@@ -119,21 +115,12 @@ describe('HomeView', () => {
   })
 
   it('shows empty position message when no positions', async () => {
-    vi.mocked(userApi.getAccountFuture).mockResolvedValue({
-      data: { code: 0, data: { mode: 'sim' } },
-    } as any)
-    vi.mocked(userApi.getAccountSummary).mockResolvedValue({
-      data: { code: 0, data: { total_asset: 100000, today_pnl: 500 } },
-    } as any)
-    vi.mocked(strategyApi.getStrategies).mockResolvedValue({
-      data: { code: 0, data: { status: 'paused' } },
-    } as any)
-    vi.mocked(userApi.getPositions).mockResolvedValue({
-      data: { code: 0, data: [] },
+    vi.mocked(userApi.getDashboardData).mockResolvedValue({
+      data: { code: 0, data: { summary: { total_asset: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
     } as any)
 
     const wrapper = mount(HomeView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
     await flushPromises()
 

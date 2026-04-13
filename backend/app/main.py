@@ -109,6 +109,18 @@ try:
 except Exception as e:
     print(f"Error: trading_record module import failed: {e}")
 
+try:
+    from app.api import trades
+    print("Success: trades module imported")
+except Exception as e:
+    print(f"Error: trades module import failed: {e}")
+
+try:
+    from app.api import orders_v2
+    print("Success: orders_v2 module imported")
+except Exception as e:
+    print(f"Error: orders_v2 module import failed: {e}")
+
 
 
 @asynccontextmanager
@@ -116,7 +128,7 @@ async def lifespan(app: FastAPI):
     global push_service
     # 初始化日志
     setup_logging()
-    logger.info("系统启动中...")
+    logger.info("System starting...")
     
     # 创建数据库表
     Base.metadata.create_all(bind=engine)
@@ -124,18 +136,21 @@ async def lifespan(app: FastAPI):
     try:
         if db.query(User).first() is None:
             username = (settings.initial_username or "admin").strip()
-            password = (settings.initial_password or "Aimbobox00!?").strip()
+            password = (settings.initial_password or "").strip()
             if username and password:
                 db.add(User(username=username, password_hash=get_password_hash(password)))
                 db.commit()
-                logger.info(f"创建初始用户: {username}")
+                logger.info(f"Created initial user: {username}")
     finally:
         db.close()
     
     # 初始化推送服务
     try:
-        # 从文件读取VAPID私钥
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vapid_keys.txt"), "r") as f:
+        key_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vapid_keys.txt")
+        if not os.path.exists(key_path):
+            logger.warning("VAPID key file not found; push service disabled")
+            raise FileNotFoundError(key_path)
+        with open(key_path, "r", encoding="utf-8") as f:
             content = f.read()
             private_key_start = content.find("-----BEGIN EC PRIVATE KEY-----")
             end_tag = "-----END EC PRIVATE KEY-----"
@@ -150,11 +165,13 @@ async def lifespan(app: FastAPI):
             if private_key_start != -1 and private_key_end != -1:
                 private_key = content[private_key_start : private_key_end + len(end_tag)]
                 push_service = PushService(private_key)
-                logger.info("推送服务初始化成功")
+                logger.info("Push service initialized")
             else:
-                logger.warning("未找到VAPID私钥，推送服务将不可用")
+                logger.warning("VAPID private key not found; push service disabled")
+    except FileNotFoundError:
+        pass
     except Exception as e:
-        logger.error(f"推送服务初始化失败: {e}")
+        logger.error(f"Push service init failed: {e}")
     
     # 方便确认 .env 是否生效（登录限流开/关）
     limit = "enabled" if getattr(settings, "login_rate_limit_enabled", False) else "disabled"
@@ -164,9 +181,9 @@ async def lifespan(app: FastAPI):
     try:
         from app.core.monitor import monitor
         monitor.start_monitoring()
-        logger.info("系统监控启动成功")
+        logger.info("System monitor started")
     except Exception as e:
-        logger.error(f"系统监控启动失败: {e}")
+        logger.error(f"System monitor start failed: {e}")
     
     # 自动启动策略引擎 (如果未在运行)
     try:
@@ -183,7 +200,7 @@ async def lifespan(app: FastAPI):
                 continue
         
         if not engine_running:
-            logger.info("检测到策略引擎未运行，正在自动拉起...")
+            logger.info("Strategy engine not running; starting...")
             # 获取当前 python 解释器路径
             python_exe = sys.executable
             # 启动引擎进程，设置为独立的进程组，避免随 API 重启而被杀掉
@@ -196,14 +213,14 @@ async def lifespan(app: FastAPI):
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL
             )
-            logger.info("策略引擎后台进程已拉起")
+            logger.info("Strategy engine started")
         else:
-            logger.info("策略引擎已在运行中")
+            logger.info("Strategy engine already running")
     except Exception as e:
-        logger.error(f"自动启动策略引擎失败: {e}")
+        logger.error(f"Auto start strategy engine failed: {e}")
     
     # 初始化Redis缓存
-    logger.info("初始化Redis缓存...")
+    logger.info("Initializing Redis cache...")
     cache.init()
     
     # 启动定时任务调度器（合规备份）
@@ -211,43 +228,44 @@ async def lifespan(app: FastAPI):
         from app.core.scheduler import start_scheduler
         start_scheduler()
     except Exception as e:
-        logger.error(f"定时任务调度器启动失败: {e}")
+        logger.error(f"Scheduler start failed: {e}")
     
     # 初始化价格服务 V2（异步订阅模式）
     # 在测试环境下跳过，避免 TQSDK 资源回收导致 Event loop is closed 错误
-    is_testing = "pytest" in sys.modules
+    is_testing = (getattr(settings, "app_env", "dev") == "test") or ("PYTEST_CURRENT_TEST" in os.environ) or ("pytest" in sys.modules)
     if not is_testing:
         global price_service
         try:
             price_service = get_price_service_v2()
             # 将 start 移到后台，不阻塞 lifespan 完成
             asyncio.create_task(price_service.start())
-            logger.info("价格服务 V2 任务已提交到后台")
+            logger.info("Price service v2 started in background")
         except Exception as e:
-            logger.error(f"价格服务初始化失败: {e}")
+            logger.error(f"Price service init failed: {e}")
     else:
-        logger.info("测试环境：跳过价格服务 V2 初始化")
+        logger.info("Test env: skip price service v2 init")
     
     # 自动启动交易引擎（模拟盘）
     if settings.auto_start_trading_engine and not is_testing:
         try:
             from executor.future_executor import get_executor
-            from app.core.encrypt import decrypt_account_password
             
             executor = get_executor()
-            # 使用配置文件中的模拟盘账号
-            connected = executor.connect(
-                settings.future_sim_account_id,
-                settings.future_sim_password,
-                is_sim=True,
-                future_company=settings.tq_future_company
-            )
-            if connected:
-                logger.info("交易引擎自动启动成功")
+            if not settings.future_sim_account_id or not settings.future_sim_password:
+                logger.warning("Sim account credentials not configured; skip trading engine auto-start")
             else:
-                logger.warning("交易引擎自动启动失败")
+                connected = executor.connect(
+                    settings.future_sim_account_id,
+                    settings.future_sim_password,
+                    is_sim=True,
+                    future_company=settings.tq_future_company
+                )
+                if connected:
+                    logger.info("Trading engine auto-start success")
+                else:
+                    logger.warning("Trading engine auto-start failed")
         except Exception as e:
-            logger.error(f"交易引擎自动启动失败: {e}")
+            logger.error(f"Trading engine auto-start exception: {e}")
     
     yield
     
@@ -255,39 +273,39 @@ async def lifespan(app: FastAPI):
     try:
         from app.core.monitor import monitor
         monitor.stop_monitoring()
-        logger.info("系统监控已停止")
+        logger.info("System monitor stopped")
     except Exception as e:
-        logger.error(f"系统监控停止失败: {e}")
+        logger.error(f"System monitor stop failed: {e}")
     
     # 停止定时任务调度器
     try:
         from app.core.scheduler import stop_scheduler
         stop_scheduler()
     except Exception as e:
-        logger.error(f"定时任务调度器停止失败: {e}")
+        logger.error(f"Scheduler stop failed: {e}")
     
     # 关闭Redis连接
-    logger.info("关闭Redis连接...")
+    logger.info("Closing Redis connection...")
     cache.close()
     
     # 停止价格服务
     try:
         if price_service:
             await price_service.stop()
-            logger.info("价格服务已停止")
+            logger.info("Price service stopped")
     except Exception as e:
-        logger.error(f"价格服务停止失败: {e}")
+        logger.error(f"Price service stop failed: {e}")
     
     # 停止 WebSocket 更新任务
     try:
         from app.api.ws_v2 import stop_periodic_data_update
         await stop_periodic_data_update()
     except Exception as e:
-        logger.error(f"WebSocket 停止失败: {e}")
+        logger.error(f"WebSocket stop failed: {e}")
     
     # 系统关闭
-    logger.info("系统正在关闭...")
-    logger.info("系统已关闭")
+    logger.info("System shutting down...")
+    logger.info("System stopped")
 
 
 app = FastAPI(title="天行量化", version="0.1.0", lifespan=lifespan)
@@ -344,19 +362,51 @@ async def global_exception_handler(request: Request, exc: Exception):
         content=http_exception.detail
     )
 
-app.include_router(dashboard.router, prefix="/api")
-app.include_router(auth.router, prefix="/api")
-app.include_router(strategies.router, prefix="/api")
-app.include_router(account.router, prefix="/api")
+# 条件导入dashboard模块
+try:
+    app.include_router(dashboard.router, prefix="/api")
+except NameError:
+    print("仪表板模块未加载，跳过注册")
+# 条件导入auth模块
+try:
+    app.include_router(auth.router, prefix="/api")
+except NameError:
+    print("⚠️ 认证模块未加载，跳过注册")
+# 条件导入strategies模块
+try:
+    app.include_router(strategies.router, prefix="/api")
+except NameError:
+    print("⚠️ 策略模块未加载，跳过注册")
+# 条件导入account模块
+try:
+    app.include_router(account.router, prefix="/api")
+except NameError:
+    print("⚠️ 账户模块未加载，跳过注册")
 # 条件导入backtest模块
 try:
     app.include_router(backtest.router, prefix="/api")
 except NameError:
     print("⚠️ 回测模块未加载，跳过注册")
-app.include_router(user.router, prefix="/api")
-app.include_router(positions.router, prefix="/api")
-app.include_router(orders.router, prefix="/api")
-app.include_router(ws.router)
+# 条件导入user模块
+try:
+    app.include_router(user.router, prefix="/api")
+except NameError:
+    print("⚠️ 用户模块未加载，跳过注册")
+# 条件导入positions模块
+try:
+    app.include_router(positions.router, prefix="/api")
+except NameError:
+    print("⚠️ 持仓模块未加载，跳过注册")
+# 条件导入orders模块
+try:
+    app.include_router(orders.router, prefix="/api")
+except NameError:
+    print("⚠️ 订单模块未加载，跳过注册")
+# 条件导入ws模块
+try:
+    app.include_router(ws.router)
+except NameError:
+    print("⚠️ WebSocket模块未加载，跳过注册")
 # 条件导入monitor模块
 try:
     app.include_router(monitor.router, prefix="/api")
@@ -374,6 +424,18 @@ try:
     app.include_router(trading_record.router, prefix="/api")
 except NameError:
     print("⚠️ 交易记录模块未加载，跳过注册")
+
+# 条件导入trades模块
+try:
+    app.include_router(trades.router, prefix="/api")
+except NameError:
+    print("⚠️ 成交记录模块未加载，跳过注册")
+
+# 条件导入orders_v2模块
+try:
+    app.include_router(orders_v2.router, prefix="/api")
+except NameError:
+    print("⚠️ 委托单记录模块未加载，跳过注册")
 
 
 

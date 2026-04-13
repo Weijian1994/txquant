@@ -140,14 +140,8 @@ export function useWebSocket(
     isReconnecting = true
 
     try {
-      // 如果是相对路径，构建完整的WebSocket URL
-      let wsUrl = url
-      if (url.startsWith('/')) {
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-        const host = window.location.host
-        wsUrl = `${protocol}//${host}${url}`
-      }
-      ws = new WebSocket(wsUrl)
+      // 使用原始URL，让浏览器处理相对路径（通过Vite代理）
+      ws = new WebSocket(url)
       
       ws.onopen = () => {
         console.log('WebSocket 连接成功')
@@ -163,17 +157,17 @@ export function useWebSocket(
       }
       
       ws.onmessage = (ev) => {
-    try {
-      const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
-      // 忽略心跳响应
-      if (data?.type === 'pong') return
-      console.log('WebSocket 接收到数据:', data?.type)
-      onMessage?.(data)
-    } catch (error) {
-      console.error('WebSocket 消息解析失败:', error)
-      // 忽略解析错误，继续运行
-    }
-  }
+        try {
+          const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
+          // 忽略心跳响应
+          if (data?.type === 'pong') return
+          console.log('WebSocket 接收到数据:', data?.type)
+          onMessage?.(data)
+        } catch (error) {
+          console.error('WebSocket 消息解析失败:', error)
+          // 忽略解析错误，继续运行
+        }
+      }
       
       ws.onclose = (event) => {
         console.log('WebSocket 连接关闭:', event.code, event.reason)

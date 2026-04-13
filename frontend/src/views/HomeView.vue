@@ -35,6 +35,7 @@ const showPwd = ref(false) // 密码弹窗显示状态
 const pwdFor = ref<'start' | 'pause' | 'close' | null>(null) // 密码验证用途
 const closeVolume = ref<number | undefined>(undefined) // 要平仓的手数
 const closeDirection = ref<string | undefined>(undefined) // 要平仓的方向
+const closeOrderId = ref<string | undefined>(undefined) // 要平仓的订单ID
 const showCloseDialog = ref(false) // 是否显示设计稿风格的平仓弹窗
 const selectedPositionForClose = ref<any>(null) // 当前选中的平仓持仓数据
 const closeLoading = ref<Record<string, boolean>>({}) // 每个持仓的平仓按钮加载状态
@@ -121,17 +122,17 @@ async function refreshPositions() {
     const r = await getPositions()
     // 检查响应结构
     if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
-        accountStore.positions.value = r.data.data
+      accountStore.positions = r.data.data
       } else {
         showToast('获取持仓数据失败，请稍后重试')
-        accountStore.positions.value = []
+      accountStore.positions = []
       }
   } catch (error) {
     console.error('刷新持仓失败:', error)
     showToast('网络错误，无法获取持仓数据')
-    accountStore.positions.value = []
+    accountStore.positions = []
   }
-  return accountStore.positions.value
+  return accountStore.positions
 }
 
 async function toggleStrategy() {
@@ -320,10 +321,11 @@ function openCloseDialog(position: any) {
 /**
  * 设计稿风格弹窗点击“下一步”的回调
  */
-function handleCloseDialogConfirm(volume: number) {
+function handleCloseDialogConfirm(params: { volume: number; direction: string; order_id?: string }) {
   showCloseDialog.value = false
-  closeVolume.value = volume
-  closeDirection.value = selectedPositionForClose.value?.direction
+  closeVolume.value = params.volume
+  closeDirection.value = params.direction
+  closeOrderId.value = params.order_id
   
   // 进入下一步：密码验证
   pwdFor.value = 'close'
@@ -344,7 +346,7 @@ async function onClosePwdConfirm(password: string) {
       console.log('平仓手数:', closeVolume.value)
       console.log('平仓方向:', closeDirection.value)
       
-      const r = await closePositions(symbols, password, closeVolume.value, closeDirection.value)
+      const r = await closePositions(symbols, password, closeVolume.value, closeDirection.value, closeOrderId.value)
       
       if (r.data?.code === 0) {
         showToast('操作成功')
@@ -402,7 +404,7 @@ async function initData() {
       
       // 1. 设置持仓数据
       if (Array.isArray(positionsData)) {
-        accountStore.positions.value = positionsData
+        accountStore.positions = positionsData
       }
       
       // 2. 设置策略状态
@@ -453,10 +455,48 @@ async function initData() {
     if (userStore.token && wsStatus.value !== 'connected') {
       connectWebSocket()
     }
+    
+    // 处理URL参数，用于从交易记录页面跳转过来的平仓操作
+    handleUrlParams()
   } catch (err) {
     console.error('初始化数据加载失败:', err)
     error.value = '数据加载失败，请稍后重试'
     showToast('数据加载失败，请稍后重试')
+  }
+}
+
+// 处理URL参数
+function handleUrlParams() {
+  const urlParams = new URLSearchParams(window.location.search)
+  const action = urlParams.get('action')
+  
+  if (action === 'close') {
+    const orderId = urlParams.get('order_id')
+    const symbol = urlParams.get('symbol')
+    const direction = urlParams.get('direction')
+    const volume = urlParams.get('volume')
+    
+    if (symbol && direction) {
+      // 创建一个临时持仓对象
+      const tempPosition = {
+        symbol,
+        direction,
+        volume: parseInt(volume || '0'),
+        entry_price: 0,
+        current_price: 0,
+        unrealized_pnl: 0,
+        pnl_percent: 0,
+        fee: 0,
+        order_id: orderId
+      }
+      
+      // 打开平仓对话框
+      selectedPositionForClose.value = tempPosition
+      showCloseDialog.value = true
+      
+      // 清理URL参数
+      window.history.replaceState({}, document.title, window.location.pathname)
+    }
   }
 }
 
@@ -691,8 +731,9 @@ function formatTime(date: Date) {
                 <button
                   v-if="!(pos.market === 'stock' && pos.is_today)"
                   class="close-btn"
+                  :class="{ 'non-trading': !isTradingTime }"
                   @click.stop="openCloseDialog(pos)"
-                  :disabled="closeLoading[`${pos.symbol}_${pos.direction}`]"
+                  :disabled="closeLoading[`${pos.symbol}_${pos.direction}`] || !isTradingTime"
                 >
                   <span v-if="!closeLoading[`${pos.symbol}_${pos.direction}`]">平仓</span>
                   <span v-else class="loading-spinner-sm"></span>
@@ -1518,6 +1559,22 @@ function formatTime(date: Date) {
   pointer-events: none;
   opacity: 1 !important;
   font-weight: 500 !important;
+}
+
+.close-btn.non-trading {
+  background: #94a3b8 !important;
+  color: white !important;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.close-btn.non-trading:hover {
+  background: #94a3b8 !important;
+}
+
+.close-btn.non-trading:active {
+  background: #94a3b8 !important;
+  transform: none;
 }
 
 

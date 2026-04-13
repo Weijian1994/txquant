@@ -106,8 +106,12 @@ def post_backtest(
     
     logger.debug(f"Backtest task created: {task.id}, symbols: {body.symbols}, start_date: {start_date}, end_date: {end_date}, initial_capital: {body.initial_capital}")
     
-    thread = threading.Thread(target=run_backtest_async, args=(task.id,))
-    thread.start()
+    is_testing = (getattr(settings, "app_env", "dev") == "test") or ("PYTEST_CURRENT_TEST" in os.environ)
+    if is_testing:
+        run_backtest_async(task.id)
+    else:
+        thread = threading.Thread(target=run_backtest_async, args=(task.id,), daemon=True)
+        thread.start()
     
     logger.debug(f"Backtest task {task.id} started in background thread")
     return ApiResponse(code=0, msg="success", data={"task_id": task.id})

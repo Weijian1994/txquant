@@ -419,6 +419,21 @@ async function confirmCancel() {
     orderToCancel.value = null
   }
 }
+
+// 按订单ID平仓
+function closePositionByOrder(record) {
+  // 跳转到首页并传递订单信息
+  router.push({
+    path: '/',
+    query: {
+      action: 'close',
+      order_id: record.order_id,
+      symbol: record.symbol,
+      direction: record.direction === 'buy' ? 'long' : 'short',
+      volume: record.volume
+    }
+  })
+}
 </script>
 
 <template>
@@ -556,14 +571,23 @@ async function confirmCancel() {
             </div>
             <div class="record-footer">
               <span class="record-status">{{ record.status === 'completed' ? '已成交' : '未成交' }}</span>
-              <button 
-                v-if="['pending', 'submitted', 'partial_filled'].includes(record.status)" 
-                class="cancel-btn" 
-                :disabled="cancelLoading"
-                @click="openCancelDialog(record)"
-              >
-                撤单
-              </button>
+              <div class="record-actions">
+                <button 
+                  v-if="['pending', 'submitted', 'partial_filled'].includes(record.status)" 
+                  class="action-btn cancel-btn" 
+                  :disabled="cancelLoading"
+                  @click="openCancelDialog(record)"
+                >
+                  撤单
+                </button>
+                <button 
+                  v-if="record.status === 'completed' && record.offset === 'OPEN'" 
+                  class="action-btn close-btn" 
+                  @click="closePositionByOrder(record)"
+                >
+                  平仓
+                </button>
+              </div>
             </div>
           </div>
           

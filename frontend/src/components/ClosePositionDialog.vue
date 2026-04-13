@@ -14,6 +14,7 @@ interface Position {
   fee: number
   hold_time?: string
   mode?: string
+  order_id?: string
 }
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits(['update:show', 'confirm', 'cancel'])
 
 const closeQty = ref(1)
+const selectedDirection = ref('long')
 const modal = inject('modal') as any
 const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements } = useKeyboard()
 
@@ -64,6 +66,7 @@ watch(() => props.show, (newVal) => {
     modal?.show()
     if (props.position) {
       closeQty.value = props.position.volume
+      selectedDirection.value = props.position.direction
     }
     // 延迟聚焦，确保弹窗已完全显示
     setTimeout(() => {
@@ -141,7 +144,11 @@ function onConfirm() {
     showToast(`请输入 1-${props.position.volume} 之间的有效手数`)
     return
   }
-  emit('confirm', closeQty.value)
+  emit('confirm', {
+    volume: closeQty.value,
+    direction: selectedDirection.value,
+    order_id: props.position.order_id
+  })
 }
 
 function formatCurrency(val: number) {
@@ -207,6 +214,31 @@ onMounted(() => {
         <div class="info-row">
           <span class="info-label">手续费</span>
           <span class="info-value">{{ formatCurrency(props.position.fee) }}</span>
+        </div>
+        <div class="info-row" v-if="props.position.order_id">
+          <span class="info-label">订单ID</span>
+          <span class="info-value">{{ props.position.order_id }}</span>
+        </div>
+      </div>
+
+      <!-- 平仓方向 -->
+      <div class="direction-section">
+        <div class="direction-header">
+          <span>平仓方向</span>
+        </div>
+        <div class="direction-options">
+          <button 
+            :class="['direction-btn', selectedDirection === 'long' ? 'active' : '']" 
+            @click="selectedDirection = 'long'"
+          >
+            平多仓
+          </button>
+          <button 
+            :class="['direction-btn', selectedDirection === 'short' ? 'active' : '']" 
+            @click="selectedDirection = 'short'"
+          >
+            平空仓
+          </button>
         </div>
       </div>
 
@@ -354,6 +386,99 @@ onMounted(() => {
     width: 44px;
     height: 44px;
   }
+  
+  /* 方向选择按钮 */
+  .direction-btn {
+    padding: 12px;
+    font-size: 14px;
+  }
+  
+  /* 数量调节按钮 */
+  .step-btn {
+    width: 40px;
+    height: 40px;
+  }
+  
+  /* 数量输入框 */
+  .qty-input {
+    font-size: 20px;
+  }
+  
+  /* 操作按钮 */
+  .btn-next, .btn-cancel {
+    padding: 14px;
+    font-size: 16px;
+  }
+}
+
+/* 小屏幕设备优化 */
+@media (max-width: 375px) {
+  /* 模态框内边距 */
+  .modal-sheet {
+    padding: 12px 12px 16px;
+  }
+  
+  /* 持仓详情卡片 */
+  .detail-card {
+    padding: 8px 8px;
+    margin-bottom: 10px;
+  }
+  
+  /* 信息行 */
+  .info-row {
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  
+  /* 信息值 */
+  .info-value {
+    font-size: 13px;
+  }
+  
+  /* 方向选择区 */
+  .direction-section {
+    margin-bottom: 12px;
+  }
+  
+  /* 数量调节区 */
+  .qty-section {
+    margin-bottom: 12px;
+  }
+  
+  /* 方向按钮 */
+  .direction-btn {
+    padding: 8px;
+    font-size: 12px;
+  }
+  
+  /* 数量输入框 */
+  .qty-input {
+    font-size: 16px;
+  }
+}
+
+/* 横屏模式优化 */
+@media (orientation: landscape) {
+  /* 模态框最大高度 */
+  .modal-sheet {
+    max-height: 70vh;
+  }
+  
+  /* 持仓详情卡片 */
+  .detail-card {
+    padding: 12px 12px;
+  }
+  
+  /* 信息行 */
+  .info-row {
+    margin-bottom: 8px;
+  }
+  
+  /* 方向选择和数量调节区 */
+  .direction-section,
+  .qty-section {
+    margin-bottom: 12px;
+  }
 }
 
 /* 持仓详情卡片 */
@@ -397,6 +522,54 @@ onMounted(() => {
 }
 .profit-neutral {
   color: var(--color-text-secondary);
+}
+
+/* 方向选择区 */
+.direction-section {
+  margin-bottom: 16px;
+}
+
+.direction-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e2f3e;
+}
+
+.direction-options {
+  display: flex;
+  gap: 8px;
+}
+
+.direction-btn {
+  flex: 1;
+  padding: 10px;
+  background: #fafcff;
+  border: 1px solid #ecf3fa;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e2f3e;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.direction-btn:hover {
+  background: #ecf3fa;
+}
+
+.direction-btn.active {
+  background: linear-gradient(145deg, #ef4444, #b91c1c);
+  color: white;
+  border-color: #ef4444;
+  box-shadow: 0 4px 12px -6px #b91c1c;
+}
+
+.direction-btn:active {
+  transform: scale(0.97);
 }
 
 /* 数量调节区 */

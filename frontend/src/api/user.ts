@@ -108,6 +108,6 @@ export function getPositions() {
   return request.get<ApiResponse<Array<{ symbol?: string; direction?: string; volume?: number; [k: string]: unknown }>>>('/api/positions')
 }
 
-export function closePositions(symbols: string[], password: string, volume?: number, direction?: string) {
-  return request.post<ApiResponse<unknown>>('/api/positions/close', { symbols, password, volume, direction })
+export function closePositions(symbols: string[], password: string, volume?: number, direction?: string, order_id?: string) {
+  return request.post<ApiResponse<unknown>>('/api/positions/close', { symbols, password, volume, direction, order_id })
 }

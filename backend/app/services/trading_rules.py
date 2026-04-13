@@ -340,6 +340,24 @@ class TradingRules:
         return False
     
     @classmethod
+    def is_night_trading(cls) -> bool:
+        """判断是否处于夜盘交易时间
+        
+        夜盘交易时间:
+        - 21:00 - 23:59
+        - 00:00 - 02:30 (部分品种)
+        """
+        from datetime import datetime, time
+        now = datetime.now()
+        current_time = now.time()
+        
+        # 夜盘时间
+        if time(21, 0) <= current_time <= time(23, 59): return True
+        if time(0, 0) <= current_time <= time(2, 30): return True
+        
+        return False
+    
+    @classmethod
     def get_price_limit(cls, symbol: str, previous_close: float) -> Dict[str, float]:
         """获取涨跌停板价格
         

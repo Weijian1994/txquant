@@ -29,6 +29,9 @@ class RiskManager:
             'extreme_market_threshold': 0.07,  # 极端市场阈值（7%）
             'extreme_market_position_reduction': 0.5,  # 极端市场仓位减少比例（50%）
             'circuit_breaker_pause': True,  # 熔断暂停交易
+            'max_order_size': 100,  # 最大订单大小（手）
+            'min_order_size': 1,  # 最小订单大小（手）
+            'order_price_deviation_limit': 0.02,  # 订单价格偏差限制（2%）
         }
         
         # 交割月管理器
@@ -149,6 +152,77 @@ class RiskManager:
             if trade_amount > future_limit:
                 logger.warning(f"风控: {symbol} 交易金额过大，可能面临流动性风险")
                 return False
+        
+        return True
+    
+    def check_order_size(self, volume: int) -> bool:
+        """检查订单大小限制
+        
+        Args:
+            volume: 订单数量
+            
+        Returns:
+            bool: 是否通过订单大小检查
+        """
+        # 检查最小订单大小
+        if volume < self.rules['min_order_size']:
+            logger.warning(f"风控: 订单大小低于最小限制（当前: {volume}, 最小: {self.rules['min_order_size']}")
+            return False
+        
+        # 检查最大订单大小
+        if volume > self.rules['max_order_size']:
+            logger.warning(f"风控: 订单大小超出最大限制（当前: {volume}, 最大: {self.rules['max_order_size']}")
+            return False
+        
+        return True
+    
+    def check_order_price_deviation(self, symbol: str, order_price: float, current_price: float) -> bool:
+        """检查订单价格偏差限制
+        
+        Args:
+            symbol: 品种代码
+            order_price: 订单价格
+            current_price: 当前市场价格
+            
+        Returns:
+            bool: 是否通过价格偏差检查
+        """
+        if current_price <= 0:
+            return True
+        
+        # 计算价格偏差
+        deviation = abs(order_price - current_price) / current_price
+        
+        # 检查价格偏差限制
+        if deviation > self.rules['order_price_deviation_limit']:
+            logger.warning(f"风控: 订单价格偏差超出限制（当前: {deviation*100:.2f}%, 限制: {self.rules['order_price_deviation_limit']*100:.2f}%")
+            return False
+        
+        return True
+    
+    def check_order_level_risk(self, symbol: str, volume: int, order_price: float, current_price: float) -> bool:
+        """检查订单级别的风险
+        
+        Args:
+            symbol: 品种代码
+            volume: 订单数量
+            order_price: 订单价格
+            current_price: 当前市场价格
+            
+        Returns:
+            bool: 是否通过订单级别风险检查
+        """
+        # 检查订单大小
+        if not self.check_order_size(volume):
+            return False
+        
+        # 检查订单价格偏差
+        if not self.check_order_price_deviation(symbol, order_price, current_price):
+            return False
+        
+        # 检查流动性风险
+        if not self.check_liquidity_risk(symbol, volume, order_price):
+            return False
         
         return True
     

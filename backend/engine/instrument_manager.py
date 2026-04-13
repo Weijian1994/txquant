@@ -121,6 +121,18 @@ class InstrumentManager:
     
     def initialize_default_instruments(self):
         """初始化默认品种数据"""
+        def _vol_to_int(v):
+            if isinstance(v, int):
+                return v
+            if not v:
+                return 2
+            s = str(v).lower()
+            if s == "low":
+                return 1
+            if s == "high":
+                return 3
+            return 2
+
         for symbol, data in self.DEFAULT_INSTRUMENTS.items():
             # 检查是否已存在
             existing = self.db.query(Instrument).filter(Instrument.symbol == symbol).first()
@@ -130,14 +142,11 @@ class InstrumentManager:
                     name=data['name'],
                     exchange=data['exchange'],
                     multiplier=data.get('multiplier', 1.0),
-                    price_tick=data.get('price_tick', 0.01),
+                    min_price=data.get('price_tick', 0.01),
                     margin_rate=data.get('margin_rate', 0.1),
                     limit_up_down=data.get('limit_up_down', 0.1),
                     has_night_session=data.get('has_night_session', False),
-                    night_session_start=data.get('night_session_start'),
-                    night_session_end=data.get('night_session_end'),
-                    category=data.get('category', 'commodity'),
-                    volatility_level=data.get('volatility_level', 'medium'),
+                    volatility_level=_vol_to_int(data.get('volatility_level', 'medium')),
                     is_active=True
                 )
                 self.db.add(instrument)
@@ -183,8 +192,11 @@ class InstrumentManager:
         Returns:
             品种列表
         """
+        symbols = [s for s, d in self.DEFAULT_INSTRUMENTS.items() if d.get("category") == category]
+        if not symbols:
+            return []
         return self.db.query(Instrument).filter(
-            Instrument.category == category,
+            Instrument.symbol.in_(symbols),
             Instrument.is_active == True
         ).all()
     
@@ -197,8 +209,20 @@ class InstrumentManager:
         Returns:
             品种列表
         """
+        def _vol_to_int(v):
+            if isinstance(v, int):
+                return v
+            if not v:
+                return 2
+            s = str(v).lower()
+            if s == "low":
+                return 1
+            if s == "high":
+                return 3
+            return 2
+
         return self.db.query(Instrument).filter(
-            Instrument.volatility_level == level,
+            Instrument.volatility_level == _vol_to_int(level),
             Instrument.is_active == True
         ).all()
     
@@ -250,7 +274,7 @@ class InstrumentManager:
         if not instrument:
             return 0.01
         
-        return instrument.price_tick
+        return instrument.min_price
     
     def get_limit_price(self, symbol: str, base_price: float, direction: str = 'up') -> float:
         """计算涨跌停价格

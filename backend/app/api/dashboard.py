@@ -28,14 +28,9 @@ async def get_dashboard_data(
     4. 策略状态与配置 (strategies)
     5. 持仓明细 (positions)
     """
-    # 优先从缓存获取，缓存时间设为 2 秒，既保证了实时性，又能在高并发/快速切换时显著减轻后端压力
+    # 不使用缓存，确保每次请求都获取最新数据
+    # 从TQSDK实时获取数据，避免缓存导致的数据过期问题
     cache_key = f"dashboard:data:{user.id}"
-    try:
-        cached_data = cache.get(cache_key)
-        if cached_data:
-            return ApiResponse(code=0, msg="success", data=cached_data)
-    except Exception as e:
-        logging.getLogger(__name__).debug(f"Dashboard cache get error: {e}")
 
     try:
         # 使用 asyncio.gather 实现并行调用（虽然内部目前是同步 IO，但在 FastAPI/Uvicorn 环境下仍有一定调度优势）
@@ -60,37 +55,20 @@ async def get_dashboard_data(
         summary_res, future_res, stock_res, strategies_res = results
         
         # 尝试从 Redis 缓存获取持仓数据
-        positions_data = cache.hgetall(f"positions:{user.id}")
+        positions_data = cache.hgetall(f"data:{user.id}:positions")
         
         if positions_data:
             # 从 Redis 缓存获取持仓数据
             from app.services.trading_rules import TradingRules
+            from app.services.price_service_v2 import get_price_service_v2
             from datetime import datetime
             now = datetime.now()
             
+            # 获取价格服务实例
+            price_service = get_price_service_v2()
+            
             # 合并同品种持仓逻辑
             merged_map = {}
-            
-            # 批量获取价格数据以优化性能
-            symbols_to_fetch = set()
-            for pos_data in positions_data.values():
-                if isinstance(pos_data, dict):
-                    symbol = pos_data.get("symbol", "")
-                    if symbol:
-                        symbols_to_fetch.add(symbol)
-                        # 添加可能的变体 Key
-                        if '.' in symbol:
-                            symbols_to_fetch.add(symbol.split('.')[1])
-                            symbols_to_fetch.add(symbol.split('.')[-1])
-                        else:
-                            symbols_to_fetch.add(symbol)
-            
-            # 批量获取价格
-            price_map = {}
-            for s in symbols_to_fetch:
-                p_data = cache.get(f"price:{s}")
-                if p_data:
-                    price_map[s] = p_data
             
             for pos_id, pos_data in positions_data.items():
                 if isinstance(pos_data, dict):
@@ -107,18 +85,8 @@ async def get_dashboard_data(
                     symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
                     key = f"{symbol_code}_{direction}_{mode}"
                     
-                    # 从预取的 price_map 获取最新价格
-                    # 兼容多种 Key 格式：全代码、简洁代码、以及各种变体
-                    price_data = price_map.get(symbol) or price_map.get(symbol_code)
-                    if not price_data and '.' in symbol:
-                        # 尝试前缀和后缀
-                        parts = symbol.split('.')
-                        for p in parts:
-                            if p in price_map:
-                                price_data = price_map[p]
-                                break
-                    
-                    current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else pos_data.get("current_price")
+                    # 从PriceServiceV2获取最新价格
+                    current_price = price_service.get_price(symbol_code) or pos_data.get("current_price")
                     
                     # 判断资产类型
                     is_stock = False
@@ -242,7 +210,8 @@ async def get_dashboard_data(
         
         # 写入缓存
         try:
-            cache.set(cache_key, dashboard_data, expire=2)
+            from app.core.cache_utils import set_cache
+            set_cache("dashboard", dashboard_data, user_id=user.id)
         except Exception as e:
             logging.getLogger(__name__).debug(f"Dashboard cache set error: {e}")
             

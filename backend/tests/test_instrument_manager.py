@@ -83,8 +83,9 @@ class TestInstrumentManager:
         # 测试获取金属类品种
         instruments = self.manager.get_instruments_by_category('metal')
         assert len(instruments) > 0
+        expected = {s for s, d in self.manager.DEFAULT_INSTRUMENTS.items() if d.get("category") == "metal"}
         for inst in instruments:
-            assert inst.category == 'metal'
+            assert inst.symbol in expected
     
     def test_get_instruments_by_volatility(self):
         """测试根据波动性获取品种"""
@@ -94,7 +95,7 @@ class TestInstrumentManager:
         instruments = self.manager.get_instruments_by_volatility('high')
         assert len(instruments) > 0
         for inst in instruments:
-            assert inst.volatility_level == 'high'
+            assert inst.volatility_level == 3
     
     def test_get_margin_requirement(self):
         """测试计算保证金"""

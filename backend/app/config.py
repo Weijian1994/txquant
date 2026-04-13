@@ -14,7 +14,8 @@ class Settings(BaseSettings):
         extra="ignore",
     )
     # 使用正确的SQLite连接字符串格式，确保在Windows上也能正确解析
-    database_url: str = f"sqlite:///{_BACKEND_DIR.as_posix()}/txquant.db"
+    database_url: str = f"sqlite:///{_BACKEND_DIR.as_posix()}/db.sqlite3"
+    app_env: str = "dev"  # dev/test/prod
     jwt_secret_key: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expire_hours: int = 24
@@ -23,20 +24,23 @@ class Settings(BaseSettings):
     upload_dir: str = "./uploads"
     # 首次部署：users 表为空时，若设置则创建初始用户（生产建议必设）
     initial_username: str = "admin"
-    initial_password: str = "Aimbobox00!?"
+    initial_password: str = "Admin123456!"
     # 登录限流：同一 IP 在窗口内失败次数超过阈值则返回 429（默认关，生产可设 true）
     login_rate_limit_enabled: bool = False
     login_rate_limit_max_failures: int = 5
     login_rate_limit_window_seconds: int = 900  # 15 分钟
     # 模拟账号配置
     # 期货模拟账号
-    future_sim_account_id: str = "18978963066"
-    future_sim_password: str = "Aimbobox00!?"
+    future_sim_account_id: str = ""
+    future_sim_password: str = ""
+    # 期货实盘账号
+    future_real_account_id: str = ""
+    future_real_password: str = ""
     # 股票模拟账号
-    stock_sim_account_id: str = "18978963066"
-    stock_sim_password: str = "Aimbobox00!?"
+    stock_sim_account_id: str = ""
+    stock_sim_password: str = ""
     # TQSDK实盘配置
-    tq_future_company: str = "徽商期货"
+    tq_future_company: str = "H徽商期货"
     tq_auth_username: str = ""
     tq_auth_password: str = ""
     # Redis 配置
@@ -49,7 +53,7 @@ class Settings(BaseSettings):
     alert_type: str = "dingtalk"  # dingtalk / wecom
     alert_webhook_url: str = ""  # 钉钉/企业微信机器人 Webhook
     # 交易时间检查配置
-    enable_trading_day_check: bool = True  # 是否启用交易日和交易时间检查
+    enable_trading_day_check: bool = False  # 是否启用交易日和交易时间检查
     # 交易引擎配置
     max_trades_per_second: int = 5  # 每秒最大交易次数
     max_trades_per_day: int = 1000  # 每日最大交易次数
@@ -101,6 +105,8 @@ class Settings(BaseSettings):
     # 订单超时设置
     order_timeout_seconds: int = 300  # 默认5分钟
     enable_auto_cancel: bool = True  # 是否启用自动撤单
+
+    debug_mock_tq_records: bool = False  # 执行器不可用时是否返回模拟委托/成交记录（仅建议 dev/test）
 
 
 settings = Settings()

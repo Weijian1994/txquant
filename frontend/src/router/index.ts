@@ -64,7 +64,7 @@ const routes: RouteRecordRaw[] = [
   { 
     path: '/trading-record', 
     name: 'TradingRecord', 
-    component: () => import('../views/TradingRecordView.vue'), 
+    component: () => import('../views/TQTradingRecordView.vue'), 
     meta: { 
       requiresAuth: true,
       title: '交易记录'

@@ -22,36 +22,40 @@ const router = createRouter({
 })
 
 describe('LoginView', () => {
+  let pinia: ReturnType<typeof createPinia>
   beforeEach(async () => {
-    setActivePinia(createPinia())
+    pinia = createPinia()
+    setActivePinia(pinia)
     vi.clearAllMocks()
     await router.push('/login')
   })
 
   it('shows username and password fields', () => {
     const wrapper = mount(LoginView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
-    expect(wrapper.find('input[type="text"]').exists()).toBe(true)
-    expect(wrapper.find('input[type="password"]').exists()).toBe(true)
+    expect(wrapper.find('input[placeholder="请输入用户名"]').exists()).toBe(true)
+    expect(wrapper.find('input[placeholder="请输入密码"]').exists()).toBe(true)
   })
 
   it('button disabled when username too short', async () => {
     const wrapper = mount(LoginView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
-    await wrapper.find('input[type="text"]').setValue('ab')
+    await wrapper.find('input[placeholder="请输入用户名"]').setValue('ab')
+    await wrapper.find('input[placeholder="请输入密码"]').setValue('Abc1!2')
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('button.btn-primary').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('button.login-button').attributes('disabled')).toBeDefined()
   })
 
   it('button disabled when password too short', async () => {
     const wrapper = mount(LoginView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
-    await wrapper.find('input[type="password"]').setValue('12345')
+    await wrapper.find('input[placeholder="请输入用户名"]').setValue('admin')
+    await wrapper.find('input[placeholder="请输入密码"]').setValue('12345')
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('button.btn-primary').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('button.login-button').attributes('disabled')).toBeDefined()
   })
 
   it('click login calls api and navigates on success', async () => {
@@ -59,14 +63,14 @@ describe('LoginView', () => {
       data: { code: 0, msg: 'success', data: { token: 'jwt' } },
     } as any)
     const wrapper = mount(LoginView, {
-      global: { plugins: [createPinia(), router] },
+      global: { plugins: [pinia, router] },
     })
-    await wrapper.find('input[type="text"]').setValue('admin')
-    await wrapper.find('input[type="password"]').setValue('Aimbobox00!?')
+    await wrapper.find('input[placeholder="请输入用户名"]').setValue('admin')
+    await wrapper.find('input[placeholder="请输入密码"]').setValue('Admin123456!')
     await wrapper.vm.$nextTick()
-    await wrapper.find('button.btn-primary').trigger('click')
+    await wrapper.find('form.login-form').trigger('submit')
     await flushPromises()
-    expect(authApi.login).toHaveBeenCalledWith({ username: 'admin', password: 'Aimbobox00!?' })
+    expect(authApi.login).toHaveBeenCalledWith({ username: 'admin', password: 'Admin123456!' })
     expect(router.currentRoute.value.path).toBe('/home')
   })
 })

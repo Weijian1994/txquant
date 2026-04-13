@@ -151,6 +151,6 @@ docker-compose -f deploy/docker-compose.yml up -d --build --force-recreate
 ## 默认登录凭据
 
 - 用户名：admin
-- 密码：Aimbobox00!?
+- 密码：Admin123456!
 
 **安全提示**：首次登录后请立即修改密码！

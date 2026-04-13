@@ -11,7 +11,7 @@ export const useAccountStore = defineStore('account', () => {
   const todayPnl = ref(0)
   const realizedPnl = ref(0)
   const floatingPnl = ref(0)
-  const isTradingTime = ref(true)
+  const isTradingTime = ref(false)
   const lastUpdateTs = ref(0)
   const positions = ref<any[]>([])
   const wsStatus = ref<WebSocketStatus>('disconnected')
@@ -22,14 +22,15 @@ export const useAccountStore = defineStore('account', () => {
   const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
 
   function connect() {
-    // 幂等检查：如果已经连接或正在连接，则不再重复操作
-    if (wsInstance && (wsStatus.value === 'connected' || wsStatus.value === 'connecting')) {
-      console.log('AccountStore: WebSocket is already connected or connecting, skipping...')
+    // 检查是否已经有连接，如果有就不重新连接
+    if (wsInstance && wsStatus.value === 'connected') {
+      console.log('AccountStore: WebSocket already connected, skipping reconnection')
       return
     }
-
+    
+    // 如果有旧连接但断开了，先清理
     if (wsInstance) {
-      console.log('AccountStore: Disconnecting old instance...')
+      console.log('AccountStore: Cleaning up old disconnected instance...')
       wsInstance.disconnect()
       wsInstance = null
     }
@@ -40,11 +41,16 @@ export const useAccountStore = defineStore('account', () => {
     wsInstance = useWebSocket(
       wsUrl.value,
       (msg: any) => {
+        console.log('AccountStore: Received message:', msg)
         if (msg?.type === 'account' && msg.data) {
           const d = msg.data
+          console.log('AccountStore: Received account data:', d)
           lastUpdateTs.value = Date.now()
           if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
-          if (typeof d.today_pnl === 'number') todayPnl.value = d.today_pnl
+          if (typeof d.today_pnl === 'number') {
+            todayPnl.value = d.today_pnl
+            console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+          }
           if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
           if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
           if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
@@ -71,23 +77,32 @@ export const useAccountStore = defineStore('account', () => {
 
   function updateFromApi(summary: any) {
     const now = Date.now()
-    // 保护逻辑：
-    // 1. 如果 WS 已经在线且数据更新时间在 10 秒内，绝对不使用 API 数据覆盖（防止缓存导致的跳变）
-    // 2. 如果 WS 不在线或数据太老，才接受 API 数据
-    const isWsHealthy = wsStatus.value === 'connected' && (now - lastUpdateTs.value < 10000)
     
-    if (!isWsHealthy) {
-      if (typeof summary.total_asset === 'number') {
-        totalAsset.value = summary.total_asset
-        console.log('AccountStore: Updated asset from API fallback')
-      }
-      if (typeof summary.today_pnl === 'number') todayPnl.value = summary.today_pnl
-      if (typeof summary.realized_pnl === 'number') realizedPnl.value = summary.realized_pnl
-      if (typeof summary.floating_pnl === 'number') floatingPnl.value = summary.floating_pnl
-      if (typeof summary.is_trading_time === 'boolean') isTradingTime.value = summary.is_trading_time
-    } else {
-      console.log('AccountStore: Skipped API update to protect live WS data')
+    // 总是使用API数据更新，确保页面刷新时能获取到最新数据
+    // 不再依赖WebSocket连接状态，因为页面刷新时WebSocket会重新连接
+    if (typeof summary.total_asset === 'number') {
+      totalAsset.value = summary.total_asset
+      console.log('AccountStore: Updated asset from API')
     }
+    if (typeof summary.today_pnl === 'number') {
+      todayPnl.value = summary.today_pnl
+      console.log('AccountStore: Updated todayPnl to:', summary.today_pnl)
+    }
+    if (typeof summary.realized_pnl === 'number') {
+      realizedPnl.value = summary.realized_pnl
+    }
+    if (typeof summary.floating_pnl === 'number') {
+      floatingPnl.value = summary.floating_pnl
+    }
+    
+    // 总是更新交易时间状态，确保及时反映市场状态
+    if (typeof summary.is_trading_time === 'boolean') {
+      isTradingTime.value = summary.is_trading_time
+      console.log('AccountStore: Updated isTradingTime to:', summary.is_trading_time)
+    }
+    
+    // 更新最后更新时间
+    lastUpdateTs.value = now
   }
 
   return {

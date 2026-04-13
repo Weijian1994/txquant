@@ -14,7 +14,7 @@ class FutureAccountResponse(BaseModel):
 class FutureAccountPutRequest(BaseModel):
     account_id: str = Field(..., description="TQSDK格式的期货代码，如SHFE.cu2209")
     password: str = Field(..., min_length=6, description="快期交易密码，长度至少6位")
-    future_company: Optional[str] = Field(None, description="期货公司名称，如：徽商期货")
+    future_company: Optional[str] = Field(None, description="期货公司名称，TQSDK格式如：H徽商期货")
     ctp_app_id: Optional[str] = None
     ctp_auth_code: Optional[str] = None
     mode: str = Field(default="sim", pattern="^(sim|real)$", description="交易模式，sim为模拟，real为实盘")
@@ -33,7 +33,7 @@ class FutureAccountPutRequest(BaseModel):
 class FutureAccountTestRequest(BaseModel):
     account_id: str = Field(..., description="快期账号")
     password: str = Field(..., min_length=6, description="快期交易密码，长度至少6位")
-    future_company: Optional[str] = Field(None, description="期货公司名称，如：徽商期货")
+    future_company: Optional[str] = Field(None, description="期货公司名称，TQSDK格式如：H徽商期货")
     mode: str = Field(default="sim", pattern="^(sim|real)$", description="交易模式，sim为模拟，real为实盘")
     ctp_app_id: Optional[str] = Field(None, description="CTP App ID")
     ctp_auth_code: Optional[str] = Field(None, description="Auth Code")

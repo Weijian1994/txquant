@@ -42,7 +42,9 @@ def client(setup_database):
             db.close()
     
     app.dependency_overrides[get_db] = override_get_db
-    return TestClient(app)
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.pop(get_db, None)
 
 # 获取测试用户的token
 @pytest.fixture(scope="module")

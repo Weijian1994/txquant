@@ -105,7 +105,12 @@ frontend/.env.local
 *.temp
 *.swp
 
+# Performance reports
+performance_report_*.json
+
 # Redis
+dump.rdb
+appendonly.aof
 redis/dump.rdb
 redis/appendonly.aof
 

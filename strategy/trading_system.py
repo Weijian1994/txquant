@@ -984,21 +984,22 @@ class TradeExecutor:
         
         # 模拟成交情况
         # 仓位越大，部分成交的概率越高
-        if size <= 2:
-            # 小仓位，几乎全部成交
-            filled_size = size
-            order_status = "filled"
-        elif size <= 5:
-            # 中等仓位，可能部分成交
-            filled_size = random.randint(int(size * 0.7), size)
-            order_status = "filled" if filled_size == size else "partial_filled"
+        if size <= 0:
+            filled_size = 0
+            order_status = "rejected"
+            filled_percentage = 0.0
         else:
-            # 大仓位，很可能部分成交
-            filled_size = random.randint(int(size * 0.3), int(size * 0.9))
-            order_status = "partial_filled"
-        
-        # 计算成交比例
-        filled_percentage = (filled_size / size) * 100
+            size_int = int(size)
+            if size_int <= 2:
+                filled_size = size_int
+                order_status = "filled"
+            elif size_int <= 5:
+                filled_size = random.randint(int(size_int * 0.7), size_int)
+                order_status = "filled" if filled_size == size_int else "partial_filled"
+            else:
+                filled_size = random.randint(int(size_int * 0.3), int(size_int * 0.9))
+                order_status = "partial_filled"
+            filled_percentage = (filled_size / size_int) * 100
         
         # 保存活跃订单（用于后续查询和撤单）
         with self.lock:

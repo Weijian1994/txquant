@@ -21,11 +21,8 @@ try:
 except ImportError:
     AKShare_AVAILABLE = False
 
-try:
-    from tqsdk import TqApi, TqAuth
-    TQSDK_AVAILABLE = True
-except ImportError:
-    TQSDK_AVAILABLE = False
+import importlib.util
+TQSDK_AVAILABLE = importlib.util.find_spec("tqsdk") is not None
 
 # 导入策略核心
 from strategy import TradingSystem, StockTradingSystem
@@ -177,9 +174,10 @@ class BacktestEngine:
             df['datetime'] = pd.to_datetime(df['datetime'])
             return df
         
-        if TQSDK_AVAILABLE:
+        if TQSDK_AVAILABLE and account_id and password:
+            api = None
             try:
-                # 使用TQSDK获取数据，使用账号密码认证
+                from tqsdk import TqApi, TqAuth
                 api = TqApi(auth=TqAuth(account_id, password))
                 
                 # 转换日期格式
@@ -199,9 +197,6 @@ class BacktestEngine:
                     'volume': klines['volume']
                 })
                 
-                # 关闭API
-                api.close()
-                
                 if not df.empty:
                     # 缓存数据，有效期24小时
                     cache_data = df.to_dict('records')
@@ -209,10 +204,16 @@ class BacktestEngine:
                     return df
             except Exception as e:
                 print(f"使用TQSDK获取数据失败: {e}")
+            finally:
+                if api is not None:
+                    try:
+                        api.close()
+                    except Exception:
+                        pass
         
         # TQSDK不可用或获取失败，生成模拟数据
-        print(f"生成模拟数据: {main_contract_symbol}")
-        df = self._generate_mock_data(main_contract_symbol, start_date, end_date)
+        print(f"生成模拟数据: {tqsdk_symbol}")
+        df = self._generate_mock_data(tqsdk_symbol, start_date, end_date)
         
         # 缓存模拟数据，有效期24小时
         cache_data = df.to_dict('records')
@@ -224,7 +225,7 @@ class BacktestEngine:
         """生成模拟数据（15分钟周期）"""
         start = pd.to_datetime(start_date)
         end = pd.to_datetime(end_date)
-        dates = pd.date_range(start=start, end=end, freq='15T')
+        dates = pd.date_range(start=start, end=end, freq='15min')
         
         # 生成模拟价格数据，基于随机游走
         import numpy as np

@@ -20,7 +20,7 @@ class AlertNotifier:
         # 安全读取配置，处理可能的配置缺失或类型错误
         cooldown = getattr(settings, 'alert_cooldown', None)
         if not isinstance(cooldown, int) or cooldown <= 0:
-            logger.warning(f'无效的告警冷却时间配置: {cooldown}, 使用默认值180秒')
+            logger.warning(f"Invalid alert cooldown config: {cooldown}, fallback to 180s")
             cooldown = 180
         self._alert_cooldown = cooldown  # 从配置文件读取冷却时间，默认3分钟
     
@@ -50,7 +50,7 @@ class AlertNotifier:
             response = requests.post(webhook, json=payload, timeout=5)
             return response.status_code == 200
         except Exception as e:
-            logger.error(f"发送钉钉通知失败: {e}")
+            logger.error(f"DingTalk notify failed: {e}")
             return False
     
     def send_wecom(self, webhook: str, title: str, content: str) -> bool:
@@ -68,7 +68,7 @@ class AlertNotifier:
             response = requests.post(webhook, json=payload, timeout=5)
             return response.status_code == 200
         except Exception as e:
-            logger.error(f"发送企业微信通知失败: {e}")
+            logger.error(f"WeCom notify failed: {e}")
             return False
     
     def send_feishu(self, webhook: str, title: str, content: str) -> bool:
@@ -100,22 +100,22 @@ class AlertNotifier:
                 )
                 if response.status_code == 200:
                     return True
-                logger.warning(f"发送飞书通知失败，状态码: {response.status_code}, 重试: {retry+1}/{max_retries}")
+                logger.warning(f"Feishu notify failed, status: {response.status_code}, retry: {retry+1}/{max_retries}")
             except requests.exceptions.Timeout:
-                logger.warning(f"发送飞书通知超时，重试: {retry+1}/{max_retries}")
+                logger.warning(f"Feishu notify timeout, retry: {retry+1}/{max_retries}")
             except requests.exceptions.ConnectionError:
-                logger.error(f"飞书通知网络连接失败，重试: {retry+1}/{max_retries}")
+                logger.error(f"Feishu notify connection error, retry: {retry+1}/{max_retries}")
             except requests.exceptions.SSLError:
-                logger.error(f"飞书通知SSL证书验证失败，重试: {retry+1}/{max_retries}")
+                logger.error(f"Feishu notify SSL error, retry: {retry+1}/{max_retries}")
             except requests.exceptions.RequestException as e:
-                logger.error(f"飞书通知请求异常: {e}, 重试: {retry+1}/{max_retries}")
+                logger.error(f"Feishu notify request error: {e}, retry: {retry+1}/{max_retries}")
             except Exception as e:
-                logger.error(f"发送飞书通知未知错误: {e}, 重试: {retry+1}/{max_retries}")
+                logger.error(f"Feishu notify unknown error: {e}, retry: {retry+1}/{max_retries}")
             
             if retry < max_retries - 1:
                 # 使用指数退避策略，添加随机化避免请求风暴
                 sleep_time = min(2 ** retry + random.uniform(0.5, 2.0), 10)  # 最大不超过10秒
-                logger.info(f"等待 {sleep_time:.2f} 秒后重试")
+                logger.info(f"Retry in {sleep_time:.2f}s")
                 time.sleep(sleep_time)
         
         return False

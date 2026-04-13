@@ -18,13 +18,13 @@ def daily_backup():
     """每日备份任务"""
     try:
         from scripts.db_backup import create_backup
-        result = create_backup(note="每日自动备份")
+        result = create_backup(note="daily auto backup")
         if result.get("success"):
-            logger.info(f"每日备份完成: {result['backup']['filename']}")
+            logger.info(f"Daily backup completed: {result['backup']['filename']}")
         else:
-            logger.error(f"每日备份失败: {result.get('error')}")
+            logger.error(f"Daily backup failed: {result.get('error')}")
     except Exception as e:
-        logger.error(f"每日备份异常: {e}")
+        logger.error(f"Daily backup exception: {e}")
 
 
 def cleanup_old_logs():
@@ -53,9 +53,9 @@ def cleanup_old_logs():
                     pass
         
         if cleaned > 0:
-            logger.info(f"清理过期日志文件: {cleaned} 个")
+            logger.info(f"Cleaned old log files: {cleaned}")
     except Exception as e:
-        logger.error(f"清理过期日志异常: {e}")
+        logger.error(f"Cleanup old logs exception: {e}")
 
 
 def verify_backup_integrity():
@@ -69,11 +69,11 @@ def verify_backup_integrity():
         if latest:
             result = verify_backup(latest["filename"])
             if result.get("hash_valid") and result.get("db_integrity"):
-                logger.info(f"备份验证通过: {latest['filename']}")
+                logger.info(f"Backup verified: {latest['filename']}")
             else:
-                logger.warning(f"备份验证失败: {latest['filename']}, 结果: {result}")
+                logger.warning(f"Backup verification failed: {latest['filename']}, result: {result}")
     except Exception as e:
-        logger.error(f"备份验证异常: {e}")
+        logger.error(f"Backup verification exception: {e}")
 
 
 def check_timeout_orders():
@@ -113,14 +113,14 @@ def check_timeout_orders():
                     db.commit()  # 释放锁
                     return
                 
-                logger.info(f"发现 {len(timeout_orders)} 个超时订单需要撤单")
+                logger.info(f"Found {len(timeout_orders)} timed-out orders to cancel")
                 
                 # 逐个处理超时订单
                 for order in timeout_orders:
                     try:
                         # 再次检查订单状态（确保在锁内状态未变更）
                         if order.status not in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]:
-                            logger.info(f"订单 {order.order_id} 状态已变更，跳过")
+                            logger.info(f"Order {order.order_id} status changed, skip")
                             continue
                         
                         # 执行撤单
@@ -128,23 +128,23 @@ def check_timeout_orders():
                         if cancel_result:
                             # 更新订单状态
                             order.status = OrderStatus.canceled
-                            logger.info(f"自动撤单成功: {order.order_id}")
+                            logger.info(f"Auto cancel success: {order.order_id}")
                         else:
-                            logger.warning(f"自动撤单失败: {order.order_id}")
+                            logger.warning(f"Auto cancel failed: {order.order_id}")
                     except Exception as e:
-                        logger.error(f"自动撤单异常: {order.order_id}, 错误: {e}")
+                        logger.error(f"Auto cancel exception: {order.order_id}, error: {e}")
                         # 单个订单失败不影响其他订单
                 
                 # 提交所有变更
                 db.commit()
-                logger.info(f"自动撤单任务完成，共处理 {len(timeout_orders)} 个订单")
+                logger.info(f"Auto cancel task done, processed {len(timeout_orders)} orders")
                 
             except Exception as e:
-                logger.error(f"数据库操作异常: {e}")
+                logger.error(f"DB operation exception: {e}")
                 db.rollback()
                 raise
     except Exception as e:
-        logger.error(f"检查超时订单异常: {e}")
+        logger.error(f"Check timeout orders exception: {e}")
 
 
 def start_scheduler():
@@ -155,7 +155,7 @@ def start_scheduler():
         daily_backup,
         CronTrigger(hour=settings.backup_hour, minute=0),
         id="daily_backup",
-        name="每日数据库备份",
+        name="daily_db_backup",
         replace_existing=True
     )
     
@@ -163,7 +163,7 @@ def start_scheduler():
         cleanup_old_logs,
         CronTrigger(hour=settings.cleanup_hour, minute=0),
         id="cleanup_logs",
-        name="清理过期日志",
+        name="cleanup_logs",
         replace_existing=True
     )
     
@@ -171,7 +171,7 @@ def start_scheduler():
         verify_backup_integrity,
         CronTrigger(hour=settings.verify_hour, minute=0),
         id="verify_backup",
-        name="验证备份完整性",
+        name="verify_backup",
         replace_existing=True
     )
     
@@ -181,22 +181,22 @@ def start_scheduler():
         'interval',
         minutes=1,
         id="check_timeout_orders",
-        name="检查超时订单并自动撤单",
+        name="check_timeout_orders",
         replace_existing=True
     )
     
     scheduler.start()
-    logger.info("定时任务调度器已启动")
-    logger.info(f"  - 每日备份: 凌晨 {settings.backup_hour:02d}:00")
-    logger.info(f"  - 清理日志: 凌晨 {settings.cleanup_hour:02d}:00")
-    logger.info(f"  - 验证备份: 凌晨 {settings.verify_hour:02d}:00")
-    logger.info("  - 检查超时订单: 每分钟")
+    logger.info("Scheduler started")
+    logger.info(f"  - daily backup: {settings.backup_hour:02d}:00")
+    logger.info(f"  - cleanup logs: {settings.cleanup_hour:02d}:00")
+    logger.info(f"  - verify backup: {settings.verify_hour:02d}:00")
+    logger.info("  - check timeout orders: every minute")
 
 
 def stop_scheduler():
     """停止定时任务调度器"""
     scheduler.shutdown()
-    logger.info("定时任务调度器已停止")
+    logger.info("Scheduler stopped")
 
 
 if __name__ == "__main__":
@@ -208,7 +208,8 @@ if __name__ == "__main__":
     
     try:
         while True:
-            pass
+            import time
+            time.sleep(1)
     except KeyboardInterrupt:
         print("\n停止调度器...")
         stop_scheduler()

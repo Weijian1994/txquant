@@ -6,7 +6,7 @@ from fastapi import FastAPI
 app = FastAPI()
 
 @app.get("/test")
-def test():
+def route_test():
     return {"message": "Hello World"}
 
 @app.get("/api/test")

@@ -9,6 +9,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 # 在导入 app 前设置，使测试使用独立 DB 文件
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_txquant.db")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("INITIAL_USERNAME", "admin")
+os.environ.setdefault("INITIAL_PASSWORD", "Admin123456!")
 
 import pytest
 from fastapi.testclient import TestClient
@@ -37,7 +40,10 @@ def client():
     try:
         user = db.query(User).filter(User.username == "admin").first()
         if not user:
-            db.add(User(username="admin", password_hash=get_password_hash("Aimbobox00!?")))
+            db.add(User(username="admin", password_hash=get_password_hash("Admin123456!")))
+            db.commit()
+        else:
+            user.password_hash = get_password_hash("Admin123456!")
             db.commit()
     finally:
         db.close()
@@ -49,7 +55,7 @@ def client():
 @pytest.fixture
 def token(client):
     """登录获取 token，供需认证的接口使用。"""
-    r = client.post("/api/auth/login", json={"username": "admin", "password": "Aimbobox00!?"})
+    r = client.post("/api/auth/login", json={"username": "admin", "password": "Admin123456!"})
     assert r.status_code == 200
     data = r.json()
     assert data.get("code") == 0 and data.get("data", {}).get("token")

@@ -74,15 +74,14 @@ def login(request_body: LoginRequest, request: Request, db: Session = Depends(ge
         return ApiResponse(code=9000, msg="登录失败次数过多，请15分钟后再试", data=None)
         
     user = db.query(User).filter(User.username == request_body.username).first()
-    if not user or not verify_password(request_body.password, user.password_hash):
+    if not user:
         record_failure(ip)
-        return ApiResponse(code=1003, msg="用户名或密码错误", data=None)
+        return ApiResponse(code=1003, msg="用户不存在", data=None)
     
-    # 确保只有admin用户可以登录
-    if user.username != "admin":
+    if not verify_password(request_body.password, user.password_hash):
         record_failure(ip)
-        return ApiResponse(code=1003, msg="用户名或密码错误", data=None)
-    
+        return ApiResponse(code=1003, msg="密码错误", data=None)
+        
     clear_failures(ip)
     log_operation(db, user.id, "login", {"username": request_body.username}, ip)
     token = create_access_token(data={"sub": str(user.id)})
@@ -101,5 +100,19 @@ def register(request_body: LoginRequest, request: Request, db: Session = Depends
     Returns:
         ApiResponse: 包含JWT令牌的注册响应
     """
-    # 系统只允许admin用户登录，不允许注册新用户
-    return ApiResponse(code=1004, msg="系统不允许注册新用户", data=None)
+    ip = get_client_ip(request)
+    if is_registration_limited(ip):
+        return ApiResponse(code=9001, msg="注册过于频繁，请稍后再试", data=None)
+
+    user = db.query(User).filter(User.username == request_body.username).first()
+    if user:
+        return ApiResponse(code=1001, msg="用户名已存在", data=None)
+
+    record_registration(ip)
+    new_user = User(username=request_body.username, password_hash=get_password_hash(request_body.password))
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    log_operation(db, new_user.id, "register", {"username": request_body.username}, ip)
+    token = create_access_token(data={"sub": str(new_user.id)})
+    return ApiResponse(code=0, msg="success", data={"token": token})

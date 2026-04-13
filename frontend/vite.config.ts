@@ -43,6 +43,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.{spec,test}.{ts,vue}'],
     env: { VITE_LOGIN_DIRECT_URL: 'http://localhost:8000' },
+    setupFiles: ['src/test/setup.ts'],
   },
   server: {
     port: 5173,

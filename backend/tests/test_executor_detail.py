@@ -1,4 +1,5 @@
 import pytest
+import os
 from executor.future_executor import FutureExecutor
 from executor.stock_executor import StockExecutor
 
@@ -7,6 +8,8 @@ class TestFutureExecutor:
     
     def setup_method(self):
         """设置测试环境"""
+        if os.environ.get("TQSDK_LIVE_TESTS") != "1":
+            pytest.skip("跳过依赖真实 TQSDK 网络连接的用例；如需运行设置环境变量 TQSDK_LIVE_TESTS=1")
         self.executor = FutureExecutor()
     
     def test_connection(self):

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from app.db import get_db
 from app.models.user import User
-from app.models.order import Order
+from app.models.order import Order, OrderStatus
 from app.models.position import Position
 from app.schemas.common import ApiResponse
 from app.core.deps import get_current_user_id, get_current_user
@@ -18,7 +18,7 @@ router = APIRouter(prefix="/trading-record", tags=["trading-record"])
 
 @router.get("", response_model=ApiResponse)
 async def get_trading_records(
-    time_range: str = Query("all", regex="^(all|today|week|month)$", description="时间范围"),
+    time_range: str = Query("all", pattern="^(all|today|week|month)$", description="时间范围"),
     symbol: Optional[str] = Query(None, description="交易品种"),
     page: int = Query(1, ge=1, description="页码"),
     limit: int = Query(20, ge=1, le=100, description="每页数量"),
@@ -74,17 +74,21 @@ async def get_trading_records(
         for order in orders:
             # 计算盈亏
             profit = order.pnl or 0
+
+            direction = order.direction.value if hasattr(order.direction, "value") else (order.direction or "buy")
+            status = order.status.value if hasattr(order.status, "value") else (order.status or "pending")
             
             records.append({
                 "id": order.id,
+                "order_id": order.order_id,
                 "time": order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
                 "symbol": order.symbol,
-                "direction": "buy" if order.direction == "buy" else "sell",
+                "direction": direction,
                 "price": order.price,
                 "volume": order.volume,
                 "profit": profit,
                 "fee": order.fee or 0,
-                "status": "completed" if order.status == "filled" else "pending"
+                "status": status
             })
         
         logger.debug(f"Returning {len(records)} trading records for user {user_id}")
@@ -108,7 +112,7 @@ async def get_trading_records(
 
 @router.get("/statistics", response_model=ApiResponse)
 async def get_trading_statistics(
-    time_range: str = Query("all", regex="^(all|today|week|month)$", description="时间范围"),
+    time_range: str = Query("all", pattern="^(all|today|week|month)$", description="时间范围"),
     symbol: Optional[str] = Query(None, description="交易品种"),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
@@ -122,7 +126,7 @@ async def get_trading_statistics(
     """
     try:
         # 构建查询
-        query = db.query(Order).filter(Order.user_id == user_id, Order.status == "filled")
+        query = db.query(Order).filter(Order.user_id == user_id, Order.status == OrderStatus.filled)
         
         # 时间范围筛选
         if time_range == "today":
@@ -223,7 +227,7 @@ async def get_trading_symbols(
 
 @router.get("/export")
 async def export_trading_records(
-    time_range: str = Query("all", regex="^(all|today|week|month)$", description="时间范围"),
+    time_range: str = Query("all", pattern="^(all|today|week|month)$", description="时间范围"),
     symbol: Optional[str] = Query(None, description="交易品种"),
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),

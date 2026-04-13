@@ -69,7 +69,7 @@ JWT_SECRET_KEY=change-me-in-production
 
 # 初始用户名和密码
 INITIAL_USERNAME=admin
-INITIAL_PASSWORD=Aimbobox00!?
+INITIAL_PASSWORD=Admin123456!
 
 # Redis配置（推荐）
 REDIS_HOST=localhost
@@ -130,7 +130,7 @@ docker-compose -f deploy/docker-compose.yml up -d
 ### 1. 登录系统
 
 - 用户名：admin
-- 密码：Aimbobox00!?
+- 密码：Admin123456!
 
 ### 2. 绑定期货账户
 

@@ -921,8 +921,8 @@ def main():
                             risk_degree = risk_manager.calculate_risk_degree(account, positions)
                             logger.info(f"用户 {user_id} 模拟盘风险度: {risk_degree}%")
                             
-                            # 缓存风险度到 Redis 供前端显示
-                            cache.set(f"risk:degree:sim:{user_id}", risk_degree, expire=60)
+                            from app.core.cache_utils import set_cache
+                            set_cache("risk_degree", risk_degree, user_id=user_id, mode="sim")
                             
                             # 只有在交易时间且风险超标时才触发强平
                             from app.services.trading_rules import TradingRules
@@ -958,8 +958,8 @@ def main():
                             risk_degree = risk_manager.calculate_risk_degree(account, positions)
                             logger.info(f"用户 {user_id} 实盘风险度: {risk_degree}%")
                             
-                            # 缓存风险度到 Redis
-                            cache.set(f"risk:degree:real:{user_id}", risk_degree, expire=60)
+                            from app.core.cache_utils import set_cache
+                            set_cache("risk_degree", risk_degree, user_id=user_id, mode="real")
                             
                             # 只有在交易时间且风险超标时才触发强平
                             from app.services.trading_rules import TradingRules
@@ -984,6 +984,9 @@ def main():
                 users = db.query(User).all()
                 for user in users:
                     user_id = user.id
+                    cache.clear_pattern(f"data:{user_id}:dashboard*")
+                    cache.clear_pattern(f"data:{user_id}:positions*")
+                    cache.clear_pattern(f"data:{user_id}:account*")
                     cache.clear_pattern(f"dashboard:{user_id}:*")
                     cache.clear_pattern(f"positions:{user_id}:*")
                     cache.clear_pattern(f"account:{user_id}:*")
