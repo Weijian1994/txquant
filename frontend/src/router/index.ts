@@ -13,7 +13,17 @@ const routes: RouteRecordRaw[] = [
       noBottomPadding: true
     } 
   },
-  { path: '/', redirect: '/home' },
+  { 
+    path: '/welcome', 
+    name: 'Welcome', 
+    component: () => import('../views/WelcomeView.vue'), 
+    meta: { 
+      requiresAuth: false,
+      title: '欢迎',
+      noBottomPadding: true
+    } 
+  },
+  { path: '/', redirect: '/welcome' },
   { 
     path: '/home', 
     name: 'Home', 
@@ -108,8 +118,8 @@ router.beforeEach((to, from, next) => {
     return
   }
   
-  // 已认证用户访问登录页，重定向到首页
-  if (to.path === '/login' && isAuthenticated) {
+  // 已认证用户访问登录页或欢迎页，重定向到首页
+  if ((to.path === '/login' || to.path === '/welcome') && isAuthenticated) {
     next({ path: '/home' })
     return
   }
