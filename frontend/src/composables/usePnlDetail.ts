@@ -17,8 +17,9 @@ export function usePnlDetail() {
   function formatPnlDisplay(pnl: number | undefined, showAsset: boolean) {
     if (!showAsset) return '***'
     const n = pnl ?? 0
-    if (n > 0) return '+' + n.toFixed(2)
-    if (n < 0) return n.toFixed(2)
+    const absN = Math.abs(n)
+    if (n > 0) return '+' + absN.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    if (n < 0) return '-' + absN.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     return '0.00'
   }
   

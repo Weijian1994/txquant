@@ -11,6 +11,18 @@ logger = logging.getLogger(__name__)
 
 _alert_sent = False
 
+# 进程级别的全局内存缓存
+_global_memory_cache = {}
+_global_memory_cache_expiry = {}
+_global_memory_cache_access = {}
+_global_memory_cache_lock = threading.Lock()
+
+# 文件缓存路径
+import os
+_FILE_CACHE_PATH = "d:\\txquant\\backend\\file_cache"
+# 确保文件缓存目录存在
+os.makedirs(_FILE_CACHE_PATH, exist_ok=True)
+
 
 class RedisCache:
     """Redis缓存管理类，支持Redis和内存缓存双模式
@@ -25,15 +37,21 @@ class RedisCache:
     def __init__(self):
         self.redis: Optional[redis.Redis] = None
         self.pool: Optional[ConnectionPool] = None
-        # 内存缓存作为降级方案
-        self._memory_cache: dict = {}
-        self._memory_cache_expiry: dict = {}
-        self._memory_cache_access: dict = {}  # LRU 访问时间
+        # 内存缓存作为降级方案（使用进程级别的全局内存缓存）
+        global _global_memory_cache, _global_memory_cache_expiry, _global_memory_cache_access
+        self._memory_cache = _global_memory_cache
+        self._memory_cache_expiry = _global_memory_cache_expiry
+        self._memory_cache_access = _global_memory_cache_access
         self._max_memory_cache_size = settings.max_memory_cache_size  # 最大缓存条目数
         self._initialized = False
         self._last_retry_time = 0
         self._retry_interval = settings.cache_retry_interval  # 失败后重试间隔
-        self._lock = threading.Lock()
+        self._lock = _global_memory_cache_lock
+        
+        # 确保文件缓存目录存在
+        global _FILE_CACHE_PATH
+        import os
+        os.makedirs(_FILE_CACHE_PATH, exist_ok=True)
     
     def init(self):
         """初始化Redis连接池，失败时使用内存缓存"""
@@ -86,7 +104,8 @@ class RedisCache:
                 logger.info("Using memory cache as fallback")
                 self.redis = None
                 self.pool = None
-                self._initialized = True # 标记已尝试初始化
+                # 标记为已初始化，这样下次调用 init 方法时不会再次尝试连接 Redis
+                self._initialized = True
                 
                 if not _alert_sent:
                     try:
@@ -177,6 +196,33 @@ class RedisCache:
             self._memory_cache_access[key] = time.time()
             return self._memory_cache.get(key)
         
+        # 尝试从文件缓存中获取数据
+        try:
+            import hashlib
+            # 生成文件名，避免文件名中包含特殊字符
+            file_name = hashlib.md5(key.encode()).hexdigest() + ".json"
+            file_path = os.path.join(_FILE_CACHE_PATH, file_name)
+            # 检查文件是否存在
+            if os.path.exists(file_path):
+                # 读取文件缓存
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                # 检查是否过期
+                if data.get("expire", 0) > time.time():
+                    # 将文件缓存中的数据添加到内存缓存中
+                    with self._lock:
+                        self._memory_cache[key] = data["value"]
+                        self._memory_cache_expiry[key] = data["expire"]
+                        self._memory_cache_access[key] = time.time()
+                    logger.debug(f"从文件缓存获取: {key}")
+                    return data["value"]
+                else:
+                    # 文件缓存已过期，删除文件
+                    os.remove(file_path)
+                    logger.debug(f"文件缓存已过期，删除: {key}")
+        except Exception as e:
+            logger.debug(f"从文件缓存获取失败: {e}")
+        
         return None
     
     def set(self, key: str, value: Any, expire: int = 3600) -> bool:
@@ -185,19 +231,40 @@ class RedisCache:
             self.init()
             
         # 先尝试Redis
+        redis_success = False
         if self.redis:
             try:
                 self.redis.setex(key, expire, json.dumps(value))
-                return True
+                redis_success = True
             except Exception as e:
                 logger.debug(f"设置Redis缓存失败: {e}")
         
+        # 无论Redis是否成功，都写入内存缓存和文件缓存，确保数据不丢失
         # 降级到内存缓存
         self._evict_lru_if_needed()
-        self._memory_cache[key] = value
-        self._memory_cache_expiry[key] = time.time() + expire
-        self._memory_cache_access[key] = time.time()
-        return True
+        with self._lock:
+            self._memory_cache[key] = value
+            self._memory_cache_expiry[key] = time.time() + expire
+            self._memory_cache_access[key] = time.time()
+        logger.debug(f"设置内存缓存: {key}")
+        
+        # 同时写入文件缓存，实现进程间共享
+        try:
+            import hashlib
+            # 生成文件名，避免文件名中包含特殊字符
+            file_name = hashlib.md5(key.encode()).hexdigest() + ".json"
+            file_path = os.path.join(_FILE_CACHE_PATH, file_name)
+            # 写入文件缓存
+            with open(file_path, 'w', encoding='utf-8') as f:
+                json.dump({
+                    "value": value,
+                    "expire": time.time() + expire
+                }, f)
+            logger.debug(f"设置文件缓存: {key}")
+        except Exception as e:
+            logger.debug(f"设置文件缓存失败: {e}")
+        
+        return redis_success
     
     def delete(self, key: str) -> bool:
         """删除缓存值"""

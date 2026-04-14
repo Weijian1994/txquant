@@ -120,88 +120,85 @@ class PriceServiceV2:
         
         try:
             while self._running:
+                logger.info("价格服务 V2 线程循环开始")
                 # 更新心跳，证明线程还在跑
                 cache.set("service:heartbeat:price", time.time(), expire=30)
                 
                 # 1. 检查市场状态
                 market_closed = TradingRules.is_market_closed()
+                logger.info(f"市场状态: {'收盘' if market_closed else '开盘'}")
                 
                 # 2. 检查持仓状态
                 self._check_should_run_sync()
+                logger.info(f"持仓状态: {self._has_positions}")
                 
                 # 3. 核心：优先执行数据库同步 (无论 TQSDK 是否连接)
                 # 这样即使 TQSDK 连不上，UI 至少能显示最后一次记录的价格，且公式是正确的
                 self._sync_to_db_if_needed_sync()
+                logger.info("数据库同步完成")
                 
                 # 4. 处理收盘逻辑
                 if market_closed:
-                    # 如果有持仓，我们依然希望运行价格处理，以获取 K 线兜底价格（解决休市期间价格不准的问题）
-                    if self._has_positions:
-                        if not self._tqapi:
-                            self._init_tqsdk_sync()
-                        
-                        if self._tqapi:
-                            self._update_subscriptions_sync()
-                            # 即使在休市期间，也调用 wait_update 以确保 TQSDK 内部状态同步
-                            try:
-                                self._tqapi.wait_update(deadline=time.time() + 0.5)
-                                self._process_price_updates_sync()
-                            except Exception:
-                                pass
-                        
-                        # 优化休市期间的睡眠时间
-                        from datetime import datetime, time as Time
-                        now_dt = datetime.now()
-                        weekday = now_dt.weekday()
-                        now_time = now_dt.time()
-                        
-                        # 默认休市更新间隔
-                        sleep_time = 60 # 默认 1 分钟
-                        
-                        # 深夜或周末进入“深睡”模式，10分钟更新一次
-                        if weekday >= 5 or (Time(3, 0) <= now_time <= Time(8, 30)):
-                            sleep_time = 600
-                            logger.info(f"市场处于深睡时段 (周末或深夜)，价格更新频率降低至 {sleep_time}s")
-                        # 午休或临近开盘，2分钟更新一次
-                        elif Time(11, 30) <= now_time <= Time(13, 0):
-                            sleep_time = 120
-                            logger.info(f"市场处于午休时段，价格更新频率降低至 {sleep_time}s")
-                        
-                        time.sleep(sleep_time)
-                    else:
-                        # 无持仓且收盘，彻底进入睡眠
-                        if self._tqapi:
-                            try: self._tqapi.close()
-                            except: pass
-                            self._tqapi = None
-                        
-                        from datetime import datetime
-                        if datetime.now().weekday() >= 5:
-                            time.sleep(1800) # 周末无持仓，30分钟检查一次
-                        else:
-                            time.sleep(300) # 平日收盘且无持仓，5分钟检查一次
+                    logger.info("处理收盘逻辑")
+                    # 无论是否有持仓，都启动 TQSDK 并更新价格数据
+                    if not self._tqapi:
+                        logger.info("初始化 TQSDK")
+                        self._init_tqsdk_sync()
+                    
+                    if self._tqapi:
+                        logger.info("更新订阅品种")
+                        self._update_subscriptions_sync()
+                        # 即使在休市期间，也调用 wait_update 以确保 TQSDK 内部状态同步
+                        try:
+                            logger.info("等待 TQSDK 更新")
+                            self._tqapi.wait_update(deadline=time.time() + 0.5)
+                            logger.info("处理价格更新")
+                            self._process_price_updates_sync()
+                        except Exception as e:
+                            logger.error(f"TQSDK 等待更新失败: {e}")
+                    
+                    # 优化休市期间的睡眠时间
+                    from datetime import datetime, time as Time
+                    now_dt = datetime.now()
+                    weekday = now_dt.weekday()
+                    now_time = now_dt.time()
+                    
+                    # 默认休市更新间隔
+                    sleep_time = 10 # 默认 10 秒
+                    
+                    # 深夜或周末进入“深睡”模式，30秒更新一次
+                    if weekday >= 5 or (Time(3, 0) <= now_time <= Time(8, 30)):
+                        sleep_time = 30
+                        logger.info(f"市场处于深睡时段 (周末或深夜)，价格更新频率降低至 {sleep_time}s")
+                    # 午休或临近开盘，15秒更新一次
+                    elif Time(11, 30) <= now_time <= Time(13, 0):
+                        sleep_time = 15
+                        logger.info(f"市场处于午休时段，价格更新频率降低至 {sleep_time}s")
+                    
+                    logger.info(f"休市期间睡眠 {sleep_time} 秒")
+                    time.sleep(sleep_time)
                     continue
 
-                if not self._has_positions:
-                    # 交易时间内但无持仓
-                    time.sleep(5)
-                    continue
-                
-                # 5. 处理行情订阅 (仅在交易时间内且有持仓时)
+                # 无论是否有持仓，都启动 TQSDK 并更新价格数据
                 if not self._tqapi:
                     # 注意：_init_tqsdk_sync 内部有超时和重试逻辑，但依然可能阻塞几秒
+                    logger.info("初始化 TQSDK")
                     if not self._init_tqsdk_sync():
+                        logger.info("TQSDK 初始化失败，睡眠 5 秒")
                         time.sleep(5)
                         continue
                 
                 # 更新订阅品种
+                logger.info("更新订阅品种")
                 self._update_subscriptions_sync()
                 
                 # 等待行情更新（阻塞模式）
                 try:
                     if self._tqapi:
                         # 阻塞等待最多 1 秒
+                        logger.info("等待 TQSDK 更新")
                         self._tqapi.wait_update(deadline=time.time() + 1)
+                        logger.info("处理价格更新")
                         self._process_price_updates_sync()
                 except Exception as e:
                     logger.error(f"TQSDK 等待更新失败: {e}")
@@ -211,12 +208,17 @@ class PriceServiceV2:
                 try:
                     from app.services.data_consistency_service import get_data_consistency_service
                     consistency_service = get_data_consistency_service()
+                    logger.info("执行数据一致性检查")
                     consistency_service.check_data_consistency()
                 except Exception as e:
                     logger.error(f"执行数据一致性检查失败: {e}")
                 
+                logger.info("价格服务 V2 线程循环结束")
+
         except Exception as e:
             logger.error(f"价格服务 V2 线程运行错误: {e}")
+            import traceback
+            logger.error(f"价格服务 V2 线程运行错误堆栈: {traceback.format_exc()}")
 
     def _check_should_run_sync(self):
         """同步版检查是否应该运行"""
@@ -387,13 +389,20 @@ class PriceServiceV2:
             try:
                 positions = db.query(Position.symbol).all()
                 syms = [p.symbol for p in positions]
+                
+                # 如果没有持仓，添加一些默认品种
+                if not syms:
+                    syms = ["ag2608", "rb2605", "cu2608"]
+                    logger.info("无持仓，使用默认品种进行行情订阅")
+                
                 set_cache("position_symbols", syms)
                 return set(syms)
             finally:
                 db.close()
         except Exception as e:
             logger.error(f"获取订阅品种失败: {e}")
-            return set()
+            # 异常时返回默认品种
+            return {"ag2608", "rb2605", "cu2608"}
 
     def _is_market_open(self) -> bool:
         """判断当前是否处于交易时间"""
@@ -433,6 +442,8 @@ class PriceServiceV2:
         
         # 导入缓存工具
         from app.core.cache_utils import set_cache, delete_cache_with_dependencies, get_cache
+        # 显式声明 cache 为全局变量
+        global cache
         
         processed_count = 0
         success_count = 0
@@ -537,16 +548,19 @@ class PriceServiceV2:
                         logger.debug(f"从数据库获取价格失败 {symbol}: {e}")
 
                 # 7. 写入缓存并发布更新
+                logger.info(f"处理品种 {symbol} 的价格: {price}, 来源: {source}")
                 if price == price and price > 0:
                     try:
                         price_data = {"price": price, "open": open_price, "timestamp": time.time(), "source": source, "symbol": symbol, "market_open": market_open}
                         # 使用统一的缓存工具设置价格缓存
-                        set_cache("price", price_data, symbol=symbol)
+                        result1 = set_cache("price", price_data, symbol=symbol)
+                        logger.info(f"设置缓存 {symbol} 结果: {result1}")
                         
                         # 同时存一份简洁代码的 Key，确保兼容性
                         symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
                         if symbol_code != symbol:
-                            set_cache("price", price_data, symbol=symbol_code)
+                            result2 = set_cache("price", price_data, symbol=symbol_code)
+                            logger.info(f"设置缓存 {symbol_code} 结果: {result2}")
                             
                         # 使依赖于价格的缓存失效
                         delete_cache_with_dependencies("price", symbol=symbol)
@@ -555,7 +569,7 @@ class PriceServiceV2:
                             
                         cache.publish("price:updates", price_data)
                         success_count += 1
-                        logger.debug(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
+                        logger.info(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
                     except Exception as e:
                         logger.error(f"写入缓存或发布更新失败 {symbol}: {e}")
                 else:

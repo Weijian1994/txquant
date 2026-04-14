@@ -311,8 +311,8 @@ async function onDownloadCsv() {
         <span>最大回撤: {{ ((result.stats.max_drawdown as number) * 100).toFixed(1) }}%</span>
       </div>
       <div v-if="result.stats" style="display: flex; justify-content: space-between; margin-bottom:12px;">
-        <span>平均盈利: <span class="profit-positive">¥{{ (result.stats.avg_win as number).toFixed(2) }}</span></span>
-        <span>平均亏损: <span class="profit-negative">¥{{ (result.stats.avg_loss as number).toFixed(2) }}</span></span>
+        <span>平均盈利: <span class="profit-positive">¥{{ (result.stats.avg_win as number).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span></span>
+        <span>平均亏损: <span class="profit-negative">¥{{ (result.stats.avg_loss as number).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }}</span></span>
       </div>
       <div v-if="result.stats" style="margin-bottom:12px;">
         <span>盈亏比: {{ (result.stats.profit_factor as number).toFixed(2) }}</span>

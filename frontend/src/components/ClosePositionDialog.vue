@@ -152,7 +152,7 @@ function onConfirm() {
 }
 
 function formatCurrency(val: number) {
-  return `¥${val.toFixed(2)}`
+  return `¥${val.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 function formatPnl(val: number, percent: number) {

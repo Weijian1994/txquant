@@ -58,8 +58,9 @@ const emit = defineEmits<{
 
 // 提取公共函数处理盈亏值的格式化
 function getPnlDisplay(n: number) {
-  if (n > 0) return { text: '+' + n.toFixed(2), class: 'profit-positive' }
-  if (n < 0) return { text: n.toFixed(2), class: 'profit-negative' }
+  const absN = Math.abs(n)
+  if (n > 0) return { text: '+' + absN.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), class: 'profit-positive' }
+  if (n < 0) return { text: '-' + absN.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), class: 'profit-negative' }
   return { text: '0.00', class: 'profit-neutral' }
 }
 

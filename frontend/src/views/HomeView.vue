@@ -84,9 +84,9 @@ const modeTags = ref<Array<{ label: string; type: 'sim' | 'live' }>>([])
 function formatFee(fee: number): string {
   const absFee = Math.abs(fee)
   if (absFee >= 10000) {
-    return '¥' + (absFee / 10000).toFixed(2) + '万'
+    return '¥' + (absFee / 10000).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '万'
   }
-  return '¥' + absFee.toFixed(2)
+  return '¥' + absFee.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 /**
@@ -251,7 +251,7 @@ const positionData = computed(() => {
 
     return {
       ...pos,
-      pnlText: typeof pnl === 'number' ? (pnl >= 0 ? `+${pnl.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}` : String(pnl.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','))) : '',
+      pnlText: typeof pnl === 'number' ? formatPL(pnl) : '',
       pnlClass: typeof pnl === 'number' ? (pnl >= 0 ? 'profit-positive' : 'profit-negative') : '',
       pnlPercentText
     }
@@ -755,9 +755,8 @@ function formatTime(date: Date) {
                         :class="{
                           'critical': pos.delivery_info.should_close,
                           'warning': pos.delivery_info.is_warning && !pos.delivery_info.should_close
-                        }"
-                        :title="pos.delivery_info.close_reason || pos.delivery_info.adjust_reason || `交割月倒计时: ${pos.delivery_info.warning_days}天`">
-                    ⚠️
+                        }">
+                    ⚠️ {{ pos.delivery_info.close_reason || pos.delivery_info.adjust_reason || `交割月倒计时: ${pos.delivery_info.warning_days}天` }}
                   </span>
                   <span class="expand-icon" :class="{ 'rotated': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }">▼</span>
                 </div>
@@ -777,7 +776,7 @@ function formatTime(date: Date) {
                   <div class="data-grid">
                     <div class="data-item">
                       <div class="data-label">💰 开仓均价</div>
-                      <div class="data-value">{{ showAsset ? '¥' + (pos.entry_price ?? 0).toFixed(2) : '***' }}</div>
+                      <div class="data-value">{{ showAsset ? '¥' + (pos.entry_price ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '***' }}</div>
                     </div>
                     <div class="data-item">
                       <div class="data-label">📦 持仓数量</div>
@@ -785,7 +784,7 @@ function formatTime(date: Date) {
                     </div>
                     <div class="data-item">
                       <div class="data-label">📊 最新价</div>
-                      <div class="data-value">{{ showAsset ? '¥' + (pos.current_price ?? 0).toFixed(2) : '***' }}</div>
+                      <div class="data-value">{{ showAsset ? '¥' + (pos.current_price ?? 0).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '***' }}</div>
                     </div>
                     <div class="data-item">
                       <div class="data-label">💸 手续费</div>
@@ -1308,14 +1307,18 @@ function formatTime(date: Date) {
 
 /* 交割月提醒样式 */
 .delivery-warning {
-  font-size: 12px;
-  padding: 2px 6px;
-  border-radius: 6px;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 4px;
   font-weight: 600;
   flex-shrink: 0;
   margin-left: 4px;
   cursor: help;
   animation: pulse-warning 2s infinite;
+  line-height: 1.3;
+  max-width: 150px;
+  white-space: normal;
+  word-wrap: break-word;
 }
 
 .delivery-warning.critical {

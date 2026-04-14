@@ -16,7 +16,7 @@
       <div class="stat-divider"></div>
       <div class="stat-item">
         <div class="stat-value" :class="{ profit: statistics.totalProfit > 0, loss: statistics.totalProfit < 0 }">
-          {{ statistics.totalProfit > 0 ? '+' : '' }}{{ statistics.totalProfit }}
+          {{ statistics.totalProfitFormatted }}
         </div>
         <div class="stat-label">总盈亏</div>
       </div>
@@ -40,10 +40,13 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const statistics = computed(() => {
+  const totalProfit = props.totalProfit ?? 0
+  const absTotalProfit = Math.abs(totalProfit)
   return {
     totalTrades: props.totalTrades ?? 0,
     winRate: (props.winRate ?? 0).toFixed(2),
-    totalProfit: props.totalProfit ?? 0
+    totalProfit: totalProfit,
+    totalProfitFormatted: (totalProfit > 0 ? '+' : '') + absTotalProfit.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   }
 })
 </script>

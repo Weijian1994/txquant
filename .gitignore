@@ -117,3 +117,6 @@ redis/appendonly.aof
 # Old version files (deprecated)
 backend/app/services/price_service.py
 backend/app/api/ws.py
+
+# File cache (temporary)
+backend/file_cache/
