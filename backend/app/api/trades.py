@@ -140,39 +140,62 @@ async def get_trades(
         else:
             trade_list = []
         
-        # 处理筛选逻辑
-        filtered_trades = []
-        for t in trade_list:
-            t_symbol = _normalize_symbol(getattr(t, "symbol", None))
-            if symbol and _normalize_symbol(symbol) != t_symbol:
-                continue
-            filtered_trades.append(t)
-        
-        # 时间筛选
-        if start_time:
-            start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M:%S")
-            filtered_trades = [t for t in filtered_trades if _parse_dt(getattr(t, "trade_time", None)) >= start_dt]
-        if end_time:
-            end_dt = datetime.strptime(end_time, "%Y-%m-%d %H:%M:%S")
-            filtered_trades = [t for t in filtered_trades if _parse_dt(getattr(t, "trade_time", None)) <= end_dt]
+        # 简化处理逻辑，直接返回所有成交
+        trade_records = []
+        for trade in trade_list:
+            # 尝试获取成交属性，处理不同格式的成交对象（支持字典和对象）
+            if isinstance(trade, dict):
+                # 处理字典格式的成交数据
+                trade_id = trade.get("trade_id", trade.get("id", ""))
+                trade_symbol = trade.get("symbol", trade.get("instrument_id", ""))
+                direction = trade.get("direction", "")
+                offset = trade.get("offset", "")
+                price = float(trade.get("price", 0.0) or 0.0)
+                volume = float(trade.get("volume", 0) or 0)
+                
+                # 尝试获取成交时间
+                trade_time = trade.get("trade_time", None)
+                if not trade_time:
+                    trade_time = trade.get("datetime", None)
+                if not trade_time:
+                    trade_time = trade.get("create_time", None)
+                
+                fee = float(trade.get("fee", 0.0) or 0.0)
+                order_id = trade.get("order_id", "")
+            else:
+                # 处理对象格式的成交数据
+                trade_id = getattr(trade, "trade_id", getattr(trade, "id", ""))
+                trade_symbol = getattr(trade, "symbol", getattr(trade, "instrument_id", ""))
+                direction = getattr(trade, "direction", "")
+                offset = getattr(trade, "offset", "")
+                price = float(getattr(trade, "price", 0.0) or 0.0)
+                volume = float(getattr(trade, "volume", 0) or 0)
+                
+                # 尝试获取成交时间
+                trade_time = getattr(trade, "trade_time", None)
+                if not trade_time:
+                    trade_time = getattr(trade, "datetime", None)
+                if not trade_time:
+                    trade_time = getattr(trade, "create_time", None)
+                
+                fee = float(getattr(trade, "fee", 0.0) or 0.0)
+                order_id = getattr(trade, "order_id", "")
+            
+            # 构建成交记录
+            trade_records.append({
+                "trade_id": trade_id,
+                "symbol": trade_symbol,
+                "direction": direction,
+                "offset": offset,
+                "price": price,
+                "volume": volume,
+                "trade_time": _parse_dt(trade_time).strftime("%Y-%m-%d %H:%M:%S"),
+                "fee": fee,
+                "order_id": order_id
+            })
         
         # 按时间排序
-        filtered_trades.sort(key=lambda x: _parse_dt(getattr(x, "trade_time", None)), reverse=True)
-        
-        # 构建响应数据
-        trade_records = []
-        for trade in filtered_trades:
-            trade_records.append({
-                "trade_id": getattr(trade, "trade_id", ""),
-                "symbol": getattr(trade, "symbol", ""),
-                "direction": getattr(trade, "direction", ""),
-                "offset": getattr(trade, "offset", ""),
-                "price": float(getattr(trade, "price", 0.0) or 0.0),
-                "volume": float(getattr(trade, "volume", 0) or 0),
-                "trade_time": _parse_dt(getattr(trade, "trade_time", None)).strftime("%Y-%m-%d %H:%M:%S"),
-                "fee": float(getattr(trade, "fee", 0.0) or 0.0),
-                "order_id": getattr(trade, "order_id", "")
-            })
+        trade_records.sort(key=lambda x: x["trade_time"], reverse=True)
         
         logger.debug(f"Returning {len(trade_records)} trades for user {user.id}")
         

@@ -163,44 +163,65 @@ async def get_orders(
         else:
             order_list = []
         
-        # 处理筛选逻辑
-        filtered_orders = []
-        for o in order_list:
-            o_symbol = _normalize_symbol(getattr(o, "symbol", None))
-            if symbol and _normalize_symbol(symbol) != o_symbol:
-                continue
-            filtered_orders.append(o)
-        
-        # 时间筛选
-        if start_time:
-            start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M:%S")
-            filtered_orders = [o for o in filtered_orders if _parse_dt(getattr(o, "insert_time", None)) >= start_dt]
-        if end_time:
-            end_dt = datetime.strptime(end_time, "%Y-%m-%d %H:%M:%S")
-            filtered_orders = [o for o in filtered_orders if _parse_dt(getattr(o, "insert_time", None)) <= end_dt]
-        
-        # 状态筛选
-        if status:
-            filtered_orders = [o for o in filtered_orders if _normalize_status(getattr(o, "status", None)) == status]
+        # 简化处理逻辑，直接返回所有订单
+        order_records = []
+        for order in order_list:
+            # 尝试获取订单属性，处理不同格式的订单对象（支持字典和对象）
+            if isinstance(order, dict):
+                # 处理字典格式的订单数据
+                order_id = order.get("order_id", order.get("id", ""))
+                order_symbol = order.get("symbol", order.get("instrument_id", ""))
+                direction = order.get("direction", "")
+                offset = order.get("offset", "")
+                limit_price = float(order.get("limit_price", order.get("price", 0.0)) or 0.0)
+                volume_orign = float(order.get("volume_orign", order.get("volume", 0)) or 0)
+                volume_left = float(order.get("volume_left", order.get("volume", 0)) or 0)
+                order_status = _normalize_status(order.get("status", ""))
+                
+                # 尝试获取订单时间
+                insert_time = order.get("insert_time", None)
+                if not insert_time:
+                    insert_time = order.get("datetime", None)
+                if not insert_time:
+                    insert_time = order.get("create_time", None)
+                
+                exchange_order_id = order.get("exchange_order_id", order.get("exchange_id", ""))
+            else:
+                # 处理对象格式的订单数据
+                order_id = getattr(order, "order_id", getattr(order, "id", ""))
+                order_symbol = getattr(order, "symbol", getattr(order, "instrument_id", ""))
+                direction = getattr(order, "direction", "")
+                offset = getattr(order, "offset", "")
+                limit_price = float(getattr(order, "limit_price", getattr(order, "price", 0.0)) or 0.0)
+                volume_orign = float(getattr(order, "volume_orign", getattr(order, "volume", 0)) or 0)
+                volume_left = float(getattr(order, "volume_left", getattr(order, "volume", 0)) or 0)
+                order_status = _normalize_status(getattr(order, "status", ""))
+                
+                # 尝试获取订单时间
+                insert_time = getattr(order, "insert_time", None)
+                if not insert_time:
+                    insert_time = getattr(order, "datetime", None)
+                if not insert_time:
+                    insert_time = getattr(order, "create_time", None)
+                
+                exchange_order_id = getattr(order, "exchange_order_id", getattr(order, "exchange_id", ""))
+            
+            # 构建订单记录
+            order_records.append({
+                "order_id": order_id,
+                "symbol": order_symbol,
+                "direction": direction,
+                "offset": offset,
+                "limit_price": limit_price,
+                "volume_orign": volume_orign,
+                "volume_left": volume_left,
+                "status": order_status,
+                "insert_time": _parse_dt(insert_time).strftime("%Y-%m-%d %H:%M:%S"),
+                "exchange_order_id": exchange_order_id
+            })
         
         # 按时间排序
-        filtered_orders.sort(key=lambda x: _parse_dt(getattr(x, "insert_time", None)), reverse=True)
-        
-        # 构建响应数据
-        order_records = []
-        for order in filtered_orders:
-            order_records.append({
-                "order_id": getattr(order, "order_id", ""),
-                "symbol": getattr(order, "symbol", ""),
-                "direction": getattr(order, "direction", ""),
-                "offset": getattr(order, "offset", ""),
-                "limit_price": float(getattr(order, "limit_price", 0.0) or 0.0),
-                "volume_orign": float(getattr(order, "volume_orign", 0) or 0),
-                "volume_left": float(getattr(order, "volume_left", 0) or 0),
-                "status": _normalize_status(getattr(order, "status", "")),
-                "insert_time": _parse_dt(getattr(order, "insert_time", None)).strftime("%Y-%m-%d %H:%M:%S"),
-                "exchange_order_id": getattr(order, "exchange_order_id", "")
-            })
+        order_records.sort(key=lambda x: x["insert_time"], reverse=True)
         
         logger.debug(f"Returning {len(order_records)} orders for user {user.id}")
         

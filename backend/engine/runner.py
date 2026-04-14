@@ -34,7 +34,8 @@ from app.models.account import Account, FutureAccount
 from app.models.user import User
 from app.core.security import get_password_hash
 from app.core.encrypt import decrypt_account_password
-from executor import get_future_executor, get_stock_executor
+from executor.future_executor import get_executor as get_future_executor
+from executor.stock_executor import get_stock_executor
 
 # 导入策略核心
 from strategy import TradingSystem
@@ -197,10 +198,12 @@ def execute_strategy_with_trading_system(
             return None
         
         # 获取K线数据 - 使用TQSDK格式的合约代码，改为5分钟周期
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=120)
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=50)
         
-        if len(klines) < 120:
-            logger.warning(f"K线数据不足: {symbol}")
+        logger.info(f"获取K线数据: {symbol}, 数量: {len(klines)}")
+        
+        if len(klines) < 50:
+            logger.warning(f"K线数据不足: {symbol}, 当前数量: {len(klines)}, 需要: 50")
             return None
         
         # 转换为 DataFrame
@@ -235,6 +238,7 @@ def execute_strategy_with_trading_system(
         logger.info(f"风险配置 - 止盈: {symbol_risk_config.get('take_profit')}%, 止损: {symbol_risk_config.get('stop_loss')}%")
         
         # 执行策略，传递品种系数和风险配置
+        logger.info(f"开始执行策略: {symbol}")
         signals = system.execute_strategy(
             symbol, 
             df, 
@@ -244,11 +248,17 @@ def execute_strategy_with_trading_system(
             symbol_risk_config=symbol_risk_config
         )
         
+        logger.info(f"策略执行完成: {symbol}, 生成信号数量: {len(signals) if signals else 0}")
+        
         # 执行交易信号
         if signals:
             logger.info(f"执行 {len(signals)} 个交易信号")
             positions = executor.get_positions()
-            has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
+            # 检查是否有持仓，TQSDK的Position对象使用pos_long和pos_short属性
+            has_position = tqsdk_symbol in positions
+            if has_position:
+                pos = positions[tqsdk_symbol]
+                has_position = getattr(pos, 'pos_long', 0) > 0 or getattr(pos, 'pos_short', 0) > 0
             
             # 一次性获取风控管理器和风控配置
             risk_manager = get_risk_manager()
@@ -280,7 +290,18 @@ def execute_strategy_with_trading_system(
                 else:
                     # 如果已有持仓，根据信号方向决定是平仓还是反手
                     current_pos = positions[tqsdk_symbol]
-                    if current_pos.direction == direction:
+                    # 检查当前持仓方向，TQSDK的Position对象使用pos_long和pos_short属性
+                    has_long_pos = getattr(current_pos, 'pos_long', 0) > 0
+                    has_short_pos = getattr(current_pos, 'pos_short', 0) > 0
+                    
+                    # 确定当前持仓方向
+                    current_direction = None
+                    if has_long_pos:
+                        current_direction = "BUY"
+                    elif has_short_pos:
+                        current_direction = "SELL"
+                    
+                    if current_direction == direction:
                         # 同方向，继续开仓
                         offset = "OPEN"
                     else:
@@ -492,7 +513,11 @@ def execute_strategy_ma_fallback(
             logger.error(f"缓存 MA Diff 失败: {e}")
         
         positions = executor.get_positions()
-        has_position = tqsdk_symbol in positions and positions[tqsdk_symbol].volume > 0
+        # 检查是否有持仓，TQSDK的Position对象使用pos_long和pos_short属性
+        has_position = tqsdk_symbol in positions
+        if has_position:
+            pos = positions[tqsdk_symbol]
+            has_position = getattr(pos, 'pos_long', 0) > 0 or getattr(pos, 'pos_short', 0) > 0
         
         current_fast = klines['fast_ma'].iloc[-1]
         current_slow = klines['slow_ma'].iloc[-1]
@@ -511,11 +536,11 @@ def execute_strategy_ma_fallback(
         elif current_fast < current_slow:
             if has_position:
                 pos = positions[tqsdk_symbol]
-                # 仅当持有多头时才平仓
-                if pos.direction == "BUY":
+                # 仅当持有多头时才平仓，TQSDK的Position对象使用pos_long属性
+                if getattr(pos, 'pos_long', 0) > 0:
                     direction = "SELL"
                     offset = "CLOSE"
-                    volume = pos.volume
+                    volume = getattr(pos, 'pos_long', 0)
                     logger.info(f"状态信号: {symbol}, 平仓 ({fast_period}/{slow_period})")
         
         if direction and offset:
@@ -680,9 +705,8 @@ def main():
         logger.warning("TQSDK 未安装")
     
     # 初始化执行器 - 分别为实盘和模拟盘创建独立的执行器实例
-    # 使用 new_instance=True 确保 sim 和 real 是不同的 TqApi 连接
-    future_executor_sim = get_future_executor(new_instance=True)
-    future_executor_real = get_future_executor(new_instance=True)
+    future_executor_sim = get_future_executor()
+    future_executor_real = get_future_executor()
     stock_executor = get_stock_executor()
     
     # 标记执行器是否已连接
