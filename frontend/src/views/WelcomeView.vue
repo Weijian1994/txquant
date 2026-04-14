@@ -1,50 +1,115 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed } from 'vue'
 
 const router = useRouter()
 const isLoaded = ref(false)
-// 禁用安装提示功能，因为系统只有一人使用
-const showInstallPrompt = ref(false)
-let deferredPrompt = null
 
-function enterSystem() {
-  router.push('/login')
+// 骰子相关状态
+const diceRolling = ref(false)
+const diceResult = ref(1)
+const diceRotationX = ref(0)
+const diceRotationY = ref(0)
+
+// 计算骰子的最终旋转角度
+const diceStyle = computed(() => {
+  return {
+    transform: `rotateX(${diceRotationX.value}deg) rotateY(${diceRotationY.value}deg) scale(1)`
+  }
+})
+
+// 生成随机的骰子点数
+function generateRandomDice() {
+  return Math.floor(Math.random() * 6) + 1
 }
 
-function installApp() {
-  if (deferredPrompt) {
-    try {
-      deferredPrompt.prompt()
-      deferredPrompt.userChoice.then((choiceResult) => {
-        if (choiceResult.outcome === 'accepted') {
-          console.log('用户接受了安装提示')
-          // 可以在这里添加安装成功的反馈
-        } else {
-          console.log('用户拒绝了安装提示')
-        }
-        deferredPrompt = null
-        showInstallPrompt.value = false
-      })
-    } catch (error) {
-      console.error('安装提示失败:', error)
-      // 可以在这里添加错误反馈
-      showInstallPrompt.value = false
-    }
+// 根据点数计算旋转角度
+function calculateRotationForDice(value: number) {
+  switch (value) {
+    case 1:
+      return { x: 0, y: 0 }
+    case 2:
+      return { x: 90, y: 0 }
+    case 3:
+      return { x: 0, y: 90 }
+    case 4:
+      return { x: 0, y: -90 }
+    case 5:
+      return { x: -90, y: 0 }
+    case 6:
+      return { x: 180, y: 0 }
+    default:
+      return { x: 0, y: 0 }
   }
 }
 
-function dismissInstallPrompt() {
-  showInstallPrompt.value = false
-  localStorage.setItem('dismissedInstallPrompt', 'true')
+// 摇骰子动画
+function rollDice() {
+  diceRolling.value = true
+  
+  // 生成随机点数
+  const result = generateRandomDice()
+  diceResult.value = result
+  
+  // 计算最终旋转角度
+  const { x, y } = calculateRotationForDice(result)
+  
+  // 先进行随机旋转，模拟摇骰子的过程
+  let currentX = diceRotationX.value
+  let currentY = diceRotationY.value
+  
+  // 动画持续时间（毫秒）
+  const duration = 2000
+  const startTime = Date.now()
+  
+  function animate() {
+    const elapsed = Date.now() - startTime
+    const progress = Math.min(elapsed / duration, 1)
+    
+    // 前80%的时间随机旋转
+    if (progress < 0.8) {
+      currentX += (Math.random() - 0.5) * 120
+      currentY += (Math.random() - 0.5) * 120
+      diceRotationX.value = currentX
+      diceRotationY.value = currentY
+      requestAnimationFrame(animate)
+    } 
+    // 最后20%的时间平滑过渡到目标角度
+    else {
+      const remaining = 1 - progress
+      diceRotationX.value = currentX + (x - currentX) * (1 - remaining)
+      diceRotationY.value = currentY + (y - currentY) * (1 - remaining)
+      
+      if (progress < 1) {
+        requestAnimationFrame(animate)
+      } else {
+        diceRolling.value = false
+      }
+    }
+  }
+  
+  animate()
+}
+
+function enterSystem() {
+  router.push('/login')
 }
 
 onMounted(() => {
   // 立即显示内容，减少延迟
   isLoaded.value = true
   
-  // 禁用安装提示功能，因为系统只有一人使用
-  // 不再监听PWA安装事件
+  // 页面加载后自动摇一次骰子
+  setTimeout(() => {
+    rollDice()
+  }, 500)
+  
+  // 每隔6秒自动摇一次骰子
+  setInterval(() => {
+    if (!diceRolling.value) {
+      rollDice()
+    }
+  }, 6000)
 })
 </script>
 
@@ -55,7 +120,7 @@ onMounted(() => {
         <div class="welcome-header">
           <div class="welcome-logo" aria-hidden="true">
             <!-- 经典风格骰子 -->
-            <div class="dice classic-dice">
+            <div class="dice classic-dice" :style="diceStyle">
               <div class="dice-face front">
                 <div class="dot center"></div>
               </div>
@@ -95,8 +160,6 @@ onMounted(() => {
           进入系统
         </button>
       </div>
-      
-      <!-- 安装提示功能已禁用，因为系统只有一人使用 -->
     </div>
   </div>
 </template>
@@ -166,7 +229,7 @@ onMounted(() => {
   height: 64px;
   position: relative;
   transform-style: preserve-3d;
-  animation: roll 4s ease-in-out infinite;
+  transition: transform 0.1s ease-out;
 }
 
 .dice-face {
@@ -178,8 +241,9 @@ onMounted(() => {
   justify-content: center;
   align-items: center;
   background-color: white;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  border: 1px solid #ddd;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+  backface-visibility: hidden;
+  transform: translateZ(0);
 }
 
 .dot {
@@ -234,41 +298,34 @@ onMounted(() => {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
 }
 
-/* 骰子滚动动画 - 温润如玉效果 */
-@keyframes roll {
-  0%, 100% { transform: rotateX(0deg) rotateY(0deg) scale(1); }
-  25% { transform: rotateX(180deg) rotateY(90deg) scale(1.02); }
-  50% { transform: rotateX(360deg) rotateY(180deg) scale(1); }
-  75% { transform: rotateX(180deg) rotateY(270deg) scale(1.02); }
-}
-
 /* 骰子悬停效果 */
 .dice:hover {
-  animation-duration: 2s;
-  animation-timing-function: ease-in-out;
-  transform: scale(1.05);
+  transform: scale(1.05) rotateX(10deg) rotateY(10deg);
   transition: transform 0.3s ease;
 }
 
 /* 响应式调整 */
 @media screen and (max-width: 390px) {
   .dice {
-    width: 56px;
-    height: 56px;
+    width: 64px;
+    height: 64px;
   }
   
   .dice-face {
-    width: 56px;
-    height: 56px;
+    width: 64px;
+    height: 64px;
     border-radius: 10px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+    backface-visibility: hidden;
+    transform: translateZ(0);
   }
   
-  .front { transform: rotateY(0deg) translateZ(28px); }
-  .back { transform: rotateY(180deg) translateZ(28px); }
-  .right { transform: rotateY(90deg) translateZ(28px); }
-  .left { transform: rotateY(-90deg) translateZ(28px); }
-  .top { transform: rotateX(90deg) translateZ(28px); }
-  .bottom { transform: rotateX(-90deg) translateZ(28px); }
+  .front { transform: rotateY(0deg) translateZ(32px); }
+  .back { transform: rotateY(180deg) translateZ(32px); }
+  .right { transform: rotateY(90deg) translateZ(32px); }
+  .left { transform: rotateY(-90deg) translateZ(32px); }
+  .top { transform: rotateX(90deg) translateZ(32px); }
+  .bottom { transform: rotateX(-90deg) translateZ(32px); }
   
   .dot {
     width: 10px;
@@ -416,5 +473,5 @@ onMounted(() => {
   }
 }
 
-/* 安装提示功能已禁用，相关样式已移除 */
+
 </style>
