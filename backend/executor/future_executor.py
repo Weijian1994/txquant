@@ -285,15 +285,25 @@ class FutureExecutor:
                 logger.warning(f"TQSDK返回的持仓格式是Entity: {type(positions)}")
                 # 创建一个空字典
                 positions_dict = {}
-                # 检查Entity对象是否有持仓数据
-                if hasattr(positions, '__dict__'):
-                    # 尝试获取持仓数据
-                    for key, value in positions.__dict__.items():
-                        # 跳过私有属性
-                        if not key.startswith('_'):
-                            # 检查value是否是持仓对象
-                            if hasattr(value, 'pos_long') or hasattr(value, 'pos_short'):
-                                positions_dict[key] = value
+                # 尝试使用TQSDK的方法获取持仓数据
+                try:
+                    # 遍历Entity对象中的所有合约
+                    for symbol in positions:
+                        pos = positions[symbol]
+                        # 检查是否是持仓对象
+                        if hasattr(pos, 'pos_long') or hasattr(pos, 'pos_short'):
+                            positions_dict[symbol] = pos
+                except Exception as e:
+                    logger.error(f"遍历TQSDK持仓失败: {e}")
+                    # 回退到使用__dict__的方式
+                    if hasattr(positions, '__dict__'):
+                        # 尝试获取持仓数据
+                        for key, value in positions.__dict__.items():
+                            # 跳过私有属性
+                            if not key.startswith('_'):
+                                # 检查value是否是持仓对象
+                                if hasattr(value, 'pos_long') or hasattr(value, 'pos_short'):
+                                    positions_dict[key] = value
                 logger.info(f"获取到 {len(positions_dict)} 个持仓")
                 return positions_dict
         except Exception as e:

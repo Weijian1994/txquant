@@ -2118,7 +2118,7 @@ select {
     height: auto;
     margin: 0 -12px;
     padding: 0 12px;
-    padding-bottom: 20px;
+    /* padding-bottom: 20px; */
   }
   
   .carousel-page {

@@ -676,9 +676,9 @@ function formatTime(date: Date) {
     </div>
     <AssetDisplay
       :total-asset="totalAsset"
-      :today-pnl="todayPnl.value"
-      :realized-pnl="realizedPnl.value"
-      :floating-pnl="floatingPnl.value"
+      :today-pnl="todayPnl"
+      :realized-pnl="realizedPnl"
+      :floating-pnl="floatingPnl"
       :is-trading-time="isTradingTime"
       :show-asset="showAsset"
       @toggle-asset="toggleAssetVisibility"

@@ -5,6 +5,7 @@ from sqlalchemy import func
 from app.db import get_db
 from app.models.user import User
 from app.models.account import FutureAccount, FutureMode, StockAccount, StockMode, Account
+from app.models.position import Position
 from app.schemas.common import ApiResponse
 from app.schemas.account import FutureAccountPutRequest, FutureAccountTestRequest, StockAccountPutRequest, StockAccountTestRequest
 from app.core.deps import get_current_user
@@ -53,8 +54,35 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     total_floating_pnl_today = 0.0
     
     # 从PriceServiceV2获取价格数据
-    # 从Redis获取持仓数据
-    positions_data = cache.hgetall(get_cache_key("positions", user_id=user.id))
+    # 从数据库获取持仓
+    db_positions = db.query(Position).filter(Position.user_id == user.id).all()
+    
+    # 尝试从TQSDK获取持仓
+    tq_positions = {}
+    if EXECUTOR_AVAILABLE and get_executor:
+        try:
+            executor = get_executor()
+            if executor:
+                # 检查执行器是否连接，如果没有连接，尝试连接
+                if not executor.connected:
+                    logger.info("执行器未连接，尝试连接...")
+                    # 使用配置文件中的账号和密码连接
+                    from app.config import settings
+                    connected = executor.connect(
+                        account_id=settings.future_sim_account_id,
+                        password=settings.future_sim_password,
+                        is_sim=True
+                    )
+                    if not connected:
+                        logger.error("执行器连接失败")
+                    else:
+                        logger.info("执行器连接成功")
+                
+                # 获取持仓
+                if executor.connected:
+                    tq_positions = executor.get_positions()
+        except Exception as e:
+            logger.warning(f"从TQSDK获取持仓失败: {e}")
     
     from app.services.trading_rules import TradingRules
     from datetime import datetime
@@ -63,8 +91,41 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 检查是否是交易时间
     is_trading_time = not TradingRules.is_market_closed()
     
-    # 处理持仓数据
-    if positions_data:
+    # 处理数据库持仓
+    for r in db_positions:
+        r_symbol = r.symbol or ""
+        # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
+        symbol = r_symbol.split('.')[1] if '.' in r_symbol else r_symbol
+        # 统一方向字符串
+        direction = r.direction.value if hasattr(r.direction, 'value') else str(r.direction)
+        if direction not in ['long', 'short']:
+            direction = 'long'
+        
+        # 获取实时行情和乘数
+        multiplier = TradingRules.get_multiplier(symbol)
+        price_data = get_cache("price", symbol=r_symbol) or get_cache("price", symbol=symbol)
+        current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else (r.current_price or 0.0)
+        
+        # 使用实际成交价格（如果存在），否则使用下单价格
+        actual_entry_price = getattr(r, 'actual_entry_price', r.entry_price) if getattr(r, 'actual_entry_price', r.entry_price) is not None else r.entry_price
+        
+        # 计算开仓手续费 (基于名义价值)
+        open_fee = TradingRules.calculate_fee(symbol, r.volume, actual_entry_price or 0.0, is_open=True)
+        
+        # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+        raw_pnl = 0.0
+        if actual_entry_price and current_price:
+            if direction == "long":
+                raw_pnl = (current_price - actual_entry_price) * r.volume * multiplier
+            else:
+                raw_pnl = (actual_entry_price - current_price) * r.volume * multiplier
+        
+        net_unrealized_pnl = raw_pnl - open_fee
+        total_floating_pnl_asset += net_unrealized_pnl
+        total_floating_pnl_today += net_unrealized_pnl
+    
+    # 处理TQSDK持仓数据
+    if tq_positions:
         def _valid_price(v):
             try:
                 fv = float(v)
@@ -74,43 +135,88 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 pass
             return None
 
-        for pos_id, pos_data in positions_data.items():
-            if isinstance(pos_data, dict):
-                symbol = pos_data.get("symbol", "")
-                volume = pos_data.get("volume", 0)
-                direction = pos_data.get("direction", "long")
-                entry_price = pos_data.get("entry_price", 0)
-                actual_entry_price = pos_data.get("actual_entry_price", 0)
-                current_price = pos_data.get("current_price", entry_price)
+        for symbol, pos in tq_positions.items():
+            # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
+            tq_symbol = symbol.split('.')[1] if '.' in symbol else symbol
+            
+            # 处理多头持仓
+            pos_long = getattr(pos, 'pos_long', 0)
+            if pos_long > 0:
+                direction = "long"
+                # 获取实时行情和乘数
+                multiplier = TradingRules.get_multiplier(tq_symbol)
+                price_data = get_cache("price", symbol=symbol) or get_cache("price", symbol=tq_symbol)
+                # 获取当前价格
+                if hasattr(pos, 'last_price'):
+                    current_price = pos.last_price
+                else:
+                    current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else 0.0
+                
+                # 使用实际成交价格
+                if hasattr(pos, 'open_price_long'):
+                    actual_entry_price = pos.open_price_long
+                elif hasattr(pos, 'position_price'):
+                    actual_entry_price = pos.position_price
+                else:
+                    actual_entry_price = 0.0
+                
+                volume = pos_long
                 
                 if volume and volume > 0:
-                    price_data = get_cache("price", symbol=symbol)
-                    if not price_data and symbol and "." in symbol:
-                        price_data = get_cache("price", symbol=symbol.split(".")[-1])
-
-                    latest_price = _valid_price(price_data.get("price") if isinstance(price_data, dict) else None) if price_data else None
-                    open_price = _valid_price(price_data.get("open") if isinstance(price_data, dict) else None) if price_data else None
-
-                    current_f = _valid_price(latest_price) or _valid_price(current_price)
-                    entry_f = _valid_price(entry_price)
-                    actual_entry_f = _valid_price(actual_entry_price)
-                    cost_f = actual_entry_f or entry_f or (open_price if (open_price and is_trading_time) else None)
+                    current_f = _valid_price(current_price)
+                    cost_f = _valid_price(actual_entry_price)
 
                     if not current_f or not cost_f:
                         if is_trading_time:
                             logger.warning(f"today_pnl skipped: symbol={symbol}, volume={volume}, current={current_f}, cost={cost_f}")
                         continue
                     
-                    multiplier = TradingRules.get_multiplier(symbol)
-                    pnl = 0.0
-                    
-                    if direction == "long" or direction == 1:
-                        pnl = (current_f - cost_f) * volume * multiplier
-                    else:
-                        pnl = (cost_f - current_f) * volume * multiplier
+                    pnl = (current_f - cost_f) * volume * multiplier
                     
                     # 计算开仓手续费 (基于名义价值)
-                    open_fee = TradingRules.calculate_fee(symbol, volume, cost_f, is_open=True)
+                    open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                    
+                    # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+                    floating_pnl_for_asset = pnl - open_fee
+                    total_floating_pnl_asset += floating_pnl_for_asset
+                    total_floating_pnl_today += floating_pnl_for_asset
+            
+            # 处理空头持仓
+            pos_short = getattr(pos, 'pos_short', 0)
+            if pos_short > 0:
+                direction = "short"
+                # 获取实时行情和乘数
+                multiplier = TradingRules.get_multiplier(tq_symbol)
+                price_data = get_cache("price", symbol=symbol) or get_cache("price", symbol=tq_symbol)
+                # 获取当前价格
+                if hasattr(pos, 'last_price'):
+                    current_price = pos.last_price
+                else:
+                    current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else 0.0
+                
+                # 使用实际成交价格
+                if hasattr(pos, 'open_price_short'):
+                    actual_entry_price = pos.open_price_short
+                elif hasattr(pos, 'position_price'):
+                    actual_entry_price = pos.position_price
+                else:
+                    actual_entry_price = 0.0
+                
+                volume = pos_short
+                
+                if volume and volume > 0:
+                    current_f = _valid_price(current_price)
+                    cost_f = _valid_price(actual_entry_price)
+
+                    if not current_f or not cost_f:
+                        if is_trading_time:
+                            logger.warning(f"today_pnl skipped: symbol={symbol}, volume={volume}, current={current_f}, cost={cost_f}")
+                        continue
+                    
+                    pnl = (cost_f - current_f) * volume * multiplier
+                    
+                    # 计算开仓手续费 (基于名义价值)
+                    open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
                     
                     # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
                     floating_pnl_for_asset = pnl - open_fee

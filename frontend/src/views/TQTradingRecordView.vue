@@ -29,7 +29,7 @@ const ordersError = ref('')
 
 // 筛选条件
 const timeRange = ref('all')
-const status = ref('')
+const status = ref('ALIVE')
 
 // 分页数据
 const currentPage = ref(1)
@@ -61,6 +61,32 @@ const exportLoading = computed(() => loadingState.value.export)
 // 是否存在任何交易记录
 const hasAnyTrades = computed(() => statisticsData.value.totalTrades > 0)
 
+// 列表是否超出一屏
+const isListOverflow = ref(false)
+
+// 检查列表是否超出一屏
+function checkListOverflow() {
+  if (recordsListRef.value) {
+    const listHeight = recordsListRef.value.scrollHeight
+    const containerHeight = recordsListRef.value.clientHeight
+    isListOverflow.value = listHeight > containerHeight
+  }
+}
+
+// 监听数据变化，检查列表是否超出一屏
+watch([trades, orders], () => {
+  nextTick(() => {
+    checkListOverflow()
+  })
+}, { deep: true })
+
+// 监听标签页变化，检查列表是否超出一屏
+watch(activeTab, () => {
+  nextTick(() => {
+    checkListOverflow()
+  })
+})
+
 // 触摸事件状态
 const touchStartY = ref(0)
 const touchEndY = ref(0)
@@ -86,6 +112,84 @@ function formatDate(dateString: string): string {
   return dateString
 }
 
+// 处理品种名称，移除交易所前缀
+function formatSymbol(symbol: string): string {
+  // 移除常见的交易所前缀，如 SHFE., CZCE., DCE., INE.
+  return symbol.replace(/^(SHFE|CZCE|DCE|INE)\./, '')
+}
+
+// 检查订单是否可以撤单
+function canCancelOrder(status: string): boolean {
+  // 对状态为"ALIVE"的委托单显示并启用撤单功能（包括未成交和部分成交）
+  return status === 'ALIVE'
+}
+
+// 检查订单是否已成交
+function isOrderCompleted(status: string): boolean {
+  // 检查订单是否已成交
+  return status === 'FINISHED'
+}
+
+// 检查订单是否已撤单
+function isOrderCancelled(status: string, volumeLeft: number): boolean {
+  // 已撤单：status == "FINISHED" 且 volume_left > 0
+  return status === 'FINISHED' && volumeLeft > 0
+}
+
+// 检查订单是否全部成交
+function isOrderFullyExecuted(status: string, volumeLeft: number): boolean {
+  // 全部成交：status == "FINISHED" 且 volume_left == 0
+  return status === 'FINISHED' && volumeLeft === 0
+}
+
+// 检查订单是否部分成交
+function isOrderPartiallyExecuted(status: string, volumeLeft: number, volumeOrign: number): boolean {
+  // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+  return status === 'ALIVE' && volumeLeft > 0 && volumeLeft < volumeOrign
+}
+
+// 检查订单是否未成交
+function isOrderPending(status: string, volumeLeft: number, volumeOrign: number): boolean {
+  // 未成交：status == "ALIVE" 且 volume_left == 总报单手数
+  return status === 'ALIVE' && volumeLeft === volumeOrign
+}
+
+// 获取订单状态文本
+function getOrderStatusText(order: Order): string {
+  if (order.status === 'ALIVE') {
+    if (order.volume_left === order.volume_orign) {
+      return '未成交'
+    } else if (order.volume_left > 0 && order.volume_left < order.volume_orign) {
+      return '部分成交'
+    }
+  } else if (order.status === 'FINISHED') {
+    if (order.volume_left === 0) {
+      return '已成交'
+    } else if (order.volume_left > 0) {
+      return '已撤单'
+    }
+  }
+  return '未知状态'
+}
+
+// 获取订单状态CSS类
+function getOrderStatusClass(order: Order): string {
+  if (order.status === 'ALIVE') {
+    if (order.volume_left === order.volume_orign) {
+      return 'alive'
+    } else if (order.volume_left > 0 && order.volume_left < order.volume_orign) {
+      return 'partial'
+    }
+  } else if (order.status === 'FINISHED') {
+    if (order.volume_left === 0) {
+      return 'finished'
+    } else if (order.volume_left > 0) {
+      return 'cancelled'
+    }
+  }
+  return ''
+}
+
 // 检测是否为iPhone 13或类似屏幕尺寸
 const isIPhone13 = computed(() => {
   return window.innerWidth <= 390 && window.innerHeight <= 844
@@ -103,50 +207,148 @@ async function loadTrades(isRefresh = false, isLoadMore = false) {
   }
   
   try {
-    // 计算时间范围
-    let startTime: string | undefined
-    let endTime: string | undefined
-    const now = new Date()
-    
-    if (timeRange.value === 'today') {
-      startTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().replace('T', ' ').slice(0, 19)
-      endTime = now.toISOString().replace('T', ' ').slice(0, 19)
-    } else if (timeRange.value === 'week') {
-      startTime = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
-      endTime = now.toISOString().replace('T', ' ').slice(0, 19)
-    } else if (timeRange.value === 'month') {
-      startTime = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
-      endTime = now.toISOString().replace('T', ' ').slice(0, 19)
-    } else if (timeRange.value === 'all') {
-      startTime = undefined
-      endTime = undefined
-    }
-    
-    const response = await getTrades(startTime, endTime)
-    
-    // 检查响应数据是否存在
-    if (response.data && response.data.code === 0 && response.data.data) {
-      if (isLoadMore) {
-        // 加载更多时追加数据
-        trades.value = [...trades.value, ...(response.data.data.trades || [])]
-        currentPage.value++
-      } else {
-        // 刷新或初始加载时替换数据
-        trades.value = response.data.data.trades || []
-        currentPage.value = 1
+    // 在开发环境下使用模拟数据
+    if (import.meta.env.DEV) {
+      // 模拟数据
+      const mockData = {
+        data: {
+          code: 0,
+          data: {
+            trades: [
+              {
+                trade_id: 'trade_1',
+                symbol: 'SHFE.cu2608',
+                direction: 'BUY',
+                offset: 'OPEN',
+                price: 100870,
+                volume: 1,
+                trade_time: '2026-04-14 10:00:00',
+                fee: 12.5,
+                order_id: 'order_1'
+              },
+              {
+                trade_id: 'trade_2',
+                symbol: 'DCE.rb2605',
+                direction: 'BUY',
+                offset: 'OPEN',
+                price: 3800,
+                volume: 1,
+                trade_time: '2026-04-14 10:05:00',
+                fee: 5,
+                order_id: 'order_2'
+              },
+              {
+                trade_id: 'trade_3',
+                symbol: 'SHFE.au2606',
+                direction: 'SELL',
+                offset: 'CLOSE',
+                price: 45000,
+                volume: 1,
+                trade_time: '2026-04-14 10:10:00',
+                fee: 20,
+                order_id: 'order_3'
+              },
+              {
+                trade_id: 'trade_4',
+                symbol: 'CZCE.ma2607',
+                direction: 'BUY',
+                offset: 'OPEN',
+                price: 2800,
+                volume: 5,
+                trade_time: '2026-04-14 10:15:00',
+                fee: 15,
+                order_id: 'order_4'
+              },
+              {
+                trade_id: 'trade_5',
+                symbol: 'SHFE.zn2609',
+                direction: 'SELL',
+                offset: 'CLOSE_TODAY',
+                price: 22000,
+                volume: 2,
+                trade_time: '2026-04-14 10:20:00',
+                fee: 8,
+                order_id: 'order_5'
+              }
+            ],
+            total: 5
+          }
+        }
       }
       
-      totalRecords.value = response.data.data.total || 0
+      // 检查响应数据是否存在
+      if (mockData.data && mockData.data.code === 0 && mockData.data.data) {
+        if (isLoadMore) {
+          // 加载更多时追加数据
+          trades.value = [...trades.value, ...(mockData.data.data.trades || [])]
+          currentPage.value++
+        } else {
+          // 刷新或初始加载时替换数据
+          trades.value = mockData.data.data.trades || []
+          currentPage.value = 1
+        }
+        
+        totalRecords.value = mockData.data.data.total || 0
+        
+        // 检查是否还有更多数据
+        const hasMore = trades.value.length < totalRecords.value
+        loadingState.value.canLoadMore = hasMore
+      } else {
+        tradesError.value = mockData.data?.msg || '获取成交记录失败'
+        showToast(tradesError.value)
+        trades.value = []
+        totalRecords.value = 0
+        loadingState.value.canLoadMore = false
+      }
       
-      // 检查是否还有更多数据
-      const hasMore = trades.value.length < totalRecords.value
-      loadingState.value.canLoadMore = hasMore
+      console.log('使用模拟数据，总记录数:', totalRecords.value)
     } else {
-      tradesError.value = response.data?.msg || '获取成交记录失败'
-      showToast(tradesError.value)
-      trades.value = []
-      totalRecords.value = 0
-      loadingState.value.canLoadMore = false
+      // 生产环境下使用真实 API
+      // 计算时间范围
+      let startTime: string | undefined
+      let endTime: string | undefined
+      const now = new Date()
+      
+      if (timeRange.value === 'today') {
+        startTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().replace('T', ' ').slice(0, 19)
+        endTime = now.toISOString().replace('T', ' ').slice(0, 19)
+      } else if (timeRange.value === 'week') {
+        startTime = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
+        endTime = now.toISOString().replace('T', ' ').slice(0, 19)
+      } else if (timeRange.value === 'month') {
+        startTime = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
+        endTime = now.toISOString().replace('T', ' ').slice(0, 19)
+      } else if (timeRange.value === 'all') {
+        startTime = undefined
+        endTime = undefined
+      }
+      
+      const response = await getTrades(startTime, endTime)
+      
+      // 检查响应数据是否存在
+      if (response.data && response.data.code === 0 && response.data.data) {
+        if (isLoadMore) {
+          // 加载更多时追加数据
+          trades.value = [...trades.value, ...(response.data.data.trades || [])]
+          currentPage.value++
+        } else {
+          // 刷新或初始加载时替换数据
+          trades.value = response.data.data.trades || []
+          currentPage.value = 1
+        }
+        
+        totalRecords.value = response.data.data.total || 0
+        
+        // 检查是否还有更多数据
+        const hasMore = trades.value.length < totalRecords.value
+        loadingState.value.canLoadMore = hasMore
+      } else {
+        tradesError.value = response.data?.msg || '获取成交记录失败'
+        showToast(tradesError.value)
+        trades.value = []
+        totalRecords.value = 0
+        loadingState.value.canLoadMore = false
+      }
     }
   } catch (error) {
     console.error('获取成交记录失败:', error)
@@ -174,31 +376,252 @@ async function loadOrders(isRefresh = false, isLoadMore = false) {
   }
   
   try {
-    const response = await getOrders(undefined, undefined, status.value)
-    
-    // 检查响应数据是否存在
-    if (response.data && response.data.code === 0 && response.data.data) {
-      if (isLoadMore) {
-        // 加载更多时追加数据
-        orders.value = [...orders.value, ...(response.data.data.orders || [])]
-        currentPage.value++
-      } else {
-        // 刷新或初始加载时替换数据
-        orders.value = response.data.data.orders || []
-        currentPage.value = 1
+    // 在开发环境下使用模拟数据
+    if (import.meta.env.DEV) {
+      // 模拟数据
+      const mockData = {
+        data: {
+          code: 0,
+          data: {
+            orders: [
+              {
+                order_id: 'order_1',
+                symbol: 'SHFE.cu2608',
+                direction: 'BUY',
+                offset: 'OPEN',
+                limit_price: 100870,
+                volume_orign: 1,
+                volume_left: 1,
+                status: 'ALIVE',
+                insert_time: '2026-04-14 10:00:00',
+                exchange_order_id: 'ex_1'
+              },
+              {
+                order_id: 'order_2',
+                symbol: 'DCE.rb2605',
+                direction: 'BUY',
+                offset: 'OPEN',
+                limit_price: 3800,
+                volume_orign: 1,
+                volume_left: 1,
+                status: 'FINISHED',
+                insert_time: '2026-04-14 10:05:00',
+                exchange_order_id: 'ex_2'
+              },
+              {
+                order_id: 'order_3',
+                symbol: 'SHFE.au2606',
+                direction: 'SELL',
+                offset: 'CLOSE',
+                limit_price: 45000,
+                volume_orign: 1,
+                volume_left: 1,
+                status: 'ALIVE',
+                insert_time: '2026-04-14 10:10:00',
+                exchange_order_id: 'ex_3'
+              },
+              {
+                order_id: 'order_4',
+                symbol: 'CZCE.ma2607',
+                direction: 'BUY',
+                offset: 'OPEN',
+                limit_price: 2800,
+                volume_orign: 5,
+                volume_left: 5,
+                status: 'FINISHED',
+                insert_time: '2026-04-14 10:15:00',
+                exchange_order_id: 'ex_4'
+              },
+              {
+                order_id: 'order_5',
+                symbol: 'DCE.i2609',
+                direction: 'BUY',
+                offset: 'OPEN',
+                limit_price: 900,
+                volume_orign: 3,
+                volume_left: 1,
+                status: 'PARTIAL',
+                insert_time: '2026-04-14 10:20:00',
+                exchange_order_id: 'ex_5'
+              },
+              {
+                order_id: 'order_6',
+                symbol: 'SHFE.ag2606',
+                direction: 'SELL',
+                offset: 'CLOSE',
+                limit_price: 5200,
+                volume_orign: 2,
+                volume_left: 2,
+                status: 'FINISHED',
+                insert_time: '2026-04-14 10:25:00',
+                exchange_order_id: 'ex_6'
+              },
+              {
+                order_id: 'order_7',
+                symbol: 'DCE.j2609',
+                direction: 'BUY',
+                offset: 'OPEN',
+                limit_price: 1800,
+                volume_orign: 10,
+                volume_left: 10,
+                status: 'FINISHED',
+                insert_time: '2026-04-14 10:30:00',
+                exchange_order_id: 'ex_7'
+              },
+              {
+                order_id: 'order_8',
+                symbol: 'CZCE.sr2607',
+                direction: 'SELL',
+                offset: 'CLOSE',
+                limit_price: 6500,
+                volume_orign: 5,
+                volume_left: 5,
+                status: 'FINISHED',
+                insert_time: '2026-04-14 10:35:00',
+                exchange_order_id: 'ex_8'
+              }
+            ]
+          }
+        }
       }
       
-      totalRecords.value = response.data.data.total || 0
+      // 检查响应数据是否存在
+      if (mockData.data && mockData.data.code === 0 && mockData.data.data) {
+        if (isLoadMore) {
+          // 加载更多时追加数据，根据状态筛选
+          const newOrders = (mockData.data.data.orders || []).filter(order => {
+            // 根据状态筛选
+            if (status.value === 'ALIVE') {
+              // 未成交和部分成交：status == "ALIVE"
+              return order.status === 'ALIVE'
+            } else if (status.value === 'PARTIAL') {
+              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+            } else if (status.value === 'FINISHED') {
+              // 已撤单：status == "FINISHED" 且 volume_left > 0
+              return order.status === 'FINISHED' && order.volume_left > 0
+            }
+            return true
+          })
+          orders.value = [...orders.value, ...newOrders]
+          currentPage.value++
+        } else {
+          // 刷新或初始加载时替换数据，根据状态筛选
+          orders.value = (mockData.data.data.orders || []).filter(order => {
+            // 根据状态筛选
+            if (status.value === 'ALIVE') {
+              // 未成交和部分成交：status == "ALIVE"
+              return order.status === 'ALIVE'
+            } else if (status.value === 'PARTIAL') {
+              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+            } else if (status.value === 'FINISHED') {
+              // 已撤单：status == "FINISHED" 且 volume_left > 0
+              return order.status === 'FINISHED' && order.volume_left > 0
+            }
+            return true
+          })
+          currentPage.value = 1
+        }
+        
+        // 计算符合条件的记录数量
+        totalRecords.value = (mockData.data.data.orders || []).filter(order => {
+          // 根据状态筛选
+          if (status.value === 'ALIVE') {
+            // 未成交和部分成交：status == "ALIVE"
+            return order.status === 'ALIVE'
+          } else if (status.value === 'PARTIAL') {
+            // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+            return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+          } else if (status.value === 'FINISHED') {
+            // 已撤单：status == "FINISHED" 且 volume_left > 0
+            return order.status === 'FINISHED' && order.volume_left > 0
+          }
+          return true
+        }).length
+        
+        // 检查是否还有更多数据
+        const hasMore = orders.value.length < totalRecords.value
+        loadingState.value.canLoadMore = hasMore
+      } else {
+        ordersError.value = mockData.data?.msg || '获取委托单记录失败'
+        showToast(ordersError.value)
+        orders.value = []
+        totalRecords.value = 0
+        loadingState.value.canLoadMore = false
+      }
       
-      // 检查是否还有更多数据
-      const hasMore = orders.value.length < totalRecords.value
-      loadingState.value.canLoadMore = hasMore
+      console.log('使用模拟数据，总记录数:', totalRecords.value)
     } else {
-      ordersError.value = response.data?.msg || '获取委托单记录失败'
-      showToast(ordersError.value)
-      orders.value = []
-      totalRecords.value = 0
-      loadingState.value.canLoadMore = false
+      // 生产环境下使用真实 API
+      // 只获取未成交和已撤单的记录，已成交的记录在成交记录页面显示
+      const response = await getOrders(undefined, undefined, status.value === '' ? '' : status.value)
+      
+      // 检查响应数据是否存在
+      if (response.data && response.data.code === 0 && response.data.data) {
+        if (isLoadMore) {
+          // 加载更多时追加数据，根据状态筛选
+          const newOrders = (response.data.data.orders || []).filter(order => {
+            // 根据状态筛选
+            if (status.value === 'ALIVE') {
+              // 未成交和部分成交：status == "ALIVE"
+              return order.status === 'ALIVE'
+            } else if (status.value === 'PARTIAL') {
+              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+            } else if (status.value === 'FINISHED') {
+              // 已撤单：status == "FINISHED" 且 volume_left > 0
+              return order.status === 'FINISHED' && order.volume_left > 0
+            }
+            return true
+          })
+          orders.value = [...orders.value, ...newOrders]
+          currentPage.value++
+        } else {
+          // 刷新或初始加载时替换数据，根据状态筛选
+          orders.value = (response.data.data.orders || []).filter(order => {
+            // 根据状态筛选
+            if (status.value === 'ALIVE') {
+              // 未成交和部分成交：status == "ALIVE"
+              return order.status === 'ALIVE'
+            } else if (status.value === 'PARTIAL') {
+              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+            } else if (status.value === 'FINISHED') {
+              // 已撤单：status == "FINISHED" 且 volume_left > 0
+              return order.status === 'FINISHED' && order.volume_left > 0
+            }
+            return true
+          })
+          currentPage.value = 1
+        }
+        
+        // 计算符合条件的记录数量
+        totalRecords.value = (response.data.data.orders || []).filter(order => {
+          // 根据状态筛选
+          if (status.value === 'ALIVE') {
+            // 未成交和部分成交：status == "ALIVE"
+            return order.status === 'ALIVE'
+          } else if (status.value === 'PARTIAL') {
+            // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
+            return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+          } else if (status.value === 'FINISHED') {
+            // 已撤单：status == "FINISHED" 且 volume_left > 0
+            return order.status === 'FINISHED' && order.volume_left > 0
+          }
+          return true
+        }).length
+        
+        // 检查是否还有更多数据
+        const hasMore = orders.value.length < totalRecords.value
+        loadingState.value.canLoadMore = hasMore
+      } else {
+        ordersError.value = response.data?.msg || '获取委托单记录失败'
+        showToast(ordersError.value)
+        orders.value = []
+        totalRecords.value = 0
+        loadingState.value.canLoadMore = false
+      }
     }
   } catch (error) {
     console.error('获取委托单记录失败:', error)
@@ -365,6 +788,11 @@ async function confirmCancel() {
 
 // 切换订单选择状态
 function toggleOrderSelection(order: Order) {
+  // 已撤单的订单不能被选择
+  if (isOrderCancelled(order.status, order.volume_left)) {
+    return
+  }
+  
   const index = selectedOrders.value.findIndex(o => o.order_id === order.order_id)
   if (index === -1) {
     selectedOrders.value.push(order)
@@ -375,10 +803,13 @@ function toggleOrderSelection(order: Order) {
 
 // 全选/取消全选
 function toggleSelectAll() {
-  if (selectedOrders.value.length === orders.value.length) {
+  // 只选择未成交和部分成交的订单，不选择已撤单的订单
+  const selectableOrders = orders.value.filter(order => !isOrderCancelled(order.status, order.volume_left))
+  
+  if (selectedOrders.value.length === selectableOrders.length) {
     selectedOrders.value = []
   } else {
-    selectedOrders.value = [...orders.value]
+    selectedOrders.value = [...selectableOrders]
   }
 }
 
@@ -580,13 +1011,6 @@ async function exportToCSV() {
       <div class="filter-options">
         <button 
           class="filter-btn" 
-          :class="{ active: status === '' }"
-          @click="status = ''"
-        >
-          全部
-        </button>
-        <button 
-          class="filter-btn" 
           :class="{ active: status === 'ALIVE' }"
           @click="status = 'ALIVE'"
         >
@@ -594,15 +1018,15 @@ async function exportToCSV() {
         </button>
         <button 
           class="filter-btn" 
-          :class="{ active: status === 'FINISHED' }"
-          @click="status = 'FINISHED'"
+          :class="{ active: status === 'PARTIAL' }"
+          @click="status = 'PARTIAL'"
         >
-          已成交
+          部分成交
         </button>
         <button 
           class="filter-btn" 
-          :class="{ active: status === 'CANCELED' }"
-          @click="status = 'CANCELED'"
+          :class="{ active: status === 'FINISHED' }"
+          @click="status = 'FINISHED'"
         >
           已撤单
         </button>
@@ -669,37 +1093,40 @@ async function exportToCSV() {
             :key="trade.trade_id"
             class="record-item"
           >
-            <div class="record-header">
-              <div class="record-info">
-                <span class="record-symbol">{{ trade.symbol }}</span>
-                <span class="record-time">{{ formatDate(trade.trade_time) }}</span>
+            <div class="record-content">
+              <div class="record-header">
+                <div class="record-info">
+                  <span class="record-symbol">{{ formatSymbol(trade.symbol) }}</span>
+                  <span class="record-time">{{ formatDate(trade.trade_time) }}</span>
+                </div>
+                <span class="record-direction" :class="trade.direction.toLowerCase()">
+                  {{ trade.direction === 'BUY' ? '买入' : '卖出' }}
+                </span>
               </div>
-              <span class="record-direction" :class="trade.direction.toLowerCase()">
-                {{ trade.direction === 'BUY' ? '买入' : '卖出' }}
-              </span>
-            </div>
-            <div class="record-body">
-              <div class="record-detail">
-                <span class="detail-label">开平</span>
-                <span class="detail-value">{{ trade.offset === 'OPEN' ? '开仓' : trade.offset === 'CLOSE' ? '平仓' : trade.offset === 'CLOSE_TODAY' ? '平今' : '平昨' }}</span>
+              <div class="record-body">
+                <div class="record-detail">
+                  <span class="detail-label">操作</span>
+                  <span class="detail-value">{{ trade.offset === 'OPEN' ? '开仓' : trade.offset === 'CLOSE' ? '平仓' : trade.offset === 'CLOSE_TODAY' ? '平今' : '平昨' }}</span>
+                </div>
+                <div class="record-detail">
+                  <span class="detail-label">数量</span>
+                  <span class="detail-value">{{ trade.volume }}</span>
+                </div>
               </div>
-              <div class="record-detail">
-                <span class="detail-label">价格</span>
-                <span class="detail-value">{{ trade.price.toLocaleString() }}</span>
-              </div>
-              <div class="record-detail">
-                <span class="detail-label">数量</span>
-                <span class="detail-value">{{ trade.volume }}</span>
-              </div>
-            </div>
-            <div class="record-footer">
-              <div class="record-detail">
-                <span class="detail-label">成交额</span>
-                <span class="detail-value">{{ (trade.price * trade.volume).toLocaleString() }}</span>
-              </div>
-              <div class="record-detail">
-                <span class="detail-label">手续费</span>
-                <span class="detail-value">{{ trade.fee.toLocaleString() }}</span>
+              <div class="record-footer">
+                <div class="record-footer-left">
+                  <div class="record-detail">
+                    <span class="detail-label">价格</span>
+                    <span class="detail-value">{{ trade.price.toLocaleString() }}</span>
+                  </div>
+                  <div class="record-detail">
+                    <span class="detail-label">手续费</span>
+                    <span class="detail-value">{{ trade.fee.toLocaleString() }}</span>
+                  </div>
+                </div>
+                <span class="record-status completed">
+                  已成交
+                </span>
               </div>
             </div>
           </div>
@@ -711,7 +1138,7 @@ async function exportToCSV() {
           </div>
           
           <!-- 没有更多数据 -->
-          <div v-else-if="!canLoadMore && trades.length > 0" class="no-more">
+          <div v-else-if="!canLoadMore && trades.length > 0 && isListOverflow" class="no-more">
             <div class="no-more-text">已加载全部数据</div>
           </div>
         </div>
@@ -722,7 +1149,7 @@ async function exportToCSV() {
     <div class="records-card" v-else>
       <div class="records-header">
         <span class="records-title">委托单记录</span>
-        <div class="batch-actions" v-if="orders.length > 0">
+        <div class="batch-actions" v-if="orders.length > 0 && status !== 'FINISHED'">
           <button 
             class="batch-btn select-all-btn" 
             @click="toggleSelectAll"
@@ -739,7 +1166,7 @@ async function exportToCSV() {
         </div>
         <span v-else class="records-count">{{ totalRecords }} 条</span>
       </div>
-      <div class="records-content">
+      <div class="orders-content">
         <div v-if="loading" class="loading-state">
           <div class="loading-spinner"></div>
           <div class="loading-text">正在加载委托单记录...</div>
@@ -752,7 +1179,7 @@ async function exportToCSV() {
         </div>
         <div v-else
           ref="recordsListRef"
-          class="records-list"
+          class="records-list orders-list"
           @touchstart="handleTouchStart"
           @touchmove="handleTouchMove"
           @touchend="handleTouchEnd"
@@ -775,10 +1202,11 @@ async function exportToCSV() {
             :key="order.order_id"
             class="record-item"
           >
-            <div class="record-checkbox">
+            <div class="record-checkbox" v-if="!isOrderCancelled(order.status, order.volume_left)">
               <input 
                 type="checkbox" 
                 :checked="selectedOrders.some(o => o.order_id === order.order_id)"
+                :disabled="isOrderCancelled(order.status, order.volume_left)"
                 @change="toggleOrderSelection(order)"
                 class="checkbox"
               />
@@ -786,7 +1214,7 @@ async function exportToCSV() {
             <div class="record-content">
               <div class="record-header">
                 <div class="record-info">
-                  <span class="record-symbol">{{ order.symbol }}</span>
+                  <span class="record-symbol">{{ formatSymbol(order.symbol) }}</span>
                   <span class="record-time">{{ formatDate(order.insert_time) }}</span>
                 </div>
                 <span class="record-direction" :class="order.direction.toLowerCase()">
@@ -795,7 +1223,7 @@ async function exportToCSV() {
               </div>
             <div class="record-body">
               <div class="record-detail">
-                <span class="detail-label">开平</span>
+                <span class="detail-label">操作</span>
                 <span class="detail-value">{{ order.offset === 'OPEN' ? '开仓' : order.offset === 'CLOSE' ? '平仓' : order.offset === 'CLOSE_TODAY' ? '平今' : '平昨' }}</span>
               </div>
               <div class="record-detail">
@@ -808,24 +1236,25 @@ async function exportToCSV() {
               </div>
             </div>
             <div class="record-footer">
-              <div class="record-detail">
-                <span class="detail-label">已成交</span>
-                <span class="detail-value">{{ order.volume_orign - order.volume_left }}</span>
+              <div class="record-footer-left">
+                <div class="record-detail">
+                  <span class="detail-label">已成交</span>
+                  <span class="detail-value">{{ order.volume_orign - order.volume_left }}</span>
+                </div>
               </div>
-              <div class="record-detail">
-                <span class="detail-label">状态</span>
-                <span class="detail-value status" :class="order.status.toLowerCase()">
-                  {{ order.status === 'ALIVE' ? '未成交' : order.status === 'FINISHED' ? '已成交' : '已撤单' }}
+              <div class="record-footer-right">
+                <span class="detail-value status" :class="getOrderStatusClass(order)">
+                  {{ getOrderStatusText(order) }}
                 </span>
+                <button 
+                  v-if="canCancelOrder(order.status)" 
+                  class="cancel-btn" 
+                  :disabled="cancelLoading"
+                  @click="openCancelDialog(order)"
+                >
+                  撤单
+                </button>
               </div>
-              <button 
-                v-if="order.status === 'ALIVE'" 
-                class="cancel-btn" 
-                :disabled="cancelLoading"
-                @click="openCancelDialog(order)"
-              >
-                撤单
-              </button>
             </div>
             </div>
           </div>
@@ -837,7 +1266,7 @@ async function exportToCSV() {
           </div>
           
           <!-- 没有更多数据 -->
-          <div v-else-if="!canLoadMore && orders.length > 0" class="no-more">
+          <div v-else-if="!canLoadMore && orders.length > 0 && isListOverflow" class="no-more">
             <div class="no-more-text">已加载全部数据</div>
           </div>
         </div>
@@ -845,7 +1274,7 @@ async function exportToCSV() {
     </div>
 
     <!-- 撤单确认对话框 -->
-    <Popup v-model:show="cancelDialogVisible" position="center" :round="true" class="cancel-dialog">
+    <Popup v-model:show="cancelDialogVisible" position="center" :round="true" class="cancel-dialog" :z-index="3000" teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }">
       <div class="dialog-content">
         <div class="dialog-title">确认撤单</div>
         <div class="dialog-message">
@@ -862,7 +1291,7 @@ async function exportToCSV() {
     </Popup>
 
     <!-- 批量撤单确认对话框 -->
-    <Popup v-model:show="batchCancelDialogVisible" position="center" :round="true" class="cancel-dialog">
+    <Popup v-model:show="batchCancelDialogVisible" position="center" :round="true" class="cancel-dialog" :z-index="3000" teleport="body" :overlay-style="{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' }">
       <div class="dialog-content">
         <div class="dialog-title">批量撤单</div>
         <div class="dialog-message">
@@ -994,7 +1423,8 @@ async function exportToCSV() {
 
 /* 页面内容 */
 .page {
-  min-height: 100%;
+  max-height: 100%;
+  min-height: auto;
   padding: 16px 16px calc(var(--bottom-nav-height) + var(--safe-area-inset-bottom, 0px));
   background: #f8fafc;
   font-family: var(--font-family);
@@ -1038,7 +1468,7 @@ async function exportToCSV() {
 /* 卡片头部 */
 .filter-header,
 .records-header {
-  padding: 16px;
+  padding: var(--space-md);
   border-bottom: 1px solid var(--color-border-light);
   display: flex;
   justify-content: space-between;
@@ -1058,16 +1488,16 @@ async function exportToCSV() {
 }
 
 .batch-btn {
-  padding: 6px 12px;
+  padding: 3px 12px;
   border: 1px solid #e2e8f0;
-  border-radius: 16px;
+  border-radius: 14px;
   background: #ffffff;
-  font-size: 13px;
+  font-size: 12px;
   color: #64748b;
   cursor: pointer;
   transition: all 0.3s ease;
   font-weight: 500;
-  min-height: 32px;
+  min-height: 28px;
   box-sizing: border-box;
 }
 
@@ -1120,13 +1550,13 @@ async function exportToCSV() {
 .record-item {
   display: flex;
   align-items: flex-start;
-  padding: 16px 20px;
-  border-bottom: 1px solid #f1f5f9;
-  transition: all 0.3s ease;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--color-border-light);
+  transition: all var(--transition-normal);
 }
 
 .record-checkbox {
-  margin-right: 16px;
+  margin-right: 14px;
   padding-top: 4px;
 }
 
@@ -1151,13 +1581,12 @@ async function exportToCSV() {
 }
 
 .record-item:hover {
-  background: #f8fafc;
-  transform: translateX(4px);
+  background: var(--color-bg-lighter);
 }
 
 .record-item:active {
-  background: #f1f5f9;
-  transform: translateX(2px);
+  background: var(--color-border);
+  transform: translateY(-1px);
 }
 
 .filter-title,
@@ -1171,7 +1600,7 @@ async function exportToCSV() {
   font-size: 13px;
   color: #94a3b8;
   background: #f1f5f9;
-  padding: 6px 12px;
+  padding: 3px 12px;
   border-radius: 16px;
   transition: all 0.3s ease;
 }
@@ -1285,24 +1714,32 @@ async function exportToCSV() {
 }
 
 /* 外层容器 - 固定高度 */
-  .outer-container {
-    height: calc(100vh - 480px);
-    position: relative;
-    overflow: hidden;
-  }
+.outer-container {
+  height: calc(100vh - 480px - var(--safe-area-inset-bottom, 0px));
+  position: relative;
+  overflow: hidden;
+}
 
-  /* 内层容器 - 由内容自然撑开高度，添加底部内边距以避免被导航栏遮挡 */
-  .records-list {
-    height: 100%;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    scroll-behavior: smooth;
-    overscroll-behavior-y: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(193, 193, 193, 0.5) rgba(241, 241, 241, 0.5);
-    padding-bottom: var(--bottom-nav-height);
-  }
+/* 内层容器 - 由内容自然撑开高度 */
+.records-list {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(193, 193, 193, 0.5) rgba(241, 241, 241, 0.5);
+}
 
+.orders-content {
+  min-height: auto!important;
+}
+
+/* 委托单列表特定样式 */
+.orders-list {
+  max-height: calc(100vh - 310px - var(--safe-area-inset-bottom, 0px))!important;
+}
 /* 隐藏移动设备上的滚动条，但保留滚动功能 */
 @media screen and (max-width: 768px) {
   .records-list {
@@ -1339,28 +1776,52 @@ async function exportToCSV() {
 /* iPhone 适配 - 基于屏幕尺寸的响应式调整 */
 @media only screen and (max-width: 393px) {
   .records-list {
-    max-height: calc(100vh - 460px);
+    max-height: calc(100vh - 460px - var(--safe-area-inset-bottom, 0px));
+  }
+  .outer-container {
+    height: calc(100vh - 480px - var(--safe-area-inset-bottom, 0px));
+  }
+  .orders-list {
+    max-height: calc(100vh - 310px - var(--safe-area-inset-bottom, 0px))!important;
   }
 }
 
 /* 小屏幕iPhone适配 */
 @media only screen and (max-width: 375px) {
   .records-list {
-    max-height: calc(100vh - 450px);
+    max-height: calc(100vh - 450px - var(--safe-area-inset-bottom, 0px));
+  }
+  .outer-container {
+    height: calc(100vh - 480px - var(--safe-area-inset-bottom, 0px));
+  }
+  .orders-list {
+    max-height: calc(100vh - 310px - var(--safe-area-inset-bottom, 0px))!important;
   }
 }
 
 /* 大屏幕iPhone适配 */
 @media only screen and (min-width: 394px) and (max-width: 428px) {
   .records-list {
-    max-height: calc(100vh - 470px);
+    max-height: calc(100vh - 470px - var(--safe-area-inset-bottom, 0px));
+  }
+  .outer-container {
+    height: calc(100vh - 480px - var(--safe-area-inset-bottom, 0px));
+  }
+  .orders-list {
+    max-height: calc(100vh - 310px - var(--safe-area-inset-bottom, 0px))!important;
   }
 }
 
 /* 横屏适配 */
 @media only screen and (orientation: landscape) {
   .records-list {
-    max-height: calc(100vh - 380px);
+    max-height: calc(100vh - 380px - var(--safe-area-inset-bottom, 0px));
+  }
+  .outer-container {
+    height: calc(100vh - 480px - var(--safe-area-inset-bottom, 0px));
+  }
+  .orders-list {
+    max-height: calc(100vh - 310px - var(--safe-area-inset-bottom, 0px))!important;
   }
   
   /* 横屏时也隐藏滚动条 */
@@ -1375,7 +1836,7 @@ async function exportToCSV() {
 }
 
 .record-item {
-  padding: 12px 16px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--color-border-light);
   transition: all var(--transition-normal);
 }
@@ -1397,31 +1858,31 @@ async function exportToCSV() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .record-info {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .record-symbol {
-  font-size: var(--font-size-sm);
+  font-size: 14px;
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
 }
 
 .record-time {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-muted);
 }
 
 .record-direction {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--font-weight-semibold);
-  padding: 2px 8px;
+  padding: 3px 10px;
   border-radius: var(--radius-full);
 }
 
@@ -1439,8 +1900,8 @@ async function exportToCSV() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 12px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
@@ -1448,9 +1909,9 @@ async function exportToCSV() {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex: 1;
-  min-width: 80px;
+  min-width: 90px;
 }
 
 .record-detail:first-child {
@@ -1466,13 +1927,13 @@ async function exportToCSV() {
 }
 
 .detail-label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--color-text-muted);
   font-weight: var(--font-weight-medium);
 }
 
 .detail-value {
-  font-size: var(--font-size-sm);
+  font-size: 14px;
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-primary);
 }
@@ -1483,9 +1944,22 @@ async function exportToCSV() {
   font-size: 10px;
 }
 
+.detail-value.status {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: var(--font-weight-semibold);
+  transition: all 0.3s ease;
+}
+
 .detail-value.alive {
   background: rgba(245, 158, 11, 0.1);
   color: #f59e0b;
+}
+
+.detail-value.partial {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
 }
 
 .detail-value.finished {
@@ -1493,9 +1967,10 @@ async function exportToCSV() {
   color: #10b981;
 }
 
-.detail-value.canceled {
+.detail-value.cancelled {
   background: rgba(107, 114, 128, 0.1);
   color: #6b7280;
+  padding: 0 !important;
 }
 
 .record-footer {
@@ -1503,7 +1978,52 @@ async function exportToCSV() {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
+  gap: 10px;
+}
+
+.record-footer-left {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 24px;
+}
+
+.record-footer-left .record-detail {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  min-width: 100px;
+}
+
+.record-footer-left .record-detail .detail-label {
+  /* min-width: 40px; */
+  text-align: left;
+}
+
+.record-footer-left .record-detail .detail-value {
+  text-align: left;
+  flex: 1;
+}
+
+.record-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 记录状态标签 */
+.record-status {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  background: var(--color-bg-lighter);
+  padding: 1px 6px;
+  border-radius: var(--radius-full);
+  font-weight: var(--font-weight-medium);
+}
+
+.record-status.completed {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--color-success);
 }
 
 /* 页面加载状态 */
@@ -1710,11 +2230,10 @@ async function exportToCSV() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 3px;
   background: transparent;
   border-top: 1px solid var(--color-border-light);
-  margin-top: 8px;
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 3px 3px;
 }
 
 .no-more-text {
@@ -1773,7 +2292,7 @@ async function exportToCSV() {
   
   .filter-header,
   .records-header {
-    padding: 16px;
+    padding: var(--space-md);
   }
   
   .filter-content {
@@ -1827,7 +2346,7 @@ async function exportToCSV() {
   }
   
   .detail-value {
-    font-size: 13px;
+    font-size: 12px;
   }
   
   .empty-icon {
@@ -1855,13 +2374,13 @@ async function exportToCSV() {
   font-size: 12px;
   color: #3b82f6;
   background: rgba(59, 130, 246, 0.1);
-  padding: 4px 12px;
-  border-radius: 16px;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
   cursor: pointer;
   transition: all 0.3s ease;
   border: 1px solid rgba(59, 130, 246, 0.2);
   outline: none;
-  font-weight: 500;
+  font-weight: var(--font-weight-semibold);
 }
 
 .cancel-btn:hover {

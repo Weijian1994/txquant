@@ -74,8 +74,6 @@ async def get_orders(
         def _normalize_status(s: Optional[str]) -> str:
             if not s:
                 return ""
-            if s == "CANCELLED":
-                return "CANCELED"
             return s
 
         # 检查执行器是否可用
@@ -83,17 +81,36 @@ async def get_orders(
             if settings.debug_mock_tq_records and settings.app_env != "prod":
                 logger.warning("执行器模块不可用，已启用 mock 委托单记录返回（dev/test）")
                 order_records = []
-                statuses = ["FINISHED", "CANCELED", "ALIVE"]
+                statuses = ["FINISHED", "FINISHED", "ALIVE"]
                 for i in range(10):
                     insert_time = (datetime.now() - timedelta(minutes=i)).strftime("%Y-%m-%d %H:%M:%S")
+                    # 生成模拟数据，符合天勤SDK的状态逻辑
+                    # ALIVE: 未成交或部分成交
+                    # FINISHED: 全部成交或已撤单
+                    if i % 3 == 2:  # ALIVE状态
+                        volume_orign = 1.0
+                        # 部分成交：volume_left < volume_orign
+                        if i % 2 == 0:
+                            volume_left = 0.5
+                        else:
+                            # 未成交：volume_left == volume_orign
+                            volume_left = volume_orign
+                    else:  # FINISHED状态
+                        volume_orign = 1.0
+                        # 全部成交：volume_left == 0
+                        if i % 2 == 0:
+                            volume_left = 0.0
+                        else:
+                            # 已撤单：volume_left > 0
+                            volume_left = volume_orign
                     order_records.append({
                         "order_id": f"order_{i}",
                         "symbol": "SHFE.cu2403" if i % 2 == 0 else "DCE.m2403",
                         "direction": "BUY" if i % 2 == 0 else "SELL",
                         "offset": "OPEN" if i % 2 == 0 else "CLOSE",
                         "limit_price": 68000.0 + i * 10,
-                        "volume_orign": 1.0,
-                        "volume_left": 0.0 if i % 2 == 0 else 1.0,
+                        "volume_orign": volume_orign,
+                        "volume_left": volume_left,
                         "status": statuses[i % 3],
                         "insert_time": insert_time,
                         "exchange_order_id": f"exchange_{i}"
@@ -105,7 +122,18 @@ async def get_orders(
                     end_dt = datetime.strptime(end_time, "%Y-%m-%d %H:%M:%S")
                     order_records = [o for o in order_records if datetime.strptime(o["insert_time"], "%Y-%m-%d %H:%M:%S") <= end_dt]
                 if status:
-                    order_records = [o for o in order_records if o["status"] == status]
+                    if status == "ALIVE":
+                        # 未成交和部分成交：status == "ALIVE"
+                        order_records = [o for o in order_records if o["status"] == status]
+                    elif status == "PARTIAL":
+                        # 部分成交：status == "ALIVE" 且 0 < volume_left < volume_orign
+                        order_records = [o for o in order_records if o["status"] == "ALIVE" and o["volume_left"] > 0 and o["volume_left"] < o["volume_orign"]]
+                    elif status == "FINISHED":
+                        # 全部成交：status == "FINISHED" 且 volume_left == 0
+                        order_records = [o for o in order_records if o["status"] == status and o["volume_left"] == 0]
+                    elif status == "CANCELLED":
+                        # 已撤单：status == "FINISHED" 且 volume_left > 0
+                        order_records = [o for o in order_records if o["status"] == "FINISHED" and o["volume_left"] > 0]
                 return ApiResponse(code=0, msg="success", data={"orders": order_records, "total": len(order_records)})
 
             logger.error("执行器模块不可用或未初始化")
@@ -117,17 +145,36 @@ async def get_orders(
             if settings.debug_mock_tq_records and settings.app_env != "prod":
                 logger.warning("执行器未连接，已启用 mock 委托单记录返回（dev/test）")
                 order_records = []
-                statuses = ["FINISHED", "CANCELED", "ALIVE"]
+                statuses = ["FINISHED", "FINISHED", "ALIVE"]
                 for i in range(10):
                     insert_time = (datetime.now() - timedelta(minutes=i)).strftime("%Y-%m-%d %H:%M:%S")
+                    # 生成模拟数据，符合天勤SDK的状态逻辑
+                    # ALIVE: 未成交或部分成交
+                    # FINISHED: 全部成交或已撤单
+                    if i % 3 == 2:  # ALIVE状态
+                        volume_orign = 1.0
+                        # 部分成交：volume_left < volume_orign
+                        if i % 2 == 0:
+                            volume_left = 0.5
+                        else:
+                            # 未成交：volume_left == volume_orign
+                            volume_left = volume_orign
+                    else:  # FINISHED状态
+                        volume_orign = 1.0
+                        # 全部成交：volume_left == 0
+                        if i % 2 == 0:
+                            volume_left = 0.0
+                        else:
+                            # 已撤单：volume_left > 0
+                            volume_left = volume_orign
                     order_records.append({
                         "order_id": f"order_{i}",
                         "symbol": "SHFE.cu2403" if i % 2 == 0 else "DCE.m2403",
                         "direction": "BUY" if i % 2 == 0 else "SELL",
                         "offset": "OPEN" if i % 2 == 0 else "CLOSE",
                         "limit_price": 68000.0 + i * 10,
-                        "volume_orign": 1.0,
-                        "volume_left": 0.0 if i % 2 == 0 else 1.0,
+                        "volume_orign": volume_orign,
+                        "volume_left": volume_left,
                         "status": statuses[i % 3],
                         "insert_time": insert_time,
                         "exchange_order_id": f"exchange_{i}"
@@ -139,7 +186,18 @@ async def get_orders(
                     end_dt = datetime.strptime(end_time, "%Y-%m-%d %H:%M:%S")
                     order_records = [o for o in order_records if datetime.strptime(o["insert_time"], "%Y-%m-%d %H:%M:%S") <= end_dt]
                 if status:
-                    order_records = [o for o in order_records if o["status"] == status]
+                    if status == "ALIVE":
+                        # 未成交和部分成交：status == "ALIVE"
+                        order_records = [o for o in order_records if o["status"] == status]
+                    elif status == "PARTIAL":
+                        # 部分成交：status == "ALIVE" 且 0 < volume_left < volume_orign
+                        order_records = [o for o in order_records if o["status"] == "ALIVE" and o["volume_left"] > 0 and o["volume_left"] < o["volume_orign"]]
+                    elif status == "FINISHED":
+                        # 全部成交：status == "FINISHED" 且 volume_left == 0
+                        order_records = [o for o in order_records if o["status"] == status and o["volume_left"] == 0]
+                    elif status == "CANCELLED":
+                        # 已撤单：status == "FINISHED" 且 volume_left > 0
+                        order_records = [o for o in order_records if o["status"] == "FINISHED" and o["volume_left"] > 0]
                 return ApiResponse(code=0, msg="success", data={"orders": order_records, "total": len(order_records)})
 
             logger.error("执行器未连接")

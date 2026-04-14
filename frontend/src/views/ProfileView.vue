@@ -537,7 +537,10 @@ async function submitPasswordChange() {
       const r = await putAuthPassword(oldPwd.value, newPwd.value)
       if (r.data.code === 0) {
         showPasswordDialog.value = false
-        showToast('密码已修改')
+        showToast('密码已修改，即将退出登录')
+        setTimeout(() => {
+          logout()
+        }, 1500)
       } else showToast(r.data.msg || '修改失败')
     }, { message: '修改密码中...' })
   } catch (error) {
@@ -844,7 +847,9 @@ body.keyboard-active .modal {
 /* 输入框样式 */
 .modal-input {
   width: 100%;
-  padding: 12px 16px;
+  height: 50px;
+  padding: 0 16px;
+  padding-right: 48px;
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   font-size: 14px;
@@ -853,6 +858,8 @@ body.keyboard-active .modal {
   background: #ffffff;
   box-sizing: border-box;
   margin-bottom: 12px;
+  display: flex;
+  align-items: center;
 }
 
 .modal-input:focus {
@@ -1600,7 +1607,7 @@ input:checked + .slider:before {
 
 .password-wrapper input {
   width: 100%;
-  padding-right: 40px;
+  padding-right: 48px;
 }
 
 .eye-icon {
@@ -1608,7 +1615,7 @@ input:checked + .slider:before {
   right: 14px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 16px;
+  font-size: 18px;
   color: #64748b;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;

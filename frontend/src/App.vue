@@ -6,7 +6,7 @@ import PwaInstallPrompt from './components/PwaInstallPrompt.vue'
 import AddToHomeScreen from './components/AddToHomeScreen.vue'
 
 const route = useRoute()
-const showNav = computed(() => ['Home', 'Config', 'Profile', 'TradingRecord'].includes(route.name as string))
+const showNav = computed(() => route.name && ['Home', 'Config', 'Profile', 'TradingRecord'].includes(route.name as string))
 const showModal = ref(false)
 
 // 提供控制模态框显示状态的方法

@@ -112,6 +112,12 @@ router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('token')
   const isAuthenticated = !!token
   
+  // 开发环境下，跳过登录验证
+  if (import.meta.env.DEV) {
+    next()
+    return
+  }
+  
   // 未认证用户访问需要认证的页面，重定向到登录页
   if ((to.meta as RouteMeta).requiresAuth === true && !isAuthenticated) {
     next({ path: '/login' })
