@@ -53,6 +53,21 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     total_floating_pnl_asset = 0.0
     total_floating_pnl_today = 0.0
     
+    # 尝试从TQSDK获取实盘账户余额
+    if EXECUTOR_AVAILABLE and get_executor:
+        try:
+            executor = get_executor()
+            if executor and executor.connected:
+                account = executor.get_account()
+                if account:
+                    # 从TQSDK账户对象中获取实际余额
+                    actual_balance = getattr(account, "balance", getattr(account, "static_balance", None))
+                    if actual_balance is not None:
+                        static_balance = float(actual_balance)
+                        logger.info(f"从TQSDK获取到实际账户余额: {static_balance}")
+        except Exception as e:
+            logger.warning(f"从TQSDK获取账户余额失败: {e}")
+    
     # 从PriceServiceV2获取价格数据
     # 从数据库获取持仓
     db_positions = db.query(Position).filter(Position.user_id == user.id).all()
