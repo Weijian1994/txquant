@@ -26,6 +26,10 @@ class FutureAccountPutRequest(BaseModel):
         # 验证账号不为空
         if not v:
             raise ValueError('账号不能为空')
+        # 验证资金账号格式（数字）
+        pattern = r'^\d+$'
+        if not re.match(pattern, v):
+            raise ValueError('资金账号格式错误，应为数字')
         return v
 
 
@@ -43,6 +47,10 @@ class FutureAccountTestRequest(BaseModel):
         # 验证账号不为空
         if not v:
             raise ValueError('账号不能为空')
+        # 验证资金账号格式（数字）
+        pattern = r'^\d+$'
+        if not re.match(pattern, v):
+            raise ValueError('资金账号格式错误，应为数字')
         return v
 
 

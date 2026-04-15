@@ -26,18 +26,18 @@ function generateRandomDice() {
 // 根据点数计算旋转角度
 function calculateRotationForDice(value: number) {
   switch (value) {
-    case 1:
+    case 1: // 正面 - 1点
       return { x: 0, y: 0 }
-    case 2:
-      return { x: 90, y: 0 }
-    case 3:
+    case 2: // 右侧面 - 2点
       return { x: 0, y: 90 }
-    case 4:
+    case 3: // 左侧面 - 3点
       return { x: 0, y: -90 }
-    case 5:
+    case 4: // 顶面 - 4点
       return { x: -90, y: 0 }
-    case 6:
+    case 5: // 背面 - 5点
       return { x: 180, y: 0 }
+    case 6: // 底面 - 6点
+      return { x: 90, y: 0 }
     default:
       return { x: 0, y: 0 }
   }
@@ -147,8 +147,12 @@ onMounted(() => {
                 <div class="dot bottom-right"></div>
               </div>
               <div class="dice-face bottom">
+                <div class="dot top-left"></div>
                 <div class="dot top-right"></div>
+                <div class="dot middle-left"></div>
+                <div class="dot middle-right"></div>
                 <div class="dot bottom-left"></div>
+                <div class="dot bottom-right"></div>
               </div>
             </div>
           </div>
@@ -211,12 +215,12 @@ onMounted(() => {
 
 .welcome-header {
   text-align: center;
-  margin-bottom: 32px;
+  margin-bottom: 36px;
   width: 100%;
 }
 
 .welcome-logo {
-  margin-bottom: 24px;
+  margin-bottom: 28px;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -225,18 +229,18 @@ onMounted(() => {
 
 /* 骰子通用样式 */
 .dice {
-  width: 64px;
-  height: 64px;
+  width: 72px;
+  height: 72px;
   position: relative;
   transform-style: preserve-3d;
-  transition: transform 0.1s ease-out;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .dice-face {
   position: absolute;
-  width: 64px;
-  height: 64px;
-  border-radius: 12px;
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -250,52 +254,80 @@ onMounted(() => {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background-color: #333;
+  background-color: #212529;
   position: absolute;
 }
 
 /* 骰子面位置 */
-.front { transform: rotateY(0deg) translateZ(32px); }
-.back { transform: rotateY(180deg) translateZ(32px); }
-.right { transform: rotateY(90deg) translateZ(32px); }
-.left { transform: rotateY(-90deg) translateZ(32px); }
-.top { transform: rotateX(90deg) translateZ(32px); }
-.bottom { transform: rotateX(-90deg) translateZ(32px); }
+.front { transform: rotateY(0deg) translateZ(36px); }
+.back { transform: rotateY(180deg) translateZ(36px); }
+.right { transform: rotateY(90deg) translateZ(36px); }
+.left { transform: rotateY(-90deg) translateZ(36px); }
+.top { transform: rotateX(90deg) translateZ(36px); }
+.bottom { transform: rotateX(-90deg) translateZ(36px); }
 
 /* 点数位置 */
 .center { top: 50%; left: 50%; transform: translate(-50%, -50%); }
-.top-left { top: 25%; left: 25%; }
-.top-right { top: 25%; right: 25%; }
-.bottom-left { bottom: 25%; left: 25%; }
-.bottom-right { bottom: 25%; right: 25%; }
+.top-left { top: 24%; left: 24%; }
+.top-right { top: 24%; right: 24%; }
+.middle-left { top: 50%; left: 24%; transform: translateY(-50%); }
+.middle-right { top: 50%; right: 24%; transform: translateY(-50%); }
+.bottom-left { bottom: 24%; left: 24%; }
+.bottom-right { bottom: 24%; right: 24%; }
+.center-left { top: 50%; left: 24%; transform: translateY(-50%); }
+.center-right { top: 50%; right: 24%; transform: translateY(-50%); }
 
-/* 经典风格骰子 - 温润如玉效果 */
+/* 真实风格骰子 - 塑料材质效果 */
 .classic-dice .dice-face {
-  background: linear-gradient(145deg, #f8f9fa, #e9ecef);
-  border: 1px solid #dee2e6;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: linear-gradient(145deg, #ffffff, #f0f0f0);
+  border: 1px solid #e0e0e0;
+  box-shadow: 
+    0 8px 16px rgba(0, 0, 0, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.05);
   transition: all 0.3s ease;
 }
 
 .classic-dice .dice-face:hover {
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  box-shadow: 
+    0 12px 24px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+  transform: translateY(-2px);
 }
 
 .classic-dice .dot {
-  background: linear-gradient(145deg, #343a40, #212529);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(145deg, #333333, #1a1a1a);
+  box-shadow: 
+    inset 0 2px 4px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(255, 255, 255, 0.2);
   transition: all 0.3s ease;
 }
 
 .classic-dice .dot:hover {
   transform: scale(1.1);
+  box-shadow: 
+    inset 0 2px 4px rgba(0, 0, 0, 0.4),
+    0 2px 4px rgba(255, 255, 255, 0.3);
+}
+
+/* 一点的特殊样式 - 更大更突出 */
+.classic-dice .front .dot {
+  width: 22px;
+  height: 22px;
+  background: linear-gradient(145deg, #e63946, #c1121f);
+  box-shadow: 
+    inset 0 2px 4px rgba(0, 0, 0, 0.4),
+    0 3px 6px rgba(230, 57, 70, 0.3);
 }
 
 /* 经典风格骰子 - 1点和4点为红色 */
 .classic-dice .front .dot,
 .classic-dice .top .dot {
-  background: linear-gradient(145deg, #e53e3e, #c53030);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(145deg, #e63946, #c1121f);
+  box-shadow: 
+    inset 0 2px 4px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(255, 255, 255, 0.2);
 }
 
 /* 骰子悬停效果 */
@@ -314,7 +346,7 @@ onMounted(() => {
   .dice-face {
     width: 64px;
     height: 64px;
-    border-radius: 10px;
+    border-radius: 12px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
     backface-visibility: hidden;
     transform: translateZ(0);
@@ -332,37 +364,48 @@ onMounted(() => {
     height: 10px;
   }
   
+  /* 响应式设计 - 一点的特殊样式 */
+  .classic-dice .front .dot {
+    width: 16px;
+    height: 16px;
+  }
+  
   /* 点数位置调整 */
-  .top-left { top: 25%; left: 25%; }
-  .top-right { top: 25%; right: 25%; }
-  .bottom-left { bottom: 25%; left: 25%; }
-  .bottom-right { bottom: 25%; right: 25%; }
+  .top-left { top: 24%; left: 24%; }
+  .top-right { top: 24%; right: 24%; }
+  .middle-left { top: 50%; left: 24%; transform: translateY(-50%); }
+  .middle-right { top: 50%; right: 24%; transform: translateY(-50%); }
+  .bottom-left { bottom: 24%; left: 24%; }
+  .bottom-right { bottom: 24%; right: 24%; }
+  .center { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+  .center-left { top: 50%; left: 24%; transform: translateY(-50%); }
+  .center-right { top: 50%; right: 24%; transform: translateY(-50%); }
 }
 
 .welcome-title {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 700;
   background: linear-gradient(145deg, #1e3a8a, #2563eb);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .welcome-subtitle {
   color: #64748b;
   font-weight: 400;
-  font-size: 14px;
-  margin: 0 0 8px 0;
-  line-height: 1.4;
+  font-size: 15px;
+  margin: 0 0 10px 0;
+  line-height: 1.5;
 }
 
 .welcome-tagline {
   color: #2563eb;
   font-weight: 500;
-  font-size: 14px;
+  font-size: 15px;
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 
 .enter-button {
@@ -456,15 +499,24 @@ onMounted(() => {
   }
   
   .welcome-content {
-    padding: 28px 20px;
+    padding: 32px 20px;
   }
   
   .welcome-header {
-    margin-bottom: 28px;
+    margin-bottom: 32px;
+  }
+  
+  .welcome-logo {
+    margin-bottom: 24px;
   }
   
   .welcome-title {
-    font-size: 24px;
+    font-size: 26px;
+  }
+  
+  .welcome-subtitle,
+  .welcome-tagline {
+    font-size: 14px;
   }
   
   .enter-button {

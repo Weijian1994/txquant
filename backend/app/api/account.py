@@ -389,7 +389,12 @@ async def put_future_account(
         
         # 清除缓存
         cache.delete(f"account:future:{user.id}")
-        logger.debug(f"Cache cleared for future account: {user.id}")
+        # 清除dashboard缓存，确保状态更新
+        cache.delete(f"dashboard:data:{user.id}")
+        # 清除相关的缓存模式
+        from app.core.cache_utils import delete_cache
+        delete_cache("dashboard", user_id=user.id)
+        logger.debug(f"Cache cleared for future account and dashboard: {user.id}")
         
         log_operation(db, user.id, "save_future_account", {"account_id": body.account_id, "mode": body.mode}, get_client_ip(request))
         logger.debug(f"Future account saved successfully for user {user.id}")

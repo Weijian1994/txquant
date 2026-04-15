@@ -221,6 +221,8 @@ async function onPwdConfirm(login_pwd: string) {
         })
         if (r.data.code === 0) {
           showToast('操作成功')
+          // 重新加载账户数据，确保状态更新
+          await loadAccountData()
           router.replace('/profile')
         } else {
           showToast(r.data.msg || '保存失败')
@@ -235,6 +237,8 @@ async function onPwdConfirm(login_pwd: string) {
         })
         if (r.data.code === 0) {
           showToast('操作成功')
+          // 重新加载账户数据，确保状态更新
+          await loadAccountData()
           router.replace('/profile')
         } else {
           showToast(r.data.msg || '保存失败')

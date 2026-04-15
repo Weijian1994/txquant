@@ -82,7 +82,7 @@ def test_update_future_account_invalid_format(client, token):
 # 测试更新期货账户（格式正确）
 def test_update_future_account_valid_format(client, token):
     response = client.put("/api/account/future", headers={"Authorization": f"Bearer {token}"}, json={
-        "account_id": "SHFE.CU2209",
+        "account_id": "375211",
         "password": "123456",
         "mode": "sim",
         "login_pwd": "testpassword"

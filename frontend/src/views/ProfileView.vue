@@ -340,20 +340,8 @@ onMounted(async () => {
 
 // 提取缓存检查逻辑到单独函数
 async function loadProfileDataWithCache() {
-  // 尝试从本地存储获取缓存数据
-  const cachedData = localStorage.getItem('profileData')
-  if (cachedData) {
-    const data = JSON.parse(cachedData)
-    if (data.timestamp && Date.now() - data.timestamp < 5 * 60 * 1000) { // 5分钟缓存
-      // 使用缓存数据
-      usernameDisplay.value = data.username || 'admin'
-      avatarUrl.value = data.avatar
-      accountFuture.value = data.accountFuture
-      accountStock.value = data.accountStock
-      return
-    }
-  }
-  // 缓存过期或不存在，重新请求
+  // 不使用缓存，直接请求最新数据
+  // 因为账户绑定状态可能会频繁变化
   await loadProfileData()
 }
 
