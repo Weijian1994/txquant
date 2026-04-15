@@ -15,6 +15,8 @@ export const useAccountStore = defineStore('account', () => {
   const lastUpdateTs = ref(0)
   const positions = ref<any[]>([])
   const wsStatus = ref<WebSocketStatus>('disconnected')
+  // API数据加载标志，用于处理WebSocket初始化数据闪烁问题
+  const hasApiData = ref(false)
   
   // WebSocket 实例
   let wsInstance: ReturnType<typeof useWebSocket> | null = null
@@ -46,6 +48,17 @@ export const useAccountStore = defineStore('account', () => {
           const d = msg.data
           console.log('AccountStore: Received account data:', d)
           lastUpdateTs.value = Date.now()
+          
+          // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
+          if (hasApiData.value) {
+            // 检查是否为初始化数据（默认值）
+            const isInitialData = d.total_asset === 10000000
+            if (isInitialData) {
+              console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
+              return
+            }
+          }
+          
           if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
           if (typeof d.today_pnl === 'number') {
             todayPnl.value = d.today_pnl
@@ -56,8 +69,38 @@ export const useAccountStore = defineStore('account', () => {
           if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
         }
         if (msg?.type === 'position' && Array.isArray(msg.data)) {
-          // 无论data是否为空数组，都更新positions.value
-          positions.value = msg.data
+          // 如果API数据已加载，忽略WebSocket的初始化持仓数据（空数组）
+          if (hasApiData.value) {
+            // 检查是否为初始化数据（空数组）
+            const isInitialData = msg.data.length === 0
+            if (isInitialData) {
+              console.log('AccountStore: Ignoring initial WebSocket position data after API data loaded')
+              return
+            }
+            
+            // 当API数据已加载时，保留API数据中的delivery_info字段
+            // 避免WebSocket数据覆盖导致交割月提示闪烁
+            const updatedPositions = msg.data.map((wsPos: any) => {
+              // 查找对应API数据中的持仓
+              const apiPos = positions.value.find((p: any) => 
+                p.symbol === wsPos.symbol && p.direction === wsPos.direction
+              )
+              
+              // 如果找到对应API数据，保留其delivery_info字段
+              if (apiPos && apiPos.delivery_info) {
+                return {
+                  ...wsPos,
+                  delivery_info: apiPos.delivery_info
+                }
+              }
+              return wsPos
+            })
+            
+            positions.value = updatedPositions
+          } else {
+            // API数据未加载时，直接更新
+            positions.value = msg.data
+          }
         }
       },
       (status: WebSocketStatus) => {
@@ -100,6 +143,9 @@ export const useAccountStore = defineStore('account', () => {
       isTradingTime.value = summary.is_trading_time
       console.log('AccountStore: Updated isTradingTime to:', summary.is_trading_time)
     }
+    
+    // 标记API数据已加载，WebSocket初始化数据将不再覆盖
+    hasApiData.value = true
     
     // 更新最后更新时间
     lastUpdateTs.value = now

@@ -572,11 +572,11 @@ async function submitPasswordChange() {
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9;">
         <span class="muted">股票账户</span>
-        <span :class="accountStock?.account_id ? 'ok' : 'muted'">{{ accountStock?.account_id ? '已绑定' : '未绑定' }}</span>
+        <span :class="accountStock?.account_id ? 'ok' : 'not-ok'">{{ accountStock?.account_id ? '已绑定' : '未绑定' }}</span>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0;">
         <span class="muted">期货账户</span>
-        <span :class="accountFuture?.account_id ? 'ok' : 'muted'">{{ accountFuture?.account_id ? '已绑定' : '未绑定' }}</span>
+        <span :class="accountFuture?.account_id ? 'ok' : 'not-ok'">{{ accountFuture?.account_id ? '已绑定' : '未绑定' }}</span>
       </div>
       <button class="btn-secondary" style="margin-top: 8px; width:100%;" @click="goBinding">管理账户</button>
     </div>
@@ -1475,9 +1475,18 @@ input:checked:active + .slider:before {
 
 .ok {
   color: var(--color-success);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
   background: rgba(56, 161, 105, 0.1);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+}
+
+.not-ok {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  background: rgba(100, 116, 139, 0.1);
   padding: 2px 8px;
   border-radius: var(--radius-full);
 }

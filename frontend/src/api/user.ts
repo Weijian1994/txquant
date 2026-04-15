@@ -39,6 +39,14 @@ export function testAccountStock(account_id: string, password: string, broker_id
   return request.post<ApiResponse<{ connected: boolean }>>('/api/account/stock/test', { account_id, password, broker_id })
 }
 
+export function deleteAccountFuture() {
+  return request.delete<ApiResponse<unknown>>('/api/account/future')
+}
+
+export function deleteAccountStock() {
+  return request.delete<ApiResponse<unknown>>('/api/account/stock')
+}
+
 
 
 export function postBacktest(params: { symbols: string[]; start_date: string; end_date: string; initial_capital: number; password: string }) {

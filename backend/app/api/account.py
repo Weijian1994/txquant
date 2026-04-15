@@ -583,3 +583,65 @@ def test_stock_account(body: StockAccountTestRequest):
     except Exception as e:
         logger.error(f"测试股票账户失败: {e}")
         return ApiResponse(code=1005, msg="测试失败，请稍后重试", data={"connected": False})
+
+
+@router.delete("/future", response_model=ApiResponse)
+async def delete_future_account(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """删除期货账户绑定"""
+    logger.debug(f"Deleting future account for user {user.id}")
+    try:
+        row = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+        if row:
+            logger.debug(f"Found future account for user {user.id}, deleting")
+            db.delete(row)
+            db.commit()
+            # 清除缓存
+            cache.delete(f"account:future:{user.id}")
+            # 清除dashboard缓存，确保状态更新
+            cache.delete(f"dashboard:data:{user.id}")
+            # 清除相关的缓存模式
+            from app.core.cache_utils import delete_cache
+            delete_cache("dashboard", user_id=user.id)
+            logger.debug(f"Future account deleted successfully for user {user.id}")
+            log_operation(db, user.id, "delete_future_account", {}, get_client_ip(request))
+        else:
+            logger.debug(f"No future account found for user {user.id}")
+        return ApiResponse(code=0, msg="success")
+    except Exception as e:
+        logger.error(f"删除期货账户失败: {e}")
+        return ApiResponse(code=1005, msg="删除失败，请稍后重试", data=None)
+
+
+@router.delete("/stock", response_model=ApiResponse)
+async def delete_stock_account(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """删除股票账户绑定"""
+    logger.debug(f"Deleting stock account for user {user.id}")
+    try:
+        row = db.query(StockAccount).filter(StockAccount.user_id == user.id).first()
+        if row:
+            logger.debug(f"Found stock account for user {user.id}, deleting")
+            db.delete(row)
+            db.commit()
+            # 清除缓存
+            cache.delete(f"account:stock:{user.id}")
+            # 清除dashboard缓存，确保状态更新
+            cache.delete(f"dashboard:data:{user.id}")
+            # 清除相关的缓存模式
+            from app.core.cache_utils import delete_cache
+            delete_cache("dashboard", user_id=user.id)
+            logger.debug(f"Stock account deleted successfully for user {user.id}")
+            log_operation(db, user.id, "delete_stock_account", {}, get_client_ip(request))
+        else:
+            logger.debug(f"No stock account found for user {user.id}")
+        return ApiResponse(code=0, msg="success")
+    except Exception as e:
+        logger.error(f"删除股票账户失败: {e}")
+        return ApiResponse(code=1005, msg="删除失败，请稍后重试", data=None)

@@ -5,8 +5,8 @@ defineOptions({
 
 import { ref, onMounted, onUnmounted, onActivated, onDeactivated, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { showToast } from 'vant'
-import { getAccountFuture, putAccountFuture, testAccountFuture, getAccountStock, putAccountStock, testAccountStock } from '../api/user'
+import { showToast, showConfirmDialog } from 'vant'
+import { getAccountFuture, putAccountFuture, testAccountFuture, getAccountStock, putAccountStock, testAccountStock, deleteAccountFuture, deleteAccountStock } from '../api/user'
 import PasswordConfirmDialog from '../components/PasswordConfirmDialog.vue'
 import { useLoading } from '../composables/useLoading'
 import LoadingComponent from '../components/LoadingComponent.vue'
@@ -252,6 +252,39 @@ async function onPwdConfirm(login_pwd: string) {
     showToast('请求失败，请稍后重试')
   }
 }
+
+async function unbindAccount(type: 'future' | 'stock') {
+  try {
+    await showConfirmDialog({
+      title: '解除绑定',
+      message: `确定要解除${type === 'future' ? '期货' : '股票'}账户绑定吗？`,
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+    })
+    
+    await withLoading(async () => {
+      let r
+      if (type === 'future') {
+        r = await deleteAccountFuture()
+      } else {
+        r = await deleteAccountStock()
+      }
+      
+      if (r.data.code === 0) {
+        showToast('解除绑定成功')
+        // 重新加载账户数据，确保状态更新
+        await loadAccountData()
+      } else {
+        showToast(r.data.msg || '解除绑定失败')
+      }
+    }, { message: '解除绑定中...' })
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('解除绑定失败:', error)
+      showToast('请求失败，请稍后重试')
+    }
+  }
+}
 </script>
 
 <template>
@@ -284,9 +317,12 @@ async function onPwdConfirm(login_pwd: string) {
         </div>
         <p v-if="showStockPasswordError" class="error-message">{{ stockPasswordError }}</p>
       </div>
-      <div style="display: flex; align-items: center; gap: 12px;">
-          <button class="btn-connect" @click="testConnection('stock')">
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <button v-if="!stockAccountId" class="btn-connect" @click="testConnection('stock')">
             测试连接
+          </button>
+          <button v-else class="btn-unbind" @click="unbindAccount('stock')">
+            解除绑定
           </button>
           <button class="btn-save" @click="save('stock')">
             保存
@@ -318,9 +354,12 @@ async function onPwdConfirm(login_pwd: string) {
         </div>
         <p v-if="showFuturePasswordError" class="error-message">{{ futurePasswordError }}</p>
       </div>
-      <div style="display: flex; align-items: center; gap: 12px;">
-          <button class="btn-connect" @click="testConnection('future')">
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <button v-if="!futureAccountId" class="btn-connect" @click="testConnection('future')">
             测试连接
+          </button>
+          <button v-else class="btn-unbind" @click="unbindAccount('future')">
+            解除绑定
           </button>
           <button class="btn-save" @click="save('future')">
             保存
@@ -657,6 +696,55 @@ async function onPwdConfirm(login_pwd: string) {
   background: linear-gradient(135deg, #1e40af, #1e3a8a);
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
   transform: scale(0.98);
+}
+
+/* 解除绑定按钮 */
+.btn-unbind {
+  background: #ffffff;
+  color: #ef4444;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  border: 1px solid #ef4444;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  box-sizing: border-box;
+  vertical-align: middle;
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+.btn-unbind:hover {
+  background: #fef2f2;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.2);
+}
+
+.btn-unbind:active {
+  background: #ef4444;
+  color: white;
+  box-shadow: 0 4px 12px rgba(239, 68, 68, 0.3);
+  transform: scale(0.98);
+}
+
+.btn-unbind:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  background: #f8fafc;
+  border-color: #e2e8f0;
+  color: #64748b;
 }
 
 /* 连接结果 */
