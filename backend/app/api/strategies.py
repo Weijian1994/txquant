@@ -83,33 +83,45 @@ async def get_strategies(
         
         # 安全地获取配置数据
         config = row.config
+        logger.info(f"Row config type: {type(config)}, value: {config}")
         
         if isinstance(config, str):
             import json
             try:
                 config = json.loads(config)
+                logger.info(f"Parsed config JSON: {config}")
+                logger.info(f"Parsed config keys: {list(config.keys())}")
             except Exception as e:
                 logger.error(f"Failed to parse strategy config JSON string: {e}")
                 config = {}
         elif not isinstance(config, dict):
+            logger.info(f"Config is not a dict, setting to empty dict")
             config = {}
+        else:
+            logger.info(f"Config is already a dict, keys: {list(config.keys())}")
             
         # 深度提取 symbols，处理可能嵌套在 config 字段下的情况
         symbols = config.get("symbols")
+        logger.info(f"Extracted symbols: {symbols}, type: {type(symbols)}")
         if not isinstance(symbols, list):
             # 尝试从嵌套的 config 键中提取
             inner_config = config.get("config")
+            logger.info(f"Inner config: {inner_config}, type: {type(inner_config)}")
             if isinstance(inner_config, dict):
                 symbols = inner_config.get("symbols")
+                logger.info(f"Extracted symbols from inner config dict: {symbols}")
             elif isinstance(inner_config, str):
                 import json
                 try:
                     symbols = json.loads(inner_config).get("symbols")
+                    logger.info(f"Extracted symbols from inner config string: {symbols}")
                 except Exception as e:
                     logger.error(f"Failed to parse inner config JSON string: {e}")
                     pass
-            
+            logger.info(f"Final extracted symbols: {symbols}, type: {type(symbols)}")
+        
         risk = config.get("risk")
+        logger.info(f"Extracted risk: {risk}, type: {type(risk)}")
         if not isinstance(risk, dict):
             inner_config = config.get("config")
             if isinstance(inner_config, dict):
@@ -121,6 +133,7 @@ async def get_strategies(
                 except Exception as e:
                     logger.error(f"Failed to parse inner config JSON string: {e}")
                     pass
+            logger.info(f"Extracted risk from inner config: {risk}")
 
         data = {
             "symbols": symbols if isinstance(symbols, list) else [],

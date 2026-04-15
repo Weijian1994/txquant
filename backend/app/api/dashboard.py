@@ -82,11 +82,11 @@ async def get_dashboard_data(
                     
                     # 唯一键：品种 + 方向 + 模式
                     # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
-                    symbol_code = symbol.split('.')[1] if '.' in symbol else symbol
+                    symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
                     key = f"{symbol_code}_{direction}_{mode}"
                     
-                    # 从PriceServiceV2获取最新价格
-                    current_price = price_service.get_price(symbol_code) or pos_data.get("current_price")
+                    # 从PriceServiceV2获取最新价格，兼容多种格式
+                    current_price = price_service.get_price(symbol) or price_service.get_price(symbol_code) or pos_data.get("current_price")
                     
                     # 判断资产类型
                     is_stock = False
@@ -116,16 +116,21 @@ async def get_dashboard_data(
                     # 计算乘数
                     multiplier = TradingRules.get_multiplier(symbol_code)
                     
-                    # 计算开仓手续费 (基于名义价值)
-                    open_fee = TradingRules.calculate_fee(symbol_code, volume, entry_price, is_open=True)
+                    # 计算成本价格，与WebSocket接口一致
+                    actual_entry_price = pos_data.get("actual_entry_price", 0)
+                    is_trading_time = not TradingRules.is_market_closed()
+                    cost_price = actual_entry_price or entry_price or (pos_data.get("open") if (pos_data.get("open") and is_trading_time) else None)
+                    
+                    # 计算开仓手续费 (基于名义价值)，与WebSocket接口一致
+                    open_fee = TradingRules.calculate_fee(symbol_code, volume, cost_price or 0.0, is_open=True)
                     
                     # 计算最新盈亏
                     unrealized_pnl = 0.0
-                    if current_price and entry_price:
+                    if current_price and cost_price:
                         if direction == "long" or direction == 1:
-                            unrealized_pnl = (current_price - entry_price) * volume * multiplier
+                            unrealized_pnl = (current_price - cost_price) * volume * multiplier
                         else:
-                            unrealized_pnl = (entry_price - current_price) * volume * multiplier
+                            unrealized_pnl = (cost_price - current_price) * volume * multiplier
 
                     # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
                     net_unrealized_pnl = unrealized_pnl - open_fee
@@ -144,7 +149,7 @@ async def get_dashboard_data(
                             "created_at": created_at,
                             "is_today": is_today_open,
                             "merged_ids": [pos_id],
-                            "margin_sum": TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                            "margin_sum": TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
                         }
                     else:
                         item = merged_map[key]
@@ -153,7 +158,7 @@ async def get_dashboard_data(
                         item["unrealized_pnl"] += net_unrealized_pnl
                         item["fee"] += open_fee
                         item["merged_ids"].append(pos_id)
-                        item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, entry_price)
+                        item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
                         if is_today_open:
                             item["is_today"] = True # 如果有多个持仓且其中一个是今天开的，整体标记为包含今日仓
                         if created_at and (not item["created_at"] or created_at < item["created_at"]):

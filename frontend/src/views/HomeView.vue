@@ -750,14 +750,6 @@ function formatTime(date: Date) {
                   <span class="sim-tag" :style="{ background: pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '#e9f0fe' : '' }">
                     {{ pos.symbol?.length === 6 && /^\d+$/.test(pos.symbol) ? '📈 股票' : '📊 期货' }}
                   </span>
-                  <span v-if="pos.delivery_info && (pos.delivery_info.should_close || pos.delivery_info.should_adjust || pos.delivery_info.is_warning)" 
-                        class="delivery-warning" 
-                        :class="{
-                          'critical': pos.delivery_info.should_close,
-                          'warning': pos.delivery_info.is_warning && !pos.delivery_info.should_close
-                        }">
-                    ⚠️ {{ pos.delivery_info.close_reason || pos.delivery_info.adjust_reason || `交割月倒计时: ${pos.delivery_info.warning_days}天` }}
-                  </span>
                   <span class="expand-icon" :class="{ 'rotated': expandedPositions.includes(`${pos.symbol}_${pos.direction}`) }">▼</span>
                 </div>
                 <!-- 核心信息：盈亏 -->
@@ -769,6 +761,23 @@ function formatTime(date: Date) {
                   <div class="pl-percent" :class="pos.pnlClass">
                     盈亏 {{ showAsset ? pos.pnlPercentText : '***' }}
                   </div>
+                </div>
+                <!-- 交割月提醒 -->
+                <div v-if="pos.delivery_info && (pos.delivery_info.should_close || pos.delivery_info.should_adjust || pos.delivery_info.is_warning)" 
+                     class="delivery-warning-container">
+                  <span class="delivery-warning" 
+                        :class="{
+                          'critical': pos.delivery_info.should_close,
+                          'warning': pos.delivery_info.is_warning && !pos.delivery_info.should_close,
+                          'info': pos.delivery_info.should_adjust && !pos.delivery_info.should_close && !pos.delivery_info.is_warning
+                        }">
+                    {{ pos.delivery_info.should_close ? '⚠️ ' : pos.delivery_info.should_adjust ? 'ℹ️ ' : '⚠️ ' }}
+                    {{ pos.delivery_info.close_reason || 
+                       pos.delivery_info.adjust_reason || 
+                       (pos.delivery_info.exchange === 'SHFE' || pos.delivery_info.exchange === 'INE' ? 
+                        `该交易所品种可进入交割月，倒计时: ${pos.delivery_info.warning_days}天` : 
+                        `交割月倒计时: ${pos.delivery_info.warning_days}天`) }}
+                  </span>
                 </div>
                 <!-- 详细信息：默认隐藏 -->
                 <div class="position-details" v-if="expandedPositions.includes(`${pos.symbol}_${pos.direction}`)">
@@ -1305,20 +1314,28 @@ function formatTime(date: Date) {
   border: 1px solid rgba(220, 38, 38, 0.2);
 }
 
+/* 交割月提醒容器 */
+.delivery-warning-container {
+  margin: 6px 0;
+  width: 100%;
+}
+
 /* 交割月提醒样式 */
 .delivery-warning {
   font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
   font-weight: 600;
-  flex-shrink: 0;
-  margin-left: 4px;
   cursor: help;
   animation: pulse-warning 2s infinite;
   line-height: 1.3;
-  max-width: 150px;
+  max-width: 100%;
   white-space: normal;
   word-wrap: break-word;
+  display: inline-block;
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+  border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
 .delivery-warning.critical {
@@ -1331,6 +1348,13 @@ function formatTime(date: Date) {
   background: rgba(245, 158, 11, 0.15);
   color: #f59e0b;
   border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.delivery-warning.info {
+  background: rgba(59, 130, 246, 0.15);
+  color: #3b82f6;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  animation: none;
 }
 
 @keyframes pulse-warning {
@@ -1588,11 +1612,12 @@ function formatTime(date: Date) {
 
 .row-symbol {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
   padding-right: 24px; /* 为右上角的复选框留出空间 */
+  overflow: hidden;
   /* 在小屏幕上调整间距 */
   @media (max-width: 480px) {
     gap: 4px;
@@ -1621,19 +1646,25 @@ function formatTime(date: Date) {
 
 .symbol-name {
   font-weight: 700;
-  font-size: 20px;
+  font-size: 18px;
   color: #1e2f3e;
   letter-spacing: -0.5px;
   display: inline-flex;
   align-items: center;
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .direction {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 16px;
+  padding: 3px 8px;
+  border-radius: 14px;
   background: #eef2ff;
+  flex-shrink: 0;
 }
 
 .direction.long {
@@ -1649,10 +1680,11 @@ function formatTime(date: Date) {
 .sim-tag {
   background: #f0f2f5;
   color: #5a6e8a;
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 12px;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 10px;
   font-weight: 500;
+  flex-shrink: 0;
 }
 
 .today-fee-badge {

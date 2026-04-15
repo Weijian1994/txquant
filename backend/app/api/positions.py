@@ -92,7 +92,7 @@ def get_positions(
     for r in rows:
         r_symbol = r.symbol or ""
         # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
-        symbol = r_symbol.split('.')[1] if '.' in r_symbol else r_symbol
+        symbol = r_symbol.split('.')[-1] if '.' in r_symbol else r_symbol
         # 统一方向字符串
         direction = r.direction.value if hasattr(r.direction, 'value') else str(r.direction)
         if direction not in ['long', 'short']:
@@ -159,7 +159,7 @@ def get_positions(
     # 处理TQSDK持仓
     for symbol, pos in tq_positions.items():
         # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
-        tq_symbol = symbol.split('.')[1] if '.' in symbol else symbol
+        tq_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
         # 统一方向字符串
         # 处理TQSDK的Entity对象
         if hasattr(pos, 'direction'):
