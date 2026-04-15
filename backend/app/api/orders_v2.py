@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Body
 from sqlalchemy.orm import Session
 from typing import Optional
 from datetime import datetime, timedelta
@@ -7,6 +7,7 @@ import logging
 from app.db import get_db
 from app.models.user import User
 from app.schemas.common import ApiResponse
+from app.schemas.order import FutureOrderCreateRequest
 from app.core.deps import get_current_user
 from app.config import settings
 
@@ -296,3 +297,54 @@ async def get_orders(
         import traceback
         logger.error(traceback.format_exc())
         return ApiResponse(code=500, msg=f"获取委托单记录失败: {str(e)}", data=None)
+
+
+@router.post("", response_model=ApiResponse)
+async def create_order(
+    req: FutureOrderCreateRequest = Body(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    try:
+        if not EXECUTOR_AVAILABLE or get_executor is None:
+            return ApiResponse(code=1005, msg="系统错误，交易执行器不可用", data=None)
+
+        executor = get_executor()
+        if not executor or not executor.connected:
+            return ApiResponse(code=1006, msg="交易执行器未连接", data=None)
+
+        executor.user_id = user.id
+        order = executor.place_order(
+            symbol=req.symbol,
+            direction=req.direction,
+            offset=req.offset,
+            volume=req.volume,
+            price=req.limit_price,
+            timeout=settings.order_timeout_seconds,
+        )
+        if not order:
+            return ApiResponse(code=1007, msg="下单失败", data=None)
+
+        try:
+            executor.sync_to_db(db)
+        except Exception:
+            pass
+
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "order_id": getattr(order, "order_id", ""),
+                "symbol": getattr(order, "symbol", req.symbol),
+                "status": getattr(order, "status", ""),
+                "volume_orign": float(getattr(order, "volume_orign", req.volume) or req.volume),
+                "volume_left": float(getattr(order, "volume_left", req.volume) or req.volume),
+                "limit_price": float(getattr(order, "limit_price", req.limit_price or 0.0) or 0.0),
+                "last_msg": getattr(order, "last_msg", ""),
+            },
+        )
+    except Exception as e:
+        logger.error(f"下单失败: {e}")
+        import traceback
+        logger.error(traceback.format_exc())
+        return ApiResponse(code=500, msg=f"下单失败: {str(e)}", data=None)

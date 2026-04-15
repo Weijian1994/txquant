@@ -121,6 +121,12 @@ try:
 except Exception as e:
     print(f"Error: orders_v2 module import failed: {e}")
 
+try:
+    from app.api import engine_control
+    print("Success: engine_control module imported")
+except Exception as e:
+    print(f"Error: engine_control module import failed: {e}")
+
 
 
 @asynccontextmanager
@@ -134,7 +140,20 @@ async def lifespan(app: FastAPI):
     # Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
-        if db.query(User).first() is None:
+        try:
+            first_user = db.query(User).first()
+        except Exception as e:
+            try:
+                from sqlalchemy.exc import OperationalError
+            except Exception:
+                OperationalError = None
+            if OperationalError and isinstance(e, OperationalError) and "no such table" in str(e):
+                Base.metadata.create_all(bind=engine)
+                first_user = db.query(User).first()
+            else:
+                raise
+
+        if first_user is None:
             username = (settings.initial_username or "admin").strip()
             password = (settings.initial_password or "").strip()
             if username and password:
@@ -222,17 +241,19 @@ async def lifespan(app: FastAPI):
     # 初始化Redis缓存
     logger.info("Initializing Redis cache...")
     cache.init()
+
+    is_testing = (getattr(settings, "app_env", "dev") == "test") or ("PYTEST_CURRENT_TEST" in os.environ) or ("pytest" in sys.modules)
     
     # 启动定时任务调度器（合规备份）
-    try:
-        from app.core.scheduler import start_scheduler
-        start_scheduler()
-    except Exception as e:
-        logger.error(f"Scheduler start failed: {e}")
+    if not is_testing:
+        try:
+            from app.core.scheduler import start_scheduler
+            start_scheduler()
+        except Exception as e:
+            logger.error(f"Scheduler start failed: {e}")
     
     # 初始化价格服务 V2（异步订阅模式）
     # 在测试环境下跳过，避免 TQSDK 资源回收导致 Event loop is closed 错误
-    is_testing = (getattr(settings, "app_env", "dev") == "test") or ("PYTEST_CURRENT_TEST" in os.environ) or ("pytest" in sys.modules)
     if not is_testing:
         global price_service
         try:
@@ -282,7 +303,7 @@ async def lifespan(app: FastAPI):
         from app.core.scheduler import stop_scheduler
         stop_scheduler()
     except Exception as e:
-        logger.error(f"Scheduler stop failed: {e}")
+        logger.info(f"Scheduler stop skipped: {e}")
     
     # 关闭Redis连接
     logger.info("Closing Redis connection...")
@@ -436,6 +457,12 @@ try:
     app.include_router(orders_v2.router, prefix="/api")
 except NameError:
     print("⚠️ 委托单记录模块未加载，跳过注册")
+
+# 条件导入engine_control模块
+try:
+    app.include_router(engine_control.router, prefix="/api")
+except NameError:
+    print("⚠️ 引擎控制模块未加载，跳过注册")
 
 
 

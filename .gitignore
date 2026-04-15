@@ -48,6 +48,8 @@ __pycache__/
 # Python packages (should be installed via pip)
 backend/akshare/
 backend/akshare-*.dist-info/
+backend/.deps/
+backend/.venv/
 
 # Database
 *.db

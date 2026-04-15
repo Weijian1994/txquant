@@ -291,12 +291,10 @@ class TradingRules:
         if current_time >= time(21, 0, 0):
             return False
             
-        # 凌晨 (00:00 - 02:30)
+        # 凌晨 (00:00 - 02:30) - 夜盘延续
         if current_time <= time(2, 30, 0):
-            # 周一凌晨通常没有夜盘（除非上周五延续，但在weekday=5已经处理）
-            # 周二到周六凌晨有夜盘（其中周六由weekday=5覆盖）
-            if weekday == 0: # 周一凌晨
-                return True
+            # 周一凌晨是周日晚上夜盘的延续，应该视为交易时间
+            # 周二到周六凌晨是前一天晚上夜盘的延续
             return False
             
         # 交易日日盘
@@ -323,9 +321,16 @@ class TradingRules:
         from datetime import datetime, time
         now = datetime.now()
         current_time = now.time()
+        weekday = now.weekday()
         
-        # 周六周日不交易
-        if now.weekday() >= 5:
+        # 检查周六凌晨 (周五夜盘延续)
+        if weekday == 5:  # 周六
+            if current_time <= time(2, 30, 0):
+                return True  # 周五夜盘还没结束
+            return False  # 周六白天
+            
+        # 周日全天不交易
+        if weekday == 6:  # 周日
             return False
             
         # 日盘
@@ -350,7 +355,18 @@ class TradingRules:
         from datetime import datetime, time
         now = datetime.now()
         current_time = now.time()
+        weekday = now.weekday()
         
+        # 检查周六凌晨 (周五夜盘延续)
+        if weekday == 5:  # 周六
+            if current_time <= time(2, 30, 0):
+                return True  # 周五夜盘还没结束
+            return False  # 周六白天
+            
+        # 周日全天无夜盘
+        if weekday == 6:  # 周日
+            return False
+            
         # 夜盘时间
         if time(21, 0) <= current_time <= time(23, 59): return True
         if time(0, 0) <= current_time <= time(2, 30): return True

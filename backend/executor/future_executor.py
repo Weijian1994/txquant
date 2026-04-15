@@ -7,6 +7,7 @@ import logging
 import os
 import asyncio
 import traceback
+import threading
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 from types import SimpleNamespace
@@ -41,6 +42,11 @@ class FutureExecutor:
         self._max_trades_per_second = 5  # 每秒最大交易次数
         self._max_trades_per_day = 1000  # 每日最大交易次数
         self._night_position_limit = 10  # 夜盘最大持仓手数
+        self._update_thread: Optional[threading.Thread] = None
+        self._update_stop_event = threading.Event()
+        self._update_loop_running = False
+        self._last_update_at = 0.0
+        self._last_snapshot_push_at = 0.0
     
     def is_healthy(self):
         """检查连接是否健康"""
@@ -183,6 +189,7 @@ class FutureExecutor:
             
             self._last_connect_time = current_time
             logger.info(f"期货执行器连接成功, 账号: {final_account_id}, 模式: {'模拟盘' if is_sim else '实盘'}")
+            self._start_update_loop()
             return True
         except Exception as e:
             logger.error(f"连接失败: {e}")
@@ -203,6 +210,7 @@ class FutureExecutor:
         """断开连接"""
         if self.api:
             try:
+                self._stop_update_loop()
                 self.api.close()
                 logger.info("期货执行器已断开连接")
             except Exception as e:
@@ -212,6 +220,160 @@ class FutureExecutor:
         self.is_sim = True  # 重置为默认值
         self.orders.clear()
         self.positions.clear()
+
+    def _start_update_loop(self):
+        if not self.api or self._update_loop_running:
+            return
+        if os.environ.get("TXQUANT_TQ_EVENT_LOOP", "1") != "1":
+            return
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            return
+        self._update_stop_event.clear()
+        self._update_thread = threading.Thread(target=self._update_loop, name="tqsdk-update-loop", daemon=True)
+        self._update_loop_running = True
+        self._update_thread.start()
+
+    def _stop_update_loop(self):
+        if not self._update_loop_running:
+            return
+        self._update_stop_event.set()
+        t = self._update_thread
+        if t and t.is_alive():
+            t.join(timeout=2.0)
+        self._update_loop_running = False
+        self._update_thread = None
+
+    def _update_loop(self):
+        while not self._update_stop_event.is_set():
+            try:
+                self.api.wait_update()
+                self._last_update_at = time.time()
+                self._refresh_local_state()
+                self._push_snapshot_to_cache()
+            except Exception as e:
+                logger.error(f"TQSDK 更新循环异常: {e}")
+                if logger.isEnabledFor(logging.DEBUG):
+                    logger.debug(traceback.format_exc())
+                time.sleep(0.2)
+        self._update_loop_running = False
+
+    def _refresh_local_state(self):
+        try:
+            orders = self.api.get_order()
+            if isinstance(orders, dict):
+                self.orders = orders
+        except Exception:
+            pass
+        try:
+            positions = self.api.get_position()
+            if isinstance(positions, dict):
+                self.positions = positions
+        except Exception:
+            pass
+
+    def _push_snapshot_to_cache(self, user_id: Optional[int] = None):
+        try:
+            now = time.time()
+            if now - self._last_snapshot_push_at < 0.5:
+                return
+            self._last_snapshot_push_at = now
+            from app.core.cache import cache
+            from app.core.cache_utils import get_cache_key, set_cache
+            from app.services.trading_rules import TradingRules
+            import json
+
+            uid = int(user_id or getattr(self, "user_id", 1) or 1)
+
+            account = None
+            try:
+                account = self.api.get_account()
+            except Exception:
+                account = None
+
+            if account:
+                account_key = get_cache_key("account", user_id=uid)
+                account_base = {
+                    "static_balance": float(getattr(account, "static_balance", getattr(account, "balance", 0.0)) or 0.0),
+                    "realized_pnl": float(getattr(account, "close_profit", getattr(account, "realized_pnl", 0.0)) or 0.0),
+                    "available": float(getattr(account, "available", 0.0) or 0.0),
+                    "margin": float(getattr(account, "margin", 0.0) or 0.0),
+                    "float_profit": float(getattr(account, "float_profit", getattr(account, "floating_pnl", 0.0)) or 0.0),
+                }
+                cache.set(account_key, account_base, expire=5)
+
+            positions_key = get_cache_key("positions", user_id=uid)
+            cache.delete(positions_key)
+            for k, pos in (self.positions or {}).items():
+                symbol = getattr(pos, "symbol", None) or (k if isinstance(k, str) else "")
+                if not symbol:
+                    exchange_id = getattr(pos, "exchange_id", "")
+                    instrument_id = getattr(pos, "instrument_id", "")
+                    if exchange_id and instrument_id:
+                        symbol = f"{exchange_id}.{instrument_id}"
+                if not symbol:
+                    continue
+
+                symbol_code = symbol.split(".")[-1]
+                mode = "sim" if self.is_sim else "real"
+
+                pos_long = int(getattr(pos, "pos_long", 0) or 0)
+                pos_short = int(getattr(pos, "pos_short", 0) or 0)
+                if pos_long <= 0 and pos_short <= 0:
+                    continue
+
+                last_price = float(getattr(pos, "last_price", 0.0) or 0.0)
+                open_price_long = float(getattr(pos, "open_price_long", 0.0) or 0.0)
+                open_price_short = float(getattr(pos, "open_price_short", 0.0) or 0.0)
+
+                if pos_long > 0:
+                    multiplier = TradingRules.get_multiplier(symbol)
+                    entry_price = open_price_long
+                    current_price = last_price if last_price > 0 else entry_price
+                    unrealized_pnl = (current_price - entry_price) * pos_long * multiplier if (entry_price > 0 and current_price > 0) else 0.0
+                    position_data = {
+                        "symbol": symbol_code,
+                        "direction": "long",
+                        "volume": pos_long,
+                        "entry_price": entry_price,
+                        "actual_entry_price": entry_price,
+                        "current_price": current_price,
+                        "unrealized_pnl": float(unrealized_pnl),
+                        "fee": 0.0,
+                        "market": "future",
+                        "mode": mode,
+                        "created_at": datetime.now().isoformat(),
+                    }
+                    cache.hset(positions_key, f"{symbol_code}_long_{mode}", json.dumps(position_data, ensure_ascii=False))
+
+                if pos_short > 0:
+                    multiplier = TradingRules.get_multiplier(symbol)
+                    entry_price = open_price_short
+                    current_price = last_price if last_price > 0 else entry_price
+                    unrealized_pnl = (entry_price - current_price) * pos_short * multiplier if (entry_price > 0 and current_price > 0) else 0.0
+                    position_data = {
+                        "symbol": symbol_code,
+                        "direction": "short",
+                        "volume": pos_short,
+                        "entry_price": entry_price,
+                        "actual_entry_price": entry_price,
+                        "current_price": current_price,
+                        "unrealized_pnl": float(unrealized_pnl),
+                        "fee": 0.0,
+                        "market": "future",
+                        "mode": mode,
+                        "created_at": datetime.now().isoformat(),
+                    }
+                    cache.hset(positions_key, f"{symbol_code}_short_{mode}", json.dumps(position_data, ensure_ascii=False))
+
+            cache.expire(positions_key, 10)
+            try:
+                cache.set("service:status:tqsdk_last_update", str(int(self._last_update_at)), expire=30)
+            except Exception:
+                pass
+        except Exception as e:
+            logger.error(f"TQSDK 快照写缓存失败: {e}")
+            if logger.isEnabledFor(logging.DEBUG):
+                logger.debug(traceback.format_exc())
     
     def reconnect(self, max_attempts=3, delay=2):
         """重新连接到交易接口
@@ -332,35 +494,24 @@ class FutureExecutor:
                 # 创建一个空字典
                 orders_dict = {}
                 
-                # 尝试直接返回模拟订单数据，用于测试
-                # 这是一个临时解决方案，用于验证API接口是否正常工作
-                logger.info("返回模拟订单数据")
-                orders_dict = {
-                    "order1": {
-                        "order_id": "order1",
-                        "symbol": "SHFE.cu2608",
-                        "direction": "BUY",
-                        "offset": "OPEN",
-                        "limit_price": 100870.0,
-                        "volume_orign": 1,
-                        "volume_left": 0,
-                        "status": "FINISHED",
-                        "insert_time": "2026-04-14 13:54:03",
-                        "exchange_order_id": "exchange1"
-                    },
-                    "order2": {
-                        "order_id": "order2",
-                        "symbol": "SHFE.rb2605",
-                        "direction": "BUY",
-                        "offset": "OPEN",
-                        "limit_price": 3800.0,
-                        "volume_orign": 1,
-                        "volume_left": 0,
-                        "status": "FINISHED",
-                        "insert_time": "2026-04-14 13:54:00",
-                        "exchange_order_id": "exchange2"
-                    }
-                }
+                # 尝试从Entity对象中提取订单数据
+                try:
+                    # 遍历Entity对象中的所有订单
+                    for order_id, order in orders.items():
+                        # 检查是否是订单对象
+                        if hasattr(order, 'order_id') or hasattr(order, 'id'):
+                            orders_dict[order_id] = order
+                except Exception as e:
+                    logger.error(f"遍历TQSDK订单失败: {e}")
+                    # 回退到使用__dict__的方式
+                    if hasattr(orders, '__dict__'):
+                        # 尝试获取订单数据
+                        for key, value in orders.__dict__.items():
+                            # 跳过私有属性
+                            if not key.startswith('_'):
+                                # 检查value是否是订单对象
+                                if hasattr(value, 'order_id') or hasattr(value, 'id'):
+                                    orders_dict[key] = value
                 logger.info(f"获取到 {len(orders_dict)} 个订单")
                 return orders_dict
         except Exception as e:
@@ -391,33 +542,24 @@ class FutureExecutor:
                 # 创建一个空字典
                 trades_dict = {}
                 
-                # 尝试直接返回模拟成交数据，用于测试
-                # 这是一个临时解决方案，用于验证API接口是否正常工作
-                logger.info("返回模拟成交数据")
-                trades_dict = {
-                    "trade1": {
-                        "trade_id": "trade1",
-                        "symbol": "SHFE.cu2608",
-                        "direction": "BUY",
-                        "offset": "OPEN",
-                        "price": 100870.0,
-                        "volume": 1,
-                        "trade_time": "2026-04-14 13:54:03",
-                        "fee": 12.5,
-                        "order_id": "order1"
-                    },
-                    "trade2": {
-                        "trade_id": "trade2",
-                        "symbol": "SHFE.rb2605",
-                        "direction": "BUY",
-                        "offset": "OPEN",
-                        "price": 3800.0,
-                        "volume": 1,
-                        "trade_time": "2026-04-14 13:54:00",
-                        "fee": 5.0,
-                        "order_id": "order2"
-                    }
-                }
+                # 尝试从Entity对象中提取成交数据
+                try:
+                    # 遍历Entity对象中的所有成交
+                    for trade_id, trade in trades.items():
+                        # 检查是否是成交对象
+                        if hasattr(trade, 'trade_id') or hasattr(trade, 'id'):
+                            trades_dict[trade_id] = trade
+                except Exception as e:
+                    logger.error(f"遍历TQSDK成交失败: {e}")
+                    # 回退到使用__dict__的方式
+                    if hasattr(trades, '__dict__'):
+                        # 尝试获取成交数据
+                        for key, value in trades.__dict__.items():
+                            # 跳过私有属性
+                            if not key.startswith('_'):
+                                # 检查value是否是成交对象
+                                if hasattr(value, 'trade_id') or hasattr(value, 'id'):
+                                    trades_dict[key] = value
                 logger.info(f"获取到 {len(trades_dict)} 个成交")
                 return trades_dict
         except Exception as e:
@@ -496,6 +638,40 @@ class FutureExecutor:
         """检查是否是交易时间"""
         from app.services.trading_rules import TradingRules
         return not TradingRules.is_market_closed()
+
+    def _normalize_symbol(self, symbol: str) -> str:
+        if not symbol:
+            return symbol
+        if "." in symbol:
+            return symbol
+        from app.services.trading_rules import TradingRules
+        exchange = TradingRules.get_exchange_prefix(symbol)
+        return f"{exchange}.{symbol}"
+
+    def _normalize_offset(self, symbol: str, offset: str, direction: str, volume: int) -> str:
+        if not offset:
+            return offset
+        o = str(offset).upper().replace(" ", "")
+        o = o.replace("CLOSE_TODAY", "CLOSETODAY").replace("CLOSEYESTERDAY", "CLOSE")
+        o = o.replace("CLOSE_YESTERDAY", "CLOSE").replace("CLOSE_TODAY", "CLOSETODAY")
+        if o not in {"OPEN", "CLOSE", "CLOSETODAY"}:
+            return o
+        if o != "CLOSE":
+            return o
+        try:
+            if symbol.startswith(("SHFE.", "INE.")):
+                pos = (self.positions or {}).get(symbol)
+                if pos:
+                    is_buy = str(direction).upper() == "BUY"
+                    if is_buy:
+                        today = int(getattr(pos, "volume_short_today", 0) or 0)
+                    else:
+                        today = int(getattr(pos, "volume_long_today", 0) or 0)
+                    if today > 0:
+                        return "CLOSETODAY"
+        except Exception:
+            pass
+        return "CLOSE"
     
     def is_trading_hours(self):
         """检查是否是交易时间（与股票执行器保持一致的接口）"""
@@ -518,6 +694,21 @@ class FutureExecutor:
         """
         if not self.connected or not self.api:
             logger.error("未连接到交易接口")
+            return None
+
+        symbol = self._normalize_symbol(symbol)
+        direction = str(direction).upper()
+        offset = self._normalize_offset(symbol, offset, direction, int(volume))
+        if price is not None:
+            try:
+                price = float(price)
+            except Exception:
+                price = None
+            if price is not None and price <= 0:
+                price = None
+        volume = int(volume)
+        if volume <= 0:
+            logger.error("下单数量无效")
             return None
         
         # 检查交易时间
@@ -542,6 +733,25 @@ class FutureExecutor:
         for retry in range(max_retries):
             try:
                 logger.info(f"下单: {direction} {offset} {symbol} {volume}手，价格: {price or '市价'}")
+
+                quote = None
+                try:
+                    quote = self.api.get_quote(symbol)
+                    self.api.wait_update()
+                except Exception:
+                    quote = None
+
+                if quote and price:
+                    upper = getattr(quote, "upper_limit", None)
+                    lower = getattr(quote, "lower_limit", None)
+                    try:
+                        upper_v = float(upper) if upper is not None else None
+                        lower_v = float(lower) if lower is not None else None
+                    except Exception:
+                        upper_v, lower_v = None, None
+                    if lower_v is not None and upper_v is not None and (price < lower_v or price > upper_v):
+                        logger.error(f"价格不合法: {price} 不在涨跌停区间 [{lower_v}, {upper_v}]")
+                        return None
                 
                 # 下单
                 if price:
@@ -561,17 +771,15 @@ class FutureExecutor:
                         offset=offset,
                         volume=volume
                     )
-                
-                # 等待订单成交或超时
+
                 start_time = time.time()
-                while time.time() - start_time < timeout:
+                while time.time() - start_time < min(timeout, 2):
                     self.api.wait_update()
-                    if order.status == 'FINISHED':
-                        logger.info(f"订单已成交: {order.order_id}")
+                    if getattr(order, "status", ""):
                         break
-                
-                # 保存订单
-                self.orders[order.order_id] = order
+
+                if getattr(order, "order_id", None):
+                    self.orders[order.order_id] = order
                 return order
             except Exception as e:
                 logger.error(f"下单失败: {e}")
@@ -603,11 +811,19 @@ class FutureExecutor:
         
         try:
             # 检查订单是否存在
-            if order_id not in self.orders:
+            order = None
+            if order_id in self.orders:
+                order = self.orders.get(order_id)
+            if order is None:
+                try:
+                    orders = self.get_orders()
+                    order = orders.get(order_id)
+                except Exception:
+                    order = None
+            if order is None:
                 logger.error(f"订单不存在: {order_id}")
                 return False
-            
-            order = self.orders[order_id]
+
             logger.info(f"撤单: {order_id}")
             
             # 撤单
@@ -618,9 +834,19 @@ class FutureExecutor:
             timeout = 10
             while time.time() - start_time < timeout:
                 self.api.wait_update()
-                if order.status == 'CANCELLED':
-                    logger.info(f"撤单成功: {order_id}")
-                    return True
+                status = getattr(order, "status", "")
+                volume_left = getattr(order, "volume_left", None)
+                if status == "FINISHED":
+                    if volume_left is None:
+                        logger.info(f"订单已结束: {order_id}")
+                        return True
+                    try:
+                        if float(volume_left) > 0:
+                            logger.info(f"撤单成功: {order_id}")
+                            return True
+                    except Exception:
+                        logger.info(f"订单已结束: {order_id}")
+                        return True
             
             logger.warning(f"撤单超时: {order_id}")
             return False
@@ -873,7 +1099,7 @@ class FutureExecutor:
         try:
             from app.models.position import Position, PositionMarket
             from app.models.account import Account, FutureAccount
-            from app.models.order import Order, OrderStatus
+            from app.models.order import Order, OrderStatus, OrderDirection, Market
             from datetime import datetime
             
             # 获取用户ID
@@ -884,47 +1110,6 @@ class FutureExecutor:
             
             # 获取订单信息
             orders = self.get_orders()
-            
-            # 同步订单数据
-            if orders:
-                for order_id, order in orders.items():
-                    # 检查订单是否已经存在
-                    existing_order = db.query(Order).filter(
-                        Order.order_id == order_id,
-                        Order.user_id == user_id
-                    ).first()
-                    
-                    if not existing_order:
-                        # 获取订单属性
-                        symbol = getattr(order, 'instrument_id', getattr(order, 'symbol', ''))
-                        direction = getattr(order, 'direction', '').lower()
-                        volume = getattr(order, 'volume', 0)
-                        price = getattr(order, 'price', getattr(order, 'limit_price', 0))
-                        status = getattr(order, 'status', '')
-                        # 转换订单状态
-                        status_map = {
-                            'PENDING': OrderStatus.pending,
-                            'SUBMITTED': OrderStatus.submitted,
-                            'PARTIAL_FILLED': OrderStatus.partial_filled,
-                            'FINISHED': OrderStatus.filled,
-                            'CANCELLED': OrderStatus.canceled,
-                            'REJECTED': OrderStatus.rejected
-                        }
-                        status = status_map.get(status, OrderStatus.pending)
-                        
-                        # 创建新订单记录
-                        new_order = Order(
-                            user_id=user_id,
-                            order_id=order_id,
-                            symbol=symbol,
-                            direction=direction,
-                            volume=volume,
-                            price=price,
-                            status=status,
-                            created_at=datetime.now()
-                        )
-                        db.add(new_order)
-            
             # 同步持仓数据
             if positions:
                 for symbol, pos in positions.items():
@@ -1068,30 +1253,76 @@ class FutureExecutor:
             
             # 同步订单信息
             orders = self.get_orders()
+            trades_by_order = {}
+            try:
+                trades_map = self.get_trades()
+                for _, trade_list in (trades_map or {}).items():
+                    for t in trade_list or []:
+                        oid = getattr(t, "order_id", "") or ""
+                        if oid:
+                            trades_by_order.setdefault(oid, []).append(t)
+            except Exception:
+                trades_by_order = {}
             for order_id, order in orders.items():
                 # 获取订单信息
                 symbol = getattr(order, 'symbol', getattr(order, 'instrument_id', ''))
-                direction = getattr(order, 'direction', 'buy').lower()
-                offset = getattr(order, 'offset', 'OPEN')
-                volume = getattr(order, 'volume', 0)
+                direction_raw = str(getattr(order, 'direction', '') or '').upper()
+                direction = OrderDirection.buy if direction_raw == "BUY" else OrderDirection.sell if direction_raw == "SELL" else OrderDirection.buy
+                volume = float(getattr(order, 'volume', 0) or 0)
                 price = getattr(order, 'limit_price', getattr(order, 'price', 0))
-                status = getattr(order, 'status', 'PENDING')
-                # 尝试获取成交价格和成交数量
-                trade_price = getattr(order, 'trade_price', getattr(order, 'last_price', 0))  # 成交价格
-                trade_volume = getattr(order, 'trade_volume', volume)  # 成交数量，默认为订单数量
+                status_raw = str(getattr(order, 'status', '') or '')
+                volume_orign = getattr(order, "volume_orign", None)
+                if volume_orign is None:
+                    volume_orign = getattr(order, "volume", 0)
+                try:
+                    volume_orign = float(volume_orign or 0)
+                except Exception:
+                    volume_orign = 0.0
+                volume_left = getattr(order, "volume_left", None)
+                filled_volume = 0.0
+                if volume_left is not None:
+                    try:
+                        filled_volume = max(0.0, volume_orign - float(volume_left))
+                    except Exception:
+                        filled_volume = 0.0
+
+                trade_price = 0.0
+                trade_volume = filled_volume
+                fee = 0.0
+                tlist = trades_by_order.get(order_id, [])
+                if tlist:
+                    try:
+                        total = 0.0
+                        notional = 0.0
+                        for t in tlist:
+                            v = float(getattr(t, "volume", 0) or 0)
+                            p = float(getattr(t, "price", 0) or 0)
+                            total += v
+                            notional += v * p
+                            fee += float(getattr(t, "fee", 0) or 0)
+                        if total > 0:
+                            trade_volume = total
+                            trade_price = notional / total if notional > 0 else 0.0
+                    except Exception:
+                        pass
                 
                 # 计算成交盈亏
                 pnl = 0.0
-                if status == 'FINISHED' and trade_price > 0 and trade_volume > 0:
+                if status_raw == 'FINISHED' and trade_price > 0 and trade_volume > 0:
                     # 从持仓中获取开仓价格
                     if symbol in positions:
                         pos = positions[symbol]
-                        if direction == 'SELL':
+                        if direction_raw == 'SELL':
                             # 平多仓或开空仓
                             open_price = getattr(pos, 'open_price_long', 0)
                             if open_price > 0:
                                 # 平多仓
-                                pnl = (trade_price - open_price) * trade_volume * 10  # 假设乘数为10
+                                try:
+                                    from app.services.trading_rules import TradingRules
+                                    multiplier = TradingRules.get_multiplier(symbol)
+                                except Exception:
+                                    multiplier = 10
+                                pnl = (trade_price - open_price) * trade_volume * multiplier
                             else:
                                 # 开空仓，暂时不计算盈亏
                                 pass
@@ -1100,27 +1331,32 @@ class FutureExecutor:
                             open_price = getattr(pos, 'open_price_short', 0)
                             if open_price > 0:
                                 # 平空仓
-                                pnl = (open_price - trade_price) * trade_volume * 10  # 假设乘数为10
+                                try:
+                                    from app.services.trading_rules import TradingRules
+                                    multiplier = TradingRules.get_multiplier(symbol)
+                                except Exception:
+                                    multiplier = 10
+                                pnl = (open_price - trade_price) * trade_volume * multiplier
                             else:
                                 # 开多仓，暂时不计算盈亏
                                 pass
                 
-                # 计算手续费
-                fee = 0.0
-                if trade_price > 0 and trade_volume > 0:
-                    from app.services.trading_rules import TradingRules
-                    fee = TradingRules.calculate_fee(symbol, trade_volume, trade_price, is_open=False)
-                
                 # 转换订单状态
-                status_map = {
-                    'PENDING': OrderStatus.pending,
-                    'SUBMITTED': OrderStatus.submitted,
-                    'PARTIAL_FILLED': OrderStatus.partial_filled,
-                    'FINISHED': OrderStatus.filled,
-                    'CANCELLED': OrderStatus.canceled,
-                    'REJECTED': OrderStatus.rejected
-                }
-                db_status = status_map.get(status, OrderStatus.pending)
+                last_msg = str(getattr(order, "last_msg", "") or "")
+                if status_raw == "ALIVE":
+                    db_status = OrderStatus.partial_filled if filled_volume > 0 else OrderStatus.submitted
+                elif status_raw == "FINISHED":
+                    if volume_orign > 0 and filled_volume >= volume_orign:
+                        db_status = OrderStatus.filled
+                    elif filled_volume > 0:
+                        db_status = OrderStatus.canceled
+                    else:
+                        if ("拒绝" in last_msg) or ("失败" in last_msg) or ("REJECT" in last_msg.upper()):
+                            db_status = OrderStatus.rejected
+                        else:
+                            db_status = OrderStatus.canceled
+                else:
+                    db_status = OrderStatus.pending
                 
                 # 检查数据库中是否已有该订单
                 db_order = db.query(Order).filter(
@@ -1148,6 +1384,7 @@ class FutureExecutor:
                         volume=volume,
                         price=price,
                         status=db_status,
+                        market=Market.future,
                         pnl=pnl,
                         fee=fee,
                         created_at=datetime.now(),
@@ -1191,9 +1428,14 @@ class FutureExecutor:
 # 全局期货执行器实例
 _future_executor_instance = None
 
-def get_executor():
-    """获取期货执行器实例"""
+def get_executor(new_instance: bool = False):
+    """获取期货执行器实例
+
+    new_instance=True 时返回独立实例（用于同时维护 sim/real 两条连接，或多账号隔离）。
+    """
     global _future_executor_instance
+    if new_instance:
+        return FutureExecutor()
     if _future_executor_instance is None:
         _future_executor_instance = FutureExecutor()
     return _future_executor_instance

@@ -19,8 +19,10 @@ _global_memory_cache_lock = threading.Lock()
 
 # 文件缓存路径
 import os
-_FILE_CACHE_PATH = "d:\\txquant\\backend\\file_cache"
-# 确保文件缓存目录存在
+from pathlib import Path
+
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_FILE_CACHE_PATH = str((_BACKEND_DIR / "file_cache").resolve())
 os.makedirs(_FILE_CACHE_PATH, exist_ok=True)
 
 

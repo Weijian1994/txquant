@@ -72,6 +72,34 @@ class RiskManager:
         symbol_risk_config_info = hash(str(symbol_risk_config)) if symbol_risk_config else 0
         
         return f"{account_info}:{position_info}:{symbol_info}:{volume_info}:{risk_config_info}:{symbol_risk_config_info}"
+
+    def _get_position_volume(self, position: Optional[Any]) -> int:
+        if not position:
+            return 0
+        if hasattr(position, "volume"):
+            try:
+                return int(getattr(position, "volume") or 0)
+            except Exception:
+                pass
+        try:
+            pos_long = int(getattr(position, "pos_long", 0) or 0)
+            pos_short = int(getattr(position, "pos_short", 0) or 0)
+            return pos_long + pos_short
+        except Exception:
+            return 0
+
+    def _get_position_price(self, position: Optional[Any]) -> float:
+        if not position:
+            return 0.0
+        for k in ("current_price", "last_price", "price"):
+            if hasattr(position, k):
+                try:
+                    v = float(getattr(position, k) or 0.0)
+                    if v > 0:
+                        return v
+                except Exception:
+                    continue
+        return 0.0
     
     def check_position_limit(self, position: Optional[Any], symbol: str, volume: int, 
                            risk_config: Dict[str, Any], symbol_risk_config: Optional[Dict[str, Any]] = None) -> bool:
@@ -105,10 +133,10 @@ class RiskManager:
                 max_position = risk_config.get('max_position_future', 10)
         
         # 检查单品种最大持仓限制
-        if position and hasattr(position, 'volume'):
-            if position.volume + volume > max_position:
-                logger.warning(f"风控: {symbol} 超出单品种最大持仓限制")
-                return False
+        current_volume = self._get_position_volume(position)
+        if current_volume + volume > max_position:
+            logger.warning(f"风控: {symbol} 超出单品种最大持仓限制")
+            return False
         
         return True
     
@@ -257,7 +285,7 @@ class RiskManager:
         """
         # 获取市场总持仓数据
         market_total_position = self.get_market_total_position(symbol)
-        current_position = position.volume if (position and hasattr(position, 'volume')) else 0
+        current_position = self._get_position_volume(position)
         new_position = current_position + volume
         position_ratio = new_position / market_total_position if market_total_position > 0 else 0
         
@@ -492,9 +520,10 @@ class RiskManager:
         
         # 计算每个持仓的风险
         for symbol, position in positions.items():
-            if hasattr(position, 'volume') and hasattr(position, 'current_price'):
-                # 简单风险计算：持仓价值
-                position_value = position.volume * position.current_price
+            v = self._get_position_volume(position)
+            p = self._get_position_price(position)
+            if v > 0 and p > 0:
+                position_value = v * p
                 position_risks[symbol] = position_value
                 total_risk += position_value
         
@@ -617,8 +646,9 @@ class RiskManager:
             return False
         
         # 检查流动性风险
-        if position and hasattr(position, 'current_price'):
-            if not self.check_liquidity_risk(symbol, volume, position.current_price):
+        price = self._get_position_price(position)
+        if price > 0:
+            if not self.check_liquidity_risk(symbol, volume, price):
                 self._risk_check_cache[cache_key] = (False, current_time)
                 return False
         

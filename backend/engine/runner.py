@@ -8,6 +8,7 @@ import time
 import sys
 import os
 import logging
+import json
 
 # 强制设置系统输出编码为 UTF-8，防止在部分终端乱码
 if sys.platform.startswith('win'):
@@ -178,6 +179,30 @@ def check_risk(account, position, symbol, volume, risk_config, symbol_risk_confi
     return risk_manager.check_all(account, position, symbol, volume, risk_config, symbol_risk_config)
 
 
+def _normalize_strategy_config(raw: object) -> dict:
+    cfg = raw or {}
+    if isinstance(cfg, str):
+        try:
+            cfg = json.loads(cfg)
+        except Exception:
+            cfg = {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    nested = cfg.get("config")
+    if isinstance(nested, dict):
+        merged = dict(nested)
+        for k, v in cfg.items():
+            if k == "config":
+                continue
+            merged[k] = v
+        cfg = merged
+    if not isinstance(cfg.get("symbols"), list):
+        cfg["symbols"] = []
+    if not isinstance(cfg.get("risk"), dict):
+        cfg["risk"] = {}
+    return cfg
+
+
 def execute_strategy_with_trading_system(
     symbol: str,
     symbol_config: dict,
@@ -254,11 +279,10 @@ def execute_strategy_with_trading_system(
         if signals:
             logger.info(f"执行 {len(signals)} 个交易信号")
             positions = executor.get_positions()
-            # 检查是否有持仓，TQSDK的Position对象使用pos_long和pos_short属性
-            has_position = tqsdk_symbol in positions
-            if has_position:
-                pos = positions[tqsdk_symbol]
-                has_position = getattr(pos, 'pos_long', 0) > 0 or getattr(pos, 'pos_short', 0) > 0
+            current_pos = positions.get(tqsdk_symbol)
+            pos_long = int(getattr(current_pos, "pos_long", 0) or 0) if current_pos else 0
+            pos_short = int(getattr(current_pos, "pos_short", 0) or 0) if current_pos else 0
+            has_position = (pos_long + pos_short) > 0
             
             # 一次性获取风控管理器和风控配置
             risk_manager = get_risk_manager()
@@ -289,18 +313,10 @@ def execute_strategy_with_trading_system(
                     offset = "OPEN"
                 else:
                     # 如果已有持仓，根据信号方向决定是平仓还是反手
-                    current_pos = positions[tqsdk_symbol]
-                    # 检查当前持仓方向，TQSDK的Position对象使用pos_long和pos_short属性
-                    has_long_pos = getattr(current_pos, 'pos_long', 0) > 0
-                    has_short_pos = getattr(current_pos, 'pos_short', 0) > 0
-                    
-                    # 确定当前持仓方向
-                    current_direction = None
-                    if has_long_pos:
-                        current_direction = "BUY"
-                    elif has_short_pos:
-                        current_direction = "SELL"
-                    
+                    current_pos = positions.get(tqsdk_symbol)
+                    has_long_pos = int(getattr(current_pos, "pos_long", 0) or 0) > 0 if current_pos else False
+                    has_short_pos = int(getattr(current_pos, "pos_short", 0) or 0) > 0 if current_pos else False
+                    current_direction = "BUY" if has_long_pos and not has_short_pos else "SELL" if has_short_pos and not has_long_pos else None
                     if current_direction == direction:
                         # 同方向，继续开仓
                         offset = "OPEN"
@@ -513,11 +529,10 @@ def execute_strategy_ma_fallback(
             logger.error(f"缓存 MA Diff 失败: {e}")
         
         positions = executor.get_positions()
-        # 检查是否有持仓，TQSDK的Position对象使用pos_long和pos_short属性
-        has_position = tqsdk_symbol in positions
-        if has_position:
-            pos = positions[tqsdk_symbol]
-            has_position = getattr(pos, 'pos_long', 0) > 0 or getattr(pos, 'pos_short', 0) > 0
+        current_pos = positions.get(tqsdk_symbol)
+        pos_long = int(getattr(current_pos, "pos_long", 0) or 0) if current_pos else 0
+        pos_short = int(getattr(current_pos, "pos_short", 0) or 0) if current_pos else 0
+        has_position = (pos_long + pos_short) > 0
         
         current_fast = klines['fast_ma'].iloc[-1]
         current_slow = klines['slow_ma'].iloc[-1]
@@ -535,12 +550,12 @@ def execute_strategy_ma_fallback(
                 logger.info(f"状态信号: {symbol}, 开多 ({fast_period}/{slow_period})")
         elif current_fast < current_slow:
             if has_position:
-                pos = positions[tqsdk_symbol]
-                # 仅当持有多头时才平仓，TQSDK的Position对象使用pos_long属性
-                if getattr(pos, 'pos_long', 0) > 0:
+                pos = positions.get(tqsdk_symbol)
+                pos_long = int(getattr(pos, "pos_long", 0) or 0) if pos else 0
+                if pos_long > 0:
                     direction = "SELL"
                     offset = "CLOSE"
-                    volume = getattr(pos, 'pos_long', 0)
+                    volume = pos_long
                     logger.info(f"状态信号: {symbol}, 平仓 ({fast_period}/{slow_period})")
         
         if direction and offset:
@@ -734,7 +749,10 @@ def main():
                 logger.info(f"模拟盘当前连接状态: {future_executor_sim.connected}")
                 if not future_executor_sim.connected or not future_executor_sim.is_healthy():
                     logger.info("检测到模拟盘连接断开，尝试自动重连...")
-                    result = future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
+                    if settings.future_sim_account_id and settings.future_sim_password:
+                        result = future_executor_sim.connect(settings.future_sim_account_id, settings.future_sim_password, is_sim=True)
+                    else:
+                        result = False
                     future_sim_connected = future_executor_sim.connected
                     logger.info(f"模拟盘连接结果: {result}, 连接状态: {future_executor_sim.connected}")
                 else:
@@ -834,7 +852,7 @@ def main():
                     logger.error(f"重连实盘失败: {e}")
 
 
-                config = strategy.config or {}
+                config = _normalize_strategy_config(strategy.config)
                 symbols = config.get('symbols', [])
                 risk_config = config.get('risk', {})
                 
@@ -865,6 +883,14 @@ def main():
                         
                         # 期货策略执行
                         if not executor.connected:
+                            try:
+                                future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
+                                if future_account and str(getattr(future_account.mode, "value", future_account.mode)) == "sim":
+                                    password = decrypt_account_password(future_account.password_encrypted)
+                                    executor.connect(future_account.account_id, password, is_sim=True)
+                                    future_sim_connected = executor.connected
+                            except Exception:
+                                pass
                             logger.warning(f"执行器未连接，跳过 {symbol}")
                             continue
                         

@@ -35,6 +35,23 @@ def test_get_strategies(client, token):
     assert "symbols" in data["data"]
 
 
+def test_engine_status_endpoint(client, token):
+    r = client.get("/api/engine/status", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    data = r.json()
+    assert data.get("status") in ["running", "stopped"]
+
+
+def test_engine_diagnostics_endpoint(client, token):
+    r = client.get("/api/engine/diagnostics", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    data = r.json()
+    assert "engine_running" in data
+    assert "strategy" in data
+    assert "symbols" in data
+    assert "notes" in data
+
+
 def test_put_strategies(client, token):
     payload = {
         "config": {
