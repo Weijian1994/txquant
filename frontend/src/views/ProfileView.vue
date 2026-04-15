@@ -1475,6 +1475,7 @@ input:checked:active + .slider:before {
 
 .ok {
   color: var(--color-success);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   background: rgba(56, 161, 105, 0.1);
   padding: 2px 8px;
