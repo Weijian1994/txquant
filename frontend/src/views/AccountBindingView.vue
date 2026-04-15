@@ -112,6 +112,7 @@ async function loadAccountData() {
         futureCompany.value = futureRes.data.data.future_company || ''
         ctpAppId.value = futureRes.data.data.ctp_app_id || ''
         ctpAuthCode.value = futureRes.data.data.ctp_auth_code || ''
+        // 密码字段不重新加载，因为后端出于安全考虑不返回密码
       } else {
         console.error('获取期货账户信息失败:', futureRes.data.msg)
       }
@@ -121,6 +122,7 @@ async function loadAccountData() {
       if (stockRes.data.code === 0 && stockRes.data.data) {
         stockAccountId.value = stockRes.data.data.account_id || ''
         brokerId.value = stockRes.data.data.broker_id || ''
+        // 密码字段不重新加载，因为后端出于安全考虑不返回密码
       } else {
         console.error('获取股票账户信息失败:', stockRes.data.msg)
       }

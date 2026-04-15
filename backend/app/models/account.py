@@ -7,10 +7,12 @@ from app.db import Base
 
 class FutureMode(str, enum.Enum):
     sim = "sim"
+    real = "real"
 
 
 class StockMode(str, enum.Enum):
     sim = "sim"
+    real = "real"
 
 
 class FutureAccount(Base):

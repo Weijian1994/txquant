@@ -286,6 +286,21 @@ class RedisCache:
             self._memory_cache_access.pop(key, None)
             deleted = True
         
+        # 同时删除文件缓存
+        try:
+            import hashlib
+            # 生成文件名，避免文件名中包含特殊字符
+            file_name = hashlib.md5(key.encode()).hexdigest() + ".json"
+            file_path = os.path.join(_FILE_CACHE_PATH, file_name)
+            # 检查文件是否存在
+            if os.path.exists(file_path):
+                # 删除文件缓存
+                os.remove(file_path)
+                logger.debug(f"删除文件缓存: {key}")
+                deleted = True
+        except Exception as e:
+            logger.debug(f"删除文件缓存失败: {e}")
+        
         return deleted
     
     def clear_pattern(self, pattern: str) -> bool:
