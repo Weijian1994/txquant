@@ -31,7 +31,8 @@ const brokerId = ref('720200') // 券商代码
 const stockTestResult = ref('')
 
 const showPwd = ref(false)
-const showPassword = ref(false)
+const showStockPassword = ref(false)
+const showFuturePassword = ref(false)
 const currentAccountType = ref<'future' | 'stock'>('future')
 
 // 触摸状态
@@ -39,6 +40,8 @@ const futureAccountIdTouched = ref(false)
 const futurePasswordTouched = ref(false)
 const stockAccountIdTouched = ref(false)
 const stockPasswordTouched = ref(false)
+const brokerIdTouched = ref(false)
+const futureCompanyTouched = ref(false)
 
 // 表单验证
 const futureAccountIdError = computed(() => {
@@ -260,18 +263,18 @@ async function onPwdConfirm(login_pwd: string) {
     <div class="card">
       <div class="modal-field">
         <div class="modal-label">券商代码</div>
-        <input v-model="brokerId" class="modal-input" placeholder="请输入券商代码" @blur="stockAccountIdTouched = true" />
+        <input v-model="brokerId" class="modal-input" placeholder="请输入券商代码" @blur="brokerIdTouched = true" autocomplete="new-password" />
       </div>
       <div class="modal-field">
         <div class="modal-label">资金账号</div>
-        <input v-model="stockAccountId" class="modal-input" :class="{ 'input-error': showStockAccountIdError }" placeholder="请输入资金账号" @blur="stockAccountIdTouched = true" />
+        <input v-model="stockAccountId" class="modal-input" :class="{ 'input-error': showStockAccountIdError }" placeholder="请输入资金账号" @blur="stockAccountIdTouched = true" autocomplete="new-password" />
         <p v-if="showStockAccountIdError" class="error-message">{{ stockAccountIdError }}</p>
       </div>
       <div class="modal-field">
         <div class="modal-label">交易密码</div>
         <div class="password-wrapper">
-          <input class="modal-input" :class="{ 'input-error': showStockPasswordError }" v-model="stockPassword" :type="showPassword ? 'text' : 'password'" placeholder="请输入交易密码" @blur="stockPasswordTouched = true" />
-          <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🙉' : '🙈' }}</span>
+          <input class="modal-input" :class="{ 'input-error': showStockPasswordError }" v-model="stockPassword" :type="showStockPassword ? 'text' : 'password'" placeholder="请输入交易密码" @blur="stockPasswordTouched = true" autocomplete="new-password" />
+          <span class="eye-icon" @click="showStockPassword = !showStockPassword">{{ showStockPassword ? '🙉' : '🙈' }}</span>
         </div>
         <p v-if="showStockPasswordError" class="error-message">{{ stockPasswordError }}</p>
       </div>
@@ -294,18 +297,18 @@ async function onPwdConfirm(login_pwd: string) {
     <div class="card">
       <div class="modal-field">
         <div class="modal-label">期货公司</div>
-        <input v-model="futureCompany" class="modal-input" placeholder="请输入期货公司，如：徽商期货" />
+        <input v-model="futureCompany" class="modal-input" placeholder="请输入期货公司" @blur="futureCompanyTouched = true" autocomplete="new-password" />
       </div>
       <div class="modal-field">
         <div class="modal-label">资金账号</div>
-        <input v-model="futureAccountId" class="modal-input" :class="{ 'input-error': showFutureAccountIdError }" placeholder="请输入资金账号" @blur="futureAccountIdTouched = true" />
+        <input v-model="futureAccountId" class="modal-input" :class="{ 'input-error': showFutureAccountIdError }" placeholder="请输入资金账号" @blur="futureAccountIdTouched = true" autocomplete="new-password" />
         <p v-if="showFutureAccountIdError" class="error-message">{{ futureAccountIdError }}</p>
       </div>
       <div class="modal-field">
         <div class="modal-label">交易密码</div>
         <div class="password-wrapper">
-          <input class="modal-input" :class="{ 'input-error': showFuturePasswordError }" v-model="futurePassword" :type="showPassword ? 'text' : 'password'" placeholder="请输入交易密码" @blur="futurePasswordTouched = true" />
-          <span class="eye-icon" @click="showPassword = !showPassword">{{ showPassword ? '🙉' : '🙈' }}</span>
+          <input class="modal-input" :class="{ 'input-error': showFuturePasswordError }" v-model="futurePassword" :type="showFuturePassword ? 'text' : 'password'" placeholder="请输入交易密码" @blur="futurePasswordTouched = true" autocomplete="new-password" />
+          <span class="eye-icon" @click="showFuturePassword = !showFuturePassword">{{ showFuturePassword ? '🙉' : '🙈' }}</span>
         </div>
         <p v-if="showFuturePasswordError" class="error-message">{{ futurePasswordError }}</p>
       </div>
