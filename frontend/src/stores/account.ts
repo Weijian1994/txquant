@@ -20,8 +20,100 @@ export const useAccountStore = defineStore('account', () => {
   
   // WebSocket 实例
   let wsInstance: ReturnType<typeof useWebSocket> | null = null
+  // 消息队列，用于批量处理
+  let messageQueue: any[] = []
+  // 防抖定时器
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  // 消息处理间隔（毫秒）
+  const MESSAGE_PROCESS_INTERVAL = 500
   
   const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
+
+  // 批量处理消息
+  function processMessageQueue() {
+    if (messageQueue.length === 0) return
+    
+    // 合并消息
+    const mergedMessage = {
+      account: messageQueue.find(msg => msg?.type === 'account'),
+      position: messageQueue.find(msg => msg?.type === 'position'),
+      status: messageQueue.find(msg => msg?.type === 'status')
+    }
+    
+    // 使用requestAnimationFrame优化UI更新
+    requestAnimationFrame(() => {
+      // 处理账户消息
+      if (mergedMessage.account?.data) {
+        const d = mergedMessage.account.data
+        lastUpdateTs.value = Date.now()
+        
+        // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
+        if (hasApiData.value) {
+          // 检查是否为初始化数据（默认值）
+          const isInitialData = d.total_asset === 10000000
+          if (isInitialData) {
+            console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
+          } else {
+            if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
+            if (typeof d.today_pnl === 'number') {
+              todayPnl.value = d.today_pnl
+              console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+            }
+            if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
+            if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
+            if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
+          }
+        } else {
+          if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
+          if (typeof d.today_pnl === 'number') {
+            todayPnl.value = d.today_pnl
+            console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+          }
+          if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
+          if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
+          if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
+        }
+      }
+      
+      // 处理持仓消息
+      if (mergedMessage.position?.data && Array.isArray(mergedMessage.position.data)) {
+        // 如果API数据已加载，忽略WebSocket的初始化持仓数据（空数组）
+        if (hasApiData.value) {
+          // 检查是否为初始化数据（空数组）
+          const isInitialData = mergedMessage.position.data.length === 0
+          if (isInitialData) {
+            console.log('AccountStore: Ignoring initial WebSocket position data after API data loaded')
+          } else {
+            // 当API数据已加载时，保留API数据中的delivery_info字段
+            // 避免WebSocket数据覆盖导致交割月提示闪烁
+            const updatedPositions = mergedMessage.position.data.map((wsPos: any) => {
+              // 查找对应API数据中的持仓
+              const apiPos = positions.value.find((p: any) => 
+                p.symbol === wsPos.symbol && p.direction === wsPos.direction
+              )
+              
+              // 如果找到对应API数据，保留其delivery_info字段
+              if (apiPos && apiPos.delivery_info) {
+                return {
+                  ...wsPos,
+                  delivery_info: apiPos.delivery_info
+                }
+              }
+              return wsPos
+            })
+            
+            positions.value = updatedPositions
+          }
+        } else {
+          // API数据未加载时，直接更新
+          positions.value = mergedMessage.position.data
+        }
+      }
+    })
+    
+    // 清空消息队列
+    messageQueue = []
+  }
 
   function connect() {
     // 检查是否已经有连接，如果有就不重新连接
@@ -44,64 +136,17 @@ export const useAccountStore = defineStore('account', () => {
       wsUrl.value,
       (msg: any) => {
         console.log('AccountStore: Received message:', msg)
-        if (msg?.type === 'account' && msg.data) {
-          const d = msg.data
-          console.log('AccountStore: Received account data:', d)
-          lastUpdateTs.value = Date.now()
-          
-          // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
-          if (hasApiData.value) {
-            // 检查是否为初始化数据（默认值）
-            const isInitialData = d.total_asset === 10000000
-            if (isInitialData) {
-              console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
-              return
-            }
-          }
-          
-          if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
-          if (typeof d.today_pnl === 'number') {
-            todayPnl.value = d.today_pnl
-            console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
-          }
-          if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
-          if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
-          if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
+        // 将消息加入队列
+        messageQueue.push(msg)
+        
+        // 防抖处理，合并短时间内的消息
+        if (debounceTimer) {
+          clearTimeout(debounceTimer)
         }
-        if (msg?.type === 'position' && Array.isArray(msg.data)) {
-          // 如果API数据已加载，忽略WebSocket的初始化持仓数据（空数组）
-          if (hasApiData.value) {
-            // 检查是否为初始化数据（空数组）
-            const isInitialData = msg.data.length === 0
-            if (isInitialData) {
-              console.log('AccountStore: Ignoring initial WebSocket position data after API data loaded')
-              return
-            }
-            
-            // 当API数据已加载时，保留API数据中的delivery_info字段
-            // 避免WebSocket数据覆盖导致交割月提示闪烁
-            const updatedPositions = msg.data.map((wsPos: any) => {
-              // 查找对应API数据中的持仓
-              const apiPos = positions.value.find((p: any) => 
-                p.symbol === wsPos.symbol && p.direction === wsPos.direction
-              )
-              
-              // 如果找到对应API数据，保留其delivery_info字段
-              if (apiPos && apiPos.delivery_info) {
-                return {
-                  ...wsPos,
-                  delivery_info: apiPos.delivery_info
-                }
-              }
-              return wsPos
-            })
-            
-            positions.value = updatedPositions
-          } else {
-            // API数据未加载时，直接更新
-            positions.value = msg.data
-          }
-        }
+        
+        debounceTimer = setTimeout(() => {
+          processMessageQueue()
+        }, MESSAGE_PROCESS_INTERVAL)
       },
       (status: WebSocketStatus) => {
         wsStatus.value = status

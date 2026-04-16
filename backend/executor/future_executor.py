@@ -1253,6 +1253,7 @@ class FutureExecutor:
             
             # 同步订单信息
             orders = self.get_orders()
+            logger.info(f"开始同步订单信息，共 {len(orders)} 个订单")
             trades_by_order = {}
             try:
                 trades_map = self.get_trades()
@@ -1261,7 +1262,9 @@ class FutureExecutor:
                         oid = getattr(t, "order_id", "") or ""
                         if oid:
                             trades_by_order.setdefault(oid, []).append(t)
-            except Exception:
+                logger.info(f"同步成交信息，共 {len(trades_by_order)} 个订单有成交记录")
+            except Exception as e:
+                logger.error(f"获取成交信息失败: {e}")
                 trades_by_order = {}
             for order_id, order in orders.items():
                 # 获取订单信息

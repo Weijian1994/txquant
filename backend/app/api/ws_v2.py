@@ -24,7 +24,7 @@ router = APIRouter(tags=["websocket"])
 connections: Dict[int, Set[WebSocket]] = {}
 MAX_CONNECTIONS_PER_USER = 5  # 默认每用户最大连接数
 MAX_TOTAL_CONNECTIONS = 100  # 默认总最大连接数
-DATA_UPDATE_INTERVAL = 1.0  # 优化频率：每秒更新一次
+DATA_UPDATE_INTERVAL = 3.0  # 优化频率：每3秒更新一次
 DATA_UPDATE_INTERVAL_AFTER_MARKET = 30  # 收盘后更新频率：30秒更新一次
 
 # 系统负载阈值

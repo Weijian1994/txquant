@@ -2,7 +2,8 @@ import logging
 from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy.orm import Session
 from typing import Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+import pytz
 
 from app.db import get_db
 from app.models.user import User
@@ -69,6 +70,10 @@ async def get_trading_records(
         orders = query.order_by(Order.created_at.desc()).offset(offset).limit(limit).all()
         logger.debug(f"Fetched {len(orders)} orders")
         
+        # 检查订单是否过期（超过当日的未成交订单视为过期）
+        beijing_timezone = pytz.timezone('Asia/Shanghai')
+        today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
+        
         # 构建响应数据
         records = []
         for order in orders:
@@ -77,6 +82,9 @@ async def get_trading_records(
 
             direction = order.direction.value if hasattr(order.direction, "value") else (order.direction or "buy")
             status = order.status.value if hasattr(order.status, "value") else (order.status or "pending")
+            
+            # 检查订单是否过期
+            is_expired = beijing_timezone.localize(order.created_at) < today_start and status in ["pending", "submitted", "partial_filled"]
             
             records.append({
                 "id": order.id,
@@ -88,7 +96,8 @@ async def get_trading_records(
                 "volume": order.volume,
                 "profit": profit,
                 "fee": order.fee or 0,
-                "status": status
+                "status": status,
+                "is_expired": is_expired
             })
         
         logger.debug(f"Returning {len(records)} trading records for user {user_id}")

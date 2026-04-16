@@ -46,6 +46,13 @@ def get_orders(
         logger = logging.getLogger(__name__)
         logger.error(f"同步订单信息失败: {e}")
     
+    # 检查订单是否过期（超过当日的未成交订单视为过期）
+    # 期货交易中委托订单通常是当日有效，非交易时段未成交的订单会自动失效
+    # 考虑时区问题，使用本地时间（北京时间）进行判断
+    from datetime import timezone
+    import pytz
+    beijing_timezone = pytz.timezone('Asia/Shanghai')
+    today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
     data = [
         {
             "id": r.id,
@@ -56,6 +63,7 @@ def get_orders(
             "price": r.price,
             "status": r.status.value if r.status else None,
             "created_at": r.created_at.isoformat() if r.created_at else None,
+            "is_expired": beijing_timezone.localize(r.created_at) < today_start and r.status in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]
         }
         for r in rows
     ]

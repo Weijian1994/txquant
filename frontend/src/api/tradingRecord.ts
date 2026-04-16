@@ -12,6 +12,7 @@ export interface TradingRecord {
   profit: number
   fee: number
   status: string
+  is_expired: boolean
 }
 
 export interface TradingStatistics {

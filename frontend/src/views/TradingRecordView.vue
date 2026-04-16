@@ -120,22 +120,23 @@ async function loadTradingRecords(isRefresh = false, isLoadMore = false) {
     }
     
     if (isLoadMore) {
-      // 加载更多时追加数据
+      // 加载更多时追加数据，过滤掉已过期的订单
       if (import.meta.env.DEV) {
         console.log('追加数据，当前长度:', tradeRecords.value.length, '新增长度:', response.data.data.records.length)
       }
-      tradeRecords.value = [...tradeRecords.value, ...response.data.data.records]
+      const newRecords = response.data.data.records.filter(record => !record.is_expired)
+      tradeRecords.value = [...tradeRecords.value, ...newRecords]
       currentPage.value++
       
       if (import.meta.env.DEV) {
         console.log('加载更多后页码:', currentPage.value)
       }
     } else {
-      // 刷新或初始加载时替换数据
+      // 刷新或初始加载时替换数据，过滤掉已过期的订单
       if (import.meta.env.DEV) {
         console.log('替换数据，新长度:', response.data.data.records.length)
       }
-      tradeRecords.value = response.data.data.records
+      tradeRecords.value = response.data.data.records.filter(record => !record.is_expired)
       currentPage.value = 1
       
       if (import.meta.env.DEV) {
@@ -570,10 +571,12 @@ function closePositionByOrder(record) {
               </div>
             </div>
             <div class="record-footer">
-              <span class="record-status">{{ record.status === 'completed' ? '已成交' : '未成交' }}</span>
+              <div class="status-container">
+                <span class="record-status" :class="{ 'expired': record.is_expired }">{{ record.status === 'completed' ? '已成交' : record.is_expired ? '已过期' : '未成交' }}</span>
+              </div>
               <div class="record-actions">
                 <button 
-                  v-if="['pending', 'submitted', 'partial_filled'].includes(record.status)" 
+                  v-if="['pending', 'submitted', 'partial_filled'].includes(record.status) && !record.is_expired" 
                   class="action-btn cancel-btn" 
                   :disabled="cancelLoading"
                   @click="openCancelDialog(record)"
@@ -1019,6 +1022,18 @@ function closePositionByOrder(record) {
   background: var(--color-bg-lighter);
   padding: 1px 6px;
   border-radius: var(--radius-full);
+}
+
+.record-status.expired {
+  background: rgba(107, 114, 128, 0.1);
+  color: #6b7280;
+  font-weight: var(--font-weight-semibold);
+}
+
+.status-container {
+  display: flex;
+  align-items: center;
+  margin-right: 8px;
 }
 
 /* 页面加载状态 */

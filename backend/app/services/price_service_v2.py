@@ -120,22 +120,22 @@ class PriceServiceV2:
         
         try:
             while self._running:
-                logger.info("价格服务 V2 线程循环开始")
+                logger.debug("价格服务 V2 线程循环开始")
                 # 更新心跳，证明线程还在跑
                 cache.set("service:heartbeat:price", time.time(), expire=30)
                 
                 # 1. 检查市场状态
                 market_closed = TradingRules.is_market_closed()
-                logger.info(f"市场状态: {'收盘' if market_closed else '开盘'}")
+                logger.debug(f"市场状态: {'收盘' if market_closed else '开盘'}")
                 
                 # 2. 检查持仓状态
                 self._check_should_run_sync()
-                logger.info(f"持仓状态: {self._has_positions}")
+                logger.debug(f"持仓状态: {self._has_positions}")
                 
                 # 3. 核心：优先执行数据库同步 (无论 TQSDK 是否连接)
                 # 这样即使 TQSDK 连不上，UI 至少能显示最后一次记录的价格，且公式是正确的
                 self._sync_to_db_if_needed_sync()
-                logger.info("数据库同步完成")
+                logger.debug("数据库同步完成")
                 
                 # 4. 处理收盘逻辑
                 if market_closed:
@@ -548,19 +548,32 @@ class PriceServiceV2:
                         logger.debug(f"从数据库获取价格失败 {symbol}: {e}")
 
                 # 7. 写入缓存并发布更新
-                logger.info(f"处理品种 {symbol} 的价格: {price}, 来源: {source}")
+                logger.debug(f"处理品种 {symbol} 的价格: {price}, 来源: {source}")
                 if price == price and price > 0:
                     try:
+                        # 检查价格变化阈值，只有当价格变化超过0.01时才更新
+                        try:
+                            from app.core.cache_utils import get_cache
+                            cached_price = get_cache("price", symbol=symbol)
+                            if cached_price and "price" in cached_price:
+                                old_price = cached_price["price"]
+                                if abs(price - old_price) < 0.01:
+                                    logger.debug(f"价格变化小于阈值，跳过更新: {symbol} (当前: {price}, 缓存: {old_price})")
+                                    processed_count += 1
+                                    continue
+                        except Exception as e:
+                            logger.warning(f"获取缓存价格失败 {symbol}: {e}")
+                        
                         price_data = {"price": price, "open": open_price, "timestamp": time.time(), "source": source, "symbol": symbol, "market_open": market_open}
                         # 使用统一的缓存工具设置价格缓存
                         result1 = set_cache("price", price_data, symbol=symbol)
-                        logger.info(f"设置缓存 {symbol} 结果: {result1}")
+                        logger.debug(f"设置缓存 {symbol} 结果: {result1}")
                         
                         # 同时存一份简洁代码的 Key，确保兼容性
                         symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
                         if symbol_code != symbol:
                             result2 = set_cache("price", price_data, symbol=symbol_code)
-                            logger.info(f"设置缓存 {symbol_code} 结果: {result2}")
+                            logger.debug(f"设置缓存 {symbol_code} 结果: {result2}")
                             
                         # 使依赖于价格的缓存失效
                         delete_cache_with_dependencies("price", symbol=symbol)
@@ -569,7 +582,7 @@ class PriceServiceV2:
                             
                         cache.publish("price:updates", price_data)
                         success_count += 1
-                        logger.info(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
+                        logger.debug(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
                     except Exception as e:
                         logger.error(f"写入缓存或发布更新失败 {symbol}: {e}")
                 else:
@@ -583,7 +596,7 @@ class PriceServiceV2:
                 self._fallback_to_cache(symbol)
         
         process_time = time.time() - start_time
-        logger.info(f"价格更新处理完成，共处理 {processed_count} 个品种，成功 {success_count} 个，耗时 {process_time:.2f} 秒")
+        logger.debug(f"价格更新处理完成，共处理 {processed_count} 个品种，成功 {success_count} 个，耗时 {process_time:.2f} 秒")
                 
     def _process_price_updates_from_cache(self):
         """当TQSDK未初始化时，从缓存处理价格更新"""
