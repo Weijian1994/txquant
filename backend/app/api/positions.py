@@ -61,13 +61,32 @@ def get_positions(
                 # 检查执行器是否连接，如果没有连接，尝试连接
                 if not executor.connected:
                     logger.info("执行器未连接，尝试连接...")
-                    # 使用配置文件中的账号和密码连接
+                    # 首先从数据库获取用户的期货账户配置
+                    from app.models.account import FutureAccount, FutureMode
+                    from app.core.encrypt import decrypt_account_password
+                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
                     from app.config import settings
-                    connected = executor.connect(
-                        account_id=settings.future_sim_account_id,
-                        password=settings.future_sim_password,
-                        is_sim=True
-                    )
+                    
+                    if future_account and future_account.mode == FutureMode.real:
+                        # 连接实盘账户
+                        logger.info(f"连接实盘账户: {future_account.account_id}")
+                        # 解密密码
+                        password = decrypt_account_password(future_account.password_encrypted)
+                        connected = executor.connect(
+                            account_id=future_account.account_id,
+                            password=password,
+                            is_sim=False,
+                            future_company=future_account.future_company
+                        )
+                    else:
+                        # 连接模拟账户
+                        logger.info("连接模拟账户")
+                        connected = executor.connect(
+                            account_id=settings.future_sim_account_id,
+                            password=settings.future_sim_password,
+                            is_sim=True
+                        )
+                    
                     if not connected:
                         logger.error("执行器连接失败")
                     else:
@@ -341,18 +360,36 @@ def close_positions(
         # 检查执行器是否连接，如果没有连接，尝试连接
         if not future_executor.connected:
             logger.info("Executor not connected, connecting...")
-            if not settings.future_sim_account_id or not settings.future_sim_password:
-                results = []
-                for symbol in body.symbols:
-                    results.append({"symbol": symbol, "success": False, "message": "missing sim account credentials"})
-                log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
-                return ApiResponse(code=1006, msg="未配置模拟账号，无法连接执行器", data={"results": results})
-            # 使用配置文件中的账号和密码连接
-            connected = future_executor.connect(
-                account_id=settings.future_sim_account_id,
-                password=settings.future_sim_password,
-                is_sim=True
-            )
+            # 首先从数据库获取用户的期货账户配置
+            from app.models.account import FutureAccount, FutureMode
+            from app.core.encrypt import decrypt_account_password
+            future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+            
+            if future_account and future_account.mode == FutureMode.real:
+                # 连接实盘账户
+                logger.info(f"连接实盘账户: {future_account.account_id}")
+                # 解密密码
+                password = decrypt_account_password(future_account.password_encrypted)
+                connected = future_executor.connect(
+                    account_id=future_account.account_id,
+                    password=password,
+                    is_sim=False,
+                    future_company=future_account.future_company
+                )
+            else:
+                # 连接模拟账户
+                logger.info("连接模拟账户")
+                if not settings.future_sim_account_id or not settings.future_sim_password:
+                    results = []
+                    for symbol in body.symbols:
+                        results.append({"symbol": symbol, "success": False, "message": "missing sim account credentials"})
+                    log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": results}, get_client_ip(request))
+                    return ApiResponse(code=1006, msg="未配置模拟账号，无法连接执行器", data={"results": results})
+                connected = future_executor.connect(
+                    account_id=settings.future_sim_account_id,
+                    password=settings.future_sim_password,
+                    is_sim=True
+                )
             if not connected:
                 logger.error("Executor connect failed")
                 results = []

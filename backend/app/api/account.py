@@ -53,18 +53,52 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     total_floating_pnl_asset = 0.0
     total_floating_pnl_today = 0.0
     
-    # 尝试从TQSDK获取实盘账户余额
+    # 尝试从TQSDK获取账户余额
     if EXECUTOR_AVAILABLE and get_executor:
         try:
             executor = get_executor()
-            if executor and executor.connected:
-                account = executor.get_account()
-                if account:
-                    # 从TQSDK账户对象中获取实际余额
-                    actual_balance = getattr(account, "balance", getattr(account, "static_balance", None))
-                    if actual_balance is not None:
-                        static_balance = float(actual_balance)
-                        logger.info(f"从TQSDK获取到实际账户余额: {static_balance}")
+            if executor:
+                # 检查执行器是否连接，如果没有连接，尝试连接
+                if not executor.connected:
+                    logger.info("执行器未连接，尝试连接...")
+                    # 首先从数据库获取用户的期货账户配置
+                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+                    from app.config import settings
+                    
+                    if future_account and future_account.mode == FutureMode.real:
+                        # 连接实盘账户
+                        logger.info(f"连接实盘账户: {future_account.account_id}")
+                        # 解密密码
+                        password = decrypt_account_password(future_account.password_encrypted)
+                        connected = executor.connect(
+                            account_id=future_account.account_id,
+                            password=password,
+                            is_sim=False,
+                            future_company=future_account.future_company
+                        )
+                    else:
+                        # 连接模拟账户
+                        logger.info("连接模拟账户")
+                        connected = executor.connect(
+                            account_id=settings.future_sim_account_id,
+                            password=settings.future_sim_password,
+                            is_sim=True
+                        )
+                    
+                    if not connected:
+                        logger.error("执行器连接失败")
+                    else:
+                        logger.info("执行器连接成功")
+                
+                # 获取账户信息
+                if executor.connected:
+                    account = executor.get_account()
+                    if account:
+                        # 从TQSDK账户对象中获取实际余额
+                        actual_balance = getattr(account, "balance", getattr(account, "static_balance", None))
+                        if actual_balance is not None:
+                            static_balance = float(actual_balance)
+                            logger.info(f"从TQSDK获取到实际账户余额: {static_balance}")
         except Exception as e:
             logger.warning(f"从TQSDK获取账户余额失败: {e}")
     
@@ -102,13 +136,30 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 # 检查执行器是否连接，如果没有连接，尝试连接
                 if not executor.connected:
                     logger.info("执行器未连接，尝试连接...")
-                    # 使用配置文件中的账号和密码连接
+                    # 首先从数据库获取用户的期货账户配置
+                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
                     from app.config import settings
-                    connected = executor.connect(
-                        account_id=settings.future_sim_account_id,
-                        password=settings.future_sim_password,
-                        is_sim=True
-                    )
+                    
+                    if future_account and future_account.mode == FutureMode.real:
+                        # 连接实盘账户
+                        logger.info(f"连接实盘账户: {future_account.account_id}")
+                        # 解密密码
+                        password = decrypt_account_password(future_account.password_encrypted)
+                        connected = executor.connect(
+                            account_id=future_account.account_id,
+                            password=password,
+                            is_sim=False,
+                            future_company=future_account.future_company
+                        )
+                    else:
+                        # 连接模拟账户
+                        logger.info("连接模拟账户")
+                        connected = executor.connect(
+                            account_id=settings.future_sim_account_id,
+                            password=settings.future_sim_password,
+                            is_sim=True
+                        )
+                    
                     if not connected:
                         logger.error("执行器连接失败")
                     else:

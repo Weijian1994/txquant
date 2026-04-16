@@ -846,7 +846,12 @@ def main():
                         if future_account:
                             logger.info("检测到实盘连接断开，尝试自动重连...")
                             password = decrypt_account_password(future_account.password_encrypted)
-                            future_executor_real.connect(future_account.account_id, password, is_sim=False)
+                            future_executor_real.connect(
+                                future_account.account_id, 
+                                password, 
+                                is_sim=False,
+                                future_company=future_account.future_company
+                            )
                             future_real_connected = future_executor_real.connected
                 except Exception as e:
                     logger.error(f"重连实盘失败: {e}")
@@ -885,12 +890,21 @@ def main():
                         if not executor.connected:
                             try:
                                 future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
-                                if future_account and str(getattr(future_account.mode, "value", future_account.mode)) == "sim":
+                                if future_account:
                                     password = decrypt_account_password(future_account.password_encrypted)
-                                    executor.connect(future_account.account_id, password, is_sim=True)
-                                    future_sim_connected = executor.connected
-                            except Exception:
-                                pass
+                                    is_sim = str(getattr(future_account.mode, "value", future_account.mode)) == "sim"
+                                    executor.connect(
+                                        future_account.account_id, 
+                                        password, 
+                                        is_sim=is_sim,
+                                        future_company=future_account.future_company
+                                    )
+                                    if is_sim:
+                                        future_sim_connected = executor.connected
+                                    else:
+                                        future_real_connected = executor.connected
+                            except Exception as e:
+                                logger.error(f"连接执行器失败: {e}")
                             logger.warning(f"执行器未连接，跳过 {symbol}")
                             continue
                         
