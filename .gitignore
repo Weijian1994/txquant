@@ -50,6 +50,8 @@ backend/akshare/
 backend/akshare-*.dist-info/
 backend/.deps/
 backend/.venv/
+/.pydeps/
+/.venv/
 
 # Database
 *.db

@@ -62,26 +62,30 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 if not executor.connected:
                     logger.info("执行器未连接，尝试连接...")
                     # 首先从数据库获取用户的期货账户配置
-                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
                     from app.config import settings
-                    
-                    if future_account and future_account.mode == FutureMode.real:
-                        # 连接实盘账户
-                        logger.info(f"连接实盘账户: {future_account.account_id}")
-                        # 解密密码
-                        password = decrypt_account_password(future_account.password_encrypted)
+
+                    future_account_real = db.query(FutureAccount).filter(FutureAccount.user_id == user.id, FutureAccount.mode == FutureMode.real).first()
+                    future_account_sim = db.query(FutureAccount).filter(FutureAccount.user_id == user.id, FutureAccount.mode == FutureMode.sim).first()
+                    if settings.trading_enabled and future_account_real and future_account_real.account_id:
+                        logger.info(f"连接实盘账户: {future_account_real.account_id}")
+                        password = decrypt_account_password(future_account_real.password_encrypted) if future_account_real.password_encrypted else ""
                         connected = executor.connect(
-                            account_id=future_account.account_id,
+                            account_id=future_account_real.account_id,
                             password=password,
                             is_sim=False,
-                            future_company=future_account.future_company
+                            future_company=future_account_real.future_company
                         )
                     else:
-                        # 连接模拟账户
+                        if future_account_sim and future_account_sim.account_id and future_account_sim.password_encrypted:
+                            password = decrypt_account_password(future_account_sim.password_encrypted)
+                            account_id = future_account_sim.account_id
+                        else:
+                            password = settings.future_sim_password
+                            account_id = settings.future_sim_account_id
                         logger.info("连接模拟账户")
                         connected = executor.connect(
-                            account_id=settings.future_sim_account_id,
-                            password=settings.future_sim_password,
+                            account_id=account_id,
+                            password=password,
                             is_sim=True
                         )
                     
@@ -137,26 +141,30 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 if not executor.connected:
                     logger.info("执行器未连接，尝试连接...")
                     # 首先从数据库获取用户的期货账户配置
-                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
                     from app.config import settings
-                    
-                    if future_account and future_account.mode == FutureMode.real:
-                        # 连接实盘账户
-                        logger.info(f"连接实盘账户: {future_account.account_id}")
-                        # 解密密码
-                        password = decrypt_account_password(future_account.password_encrypted)
+
+                    future_account_real = db.query(FutureAccount).filter(FutureAccount.user_id == user.id, FutureAccount.mode == FutureMode.real).first()
+                    future_account_sim = db.query(FutureAccount).filter(FutureAccount.user_id == user.id, FutureAccount.mode == FutureMode.sim).first()
+                    if settings.trading_enabled and future_account_real and future_account_real.account_id:
+                        logger.info(f"连接实盘账户: {future_account_real.account_id}")
+                        password = decrypt_account_password(future_account_real.password_encrypted) if future_account_real.password_encrypted else ""
                         connected = executor.connect(
-                            account_id=future_account.account_id,
+                            account_id=future_account_real.account_id,
                             password=password,
                             is_sim=False,
-                            future_company=future_account.future_company
+                            future_company=future_account_real.future_company
                         )
                     else:
-                        # 连接模拟账户
+                        if future_account_sim and future_account_sim.account_id and future_account_sim.password_encrypted:
+                            password = decrypt_account_password(future_account_sim.password_encrypted)
+                            account_id = future_account_sim.account_id
+                        else:
+                            password = settings.future_sim_password
+                            account_id = settings.future_sim_account_id
                         logger.info("连接模拟账户")
                         connected = executor.connect(
-                            account_id=settings.future_sim_account_id,
-                            password=settings.future_sim_password,
+                            account_id=account_id,
+                            password=password,
                             is_sim=True
                         )
                     

@@ -252,101 +252,128 @@ class PriceServiceV2:
             
         try:
             from app.config import settings
-            
-            # 优先使用实盘配置
+
+            mode = str(getattr(settings, "price_service_mode", "auto") or "auto").lower()
+            tq_future_company = settings.tq_future_company
             tq_auth_username = settings.effective_tq_auth_username
             tq_auth_password = settings.effective_tq_auth_password
-            tq_future_company = settings.tq_future_company
-            future_account_id = settings.future_sim_account_id
-            future_password = settings.future_sim_password
-            
+
+            sim_account_id = settings.future_sim_account_id
+            sim_password = settings.future_sim_password
+            real_account_id = settings.future_real_account_id
+            real_password = settings.future_real_password
+
+            sim_ready = bool(sim_account_id and sim_password)
+            real_ready = bool(tq_future_company and tq_auth_username and tq_auth_password and real_account_id and real_password)
+
+            if mode == "off":
+                logger.info("Price service tqsdk disabled")
+                cache.set("service:status:tqsdk", "disabled", expire=60)
+                return False
+            if mode not in {"auto", "sim", "real"}:
+                logger.warning(f"Invalid price_service_mode: {mode}, fallback to auto")
+                mode = "auto"
+
+            if mode == "real":
+                use_real = True
+            elif mode == "sim":
+                use_real = False
+            else:
+                use_real = True if real_ready else False
+
+            if use_real and not real_ready:
+                logger.warning("TQSDK 实盘价格服务配置不完整")
+                cache.set("service:status:tqsdk", "misconfigured_real", expire=60)
+                return False
+            if (not use_real) and (not sim_ready):
+                logger.warning("TQSDK 模拟价格服务配置不完整")
+                cache.set("service:status:tqsdk", "misconfigured_sim", expire=60)
+                return False
+
+            future_account_id = real_account_id if use_real else sim_account_id
+            future_password = real_password if use_real else sim_password
             logger.debug(f"TQSDK 初始化配置: 授权用户={tq_auth_username}, 期货公司={tq_future_company}, 账户={future_account_id}")
-            
-            if tq_auth_username and tq_auth_password and future_account_id and future_password:
-                # 使用 TqAccount 进行实盘交易
+
+            if use_real:
                 start_time = time.time()
                 logger.info(f"正在初始化 TQSDK 实盘价格服务 (期货公司: {tq_future_company}, 账号: {future_account_id})...")
                 cache.set("service:status:tqsdk", "connecting", expire=30)
-                
+
                 try:
                     import os
-                    # 清除代理设置，避免连接问题
-                    os.environ['HTTP_PROXY'] = ''
-                    os.environ['HTTPS_PROXY'] = ''
-                    logger.debug("已清除代理设置")
-                    
-                    # 延迟导入，避免启动时失败
+                    if getattr(settings, "disable_proxy_for_tqsdk", False):
+                        os.environ['HTTP_PROXY'] = ''
+                        os.environ['HTTPS_PROXY'] = ''
+                        logger.debug("已清除代理设置")
+
                     from tqsdk import TqAccount, TqAuth, TqApi
-                    
-                    # 创建 TqAccount 和 TqAuth
+
                     logger.debug("正在创建 TqAccount 和 TqAuth")
                     tq_account = TqAccount(tq_future_company, future_account_id, future_password)
                     tq_auth = TqAuth(tq_auth_username, tq_auth_password)
-                    
-                    # 显式指定 web_gui=False 避免弹出浏览器
+
                     logger.debug("正在初始化 TqApi")
-                    self._tqapi = TqApi(tq_account, auth=tq_auth, web_gui=False)
-                    
-                    # 立即获取一次更新，确保连接建立
+                    kwargs = {"auth": tq_auth, "web_gui": False}
+                    try:
+                        import inspect
+                        sig = inspect.signature(TqApi.__init__)
+                        if "connect_timeout" in sig.parameters:
+                            kwargs["connect_timeout"] = int(getattr(settings, "tqsdk_connect_timeout_seconds", 30) or 30)
+                    except Exception:
+                        pass
+                    self._tqapi = TqApi(tq_account, **kwargs)
+
                     logger.debug("正在等待 TQSDK 连接建立")
                     self._tqapi.wait_update(deadline=time.time() + 5)
-                    
+
                     cache.set("service:status:tqsdk", "connected", expire=30)
                     logger.info(f"TQSDK 实盘价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
                 except Exception as e:
                     logger.error(f"TQSDK 实盘认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
-                        try: 
+                        try:
                             self._tqapi.close()
                             logger.debug("已关闭 TQSDK 连接")
-                        except: 
+                        except Exception:
                             pass
                         self._tqapi = None
                     return False
-            elif future_account_id and future_password:
-                # 使用 TqAuth 进行模拟交易
+            else:
                 start_time = time.time()
                 logger.info(f"正在初始化 TQSDK 模拟价格服务 (账号: {future_account_id})...")
                 cache.set("service:status:tqsdk", "connecting", expire=30)
-                
+
                 try:
                     import os
-                    # 清除代理设置，避免连接问题
-                    os.environ['HTTP_PROXY'] = ''
-                    os.environ['HTTPS_PROXY'] = ''
-                    logger.debug("已清除代理设置")
-                    
-                    # 延迟导入，避免启动时失败
+                    if getattr(settings, "disable_proxy_for_tqsdk", False):
+                        os.environ['HTTP_PROXY'] = ''
+                        os.environ['HTTPS_PROXY'] = ''
+                        logger.debug("已清除代理设置")
+
                     from tqsdk import TqAuth, TqApi
-                    
+
                     logger.debug("正在创建 TqAuth")
                     self._tqauth = TqAuth(future_account_id, future_password)
-                    # 显式指定 web_gui=False 避免弹出浏览器
                     logger.debug("正在初始化 TqApi")
                     self._tqapi = TqApi(auth=self._tqauth, web_gui=False)
-                    
-                    # 立即获取一次更新，确保连接建立
+
                     logger.debug("正在等待 TQSDK 连接建立")
                     self._tqapi.wait_update(deadline=time.time() + 5)
-                    
+
                     cache.set("service:status:tqsdk", "connected", expire=30)
                     logger.info(f"TQSDK 模拟价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
                 except Exception as e:
                     logger.error(f"TQSDK 模拟认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
-                        try: 
+                        try:
                             self._tqapi.close()
                             logger.debug("已关闭 TQSDK 连接")
-                        except: 
+                        except Exception:
                             pass
                         self._tqapi = None
                     return False
-            else:
-                logger.warning("未配置期货账号，无法初始化 TQSDK")
-                cache.set("service:status:tqsdk", "no_config", expire=60)
-                return False
             return True
         except Exception as e:
             logger.error(f"TQSDK 核心初始化异常: {e}")

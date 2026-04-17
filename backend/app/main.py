@@ -266,8 +266,7 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("Test env: skip price service v2 init")
     
-    # 自动启动交易引擎（优先实盘模式）
-    if settings.auto_start_trading_engine and not is_testing:
+    if settings.auto_start_trading_engine and settings.trading_enabled and not is_testing:
         try:
             from executor.future_executor import get_executor
             from app.models.account import FutureAccount
@@ -279,7 +278,12 @@ async def lifespan(app: FastAPI):
             try:
                 future_account = db.query(FutureAccount).filter(FutureAccount.mode == "real").first()
                 if future_account and future_account.account_id and future_account.future_company:
-                    logger.info(f"发现用户绑定的实盘账户: {future_account.account_id}, 期货公司: {future_account.future_company}")
+                    try:
+                        aid = str(future_account.account_id)
+                        aid_masked = aid if len(aid) <= 4 else ("*" * (len(aid) - 4) + aid[-4:])
+                    except Exception:
+                        aid_masked = "****"
+                    logger.info(f"发现用户绑定的实盘账户: {aid_masked}, 期货公司: {future_account.future_company}")
                     # 优先使用数据库中存储的加密密码进行解密
                     password = None
                     if future_account.password_encrypted:
@@ -292,29 +296,23 @@ async def lifespan(app: FastAPI):
                     
                     # 如果解密失败或没有密码，使用配置中的密码
                     if not password:
-                        password = settings.future_real_password
-                        logger.warning("使用配置中的实盘密码")
-                    
-                    connected = executor.connect(
-                        future_account.account_id,
-                        password,
-                        is_sim=False,
-                        future_company=future_account.future_company
-                    )
-                    if connected:
-                        logger.info("Trading engine auto-start success (实盘模式)")
-                    else:
-                        logger.warning("Trading engine auto-start failed (实盘模式)，尝试使用模拟盘")
-                        # 如果实盘连接失败，尝试使用模拟盘
-                        if settings.future_sim_account_id and settings.future_sim_password:
-                            connected = executor.connect(
-                                settings.future_sim_account_id,
-                                settings.future_sim_password,
-                                is_sim=True,
-                                future_company=settings.tq_future_company
-                            )
-                            if connected:
-                                logger.info("Trading engine auto-start success (模拟盘模式)")
+                        if settings.future_real_password:
+                            password = settings.future_real_password
+                            logger.warning("使用配置中的实盘密码")
+                        else:
+                            logger.error("实盘密码缺失，跳过自动连接")
+                            password = None
+                    if password:
+                        connected = executor.connect(
+                            future_account.account_id,
+                            password,
+                            is_sim=False,
+                            future_company=future_account.future_company
+                        )
+                        if connected:
+                            logger.info("Trading engine auto-start success (实盘模式)")
+                        else:
+                            logger.error("Trading engine auto-start failed (实盘模式)")
                 elif settings.future_sim_account_id and settings.future_sim_password:
                     logger.info("未发现用户绑定的实盘账户，使用模拟盘账号连接")
                     connected = executor.connect(

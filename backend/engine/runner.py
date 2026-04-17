@@ -720,8 +720,8 @@ def main():
         logger.warning("TQSDK 未安装")
     
     # 初始化执行器 - 分别为实盘和模拟盘创建独立的执行器实例
-    future_executor_sim = get_future_executor()
-    future_executor_real = get_future_executor()
+    future_executor_sim = get_future_executor(new_instance=True)
+    future_executor_real = get_future_executor(new_instance=True)
     stock_executor = get_stock_executor()
     
     # 标记执行器是否已连接
@@ -841,11 +841,15 @@ def main():
                 
                 # 连接实盘期货账户（只在有策略需要执行时检查）
                 try:
-                    if not future_executor_real.connected or not future_executor_real.is_healthy():
-                        future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
-                        if future_account:
+                    if settings.trading_enabled and (not future_executor_real.connected or not future_executor_real.is_healthy()):
+                        future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id, FutureAccount.mode == "real").first()
+                        if future_account and future_account.account_id and future_account.future_company and future_account.password_encrypted:
                             logger.info("检测到实盘连接断开，尝试自动重连...")
-                            password = decrypt_account_password(future_account.password_encrypted)
+                            password = None
+                            try:
+                                password = decrypt_account_password(future_account.password_encrypted)
+                            except Exception as e:
+                                logger.error(f"解密实盘密码失败: {e}")
                             future_executor_real.connect(
                                 future_account.account_id, 
                                 password, 
@@ -889,20 +893,28 @@ def main():
                         # 期货策略执行
                         if not executor.connected:
                             try:
-                                future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id).first()
-                                if future_account:
-                                    password = decrypt_account_password(future_account.password_encrypted)
-                                    is_sim = str(getattr(future_account.mode, "value", future_account.mode)) == "sim"
-                                    executor.connect(
-                                        future_account.account_id, 
-                                        password, 
-                                        is_sim=is_sim,
-                                        future_company=future_account.future_company
-                                    )
-                                    if is_sim:
-                                        future_sim_connected = executor.connected
+                                desired_mode = "real" if mode == "real" else "sim"
+                                future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id, FutureAccount.mode == desired_mode).first()
+                                if future_account and future_account.account_id and future_account.future_company and future_account.password_encrypted:
+                                    password = None
+                                    try:
+                                        password = decrypt_account_password(future_account.password_encrypted)
+                                    except Exception as e:
+                                        logger.error(f"解密期货账户密码失败: {e}")
+                                    is_sim = desired_mode != "real"
+                                    if (not is_sim) and (not settings.trading_enabled):
+                                        logger.error("trading_enabled=false，跳过实盘连接")
                                     else:
-                                        future_real_connected = executor.connected
+                                        executor.connect(
+                                            future_account.account_id, 
+                                            password, 
+                                            is_sim=is_sim,
+                                            future_company=future_account.future_company
+                                        )
+                                        if is_sim:
+                                            future_sim_connected = executor.connected
+                                        else:
+                                            future_real_connected = executor.connected
                             except Exception as e:
                                 logger.error(f"连接执行器失败: {e}")
                             logger.warning(f"执行器未连接，跳过 {symbol}")

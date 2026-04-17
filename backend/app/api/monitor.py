@@ -130,6 +130,68 @@ async def get_price_service_status(
             data=None
         )
 
+@router.get("/tqsdk", response_model=ApiResponse)
+async def get_tqsdk_status(
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    try:
+        from app.config import settings
+        from app.core.cache import cache
+        from app.services.price_service_v2 import get_price_service_v2
+
+        tqsdk_status = None
+        try:
+            tqsdk_status = cache.get("service:status:tqsdk")
+            if isinstance(tqsdk_status, (bytes, bytearray)):
+                tqsdk_status = tqsdk_status.decode("utf-8", errors="ignore")
+        except Exception:
+            tqsdk_status = None
+
+        executor_data = None
+        try:
+            from executor.future_executor import get_executor
+
+            ex = get_executor()
+            executor_data = {
+                "connected": bool(getattr(ex, "connected", False)),
+                "is_sim": bool(getattr(ex, "is_sim", True)),
+                "healthy": bool(ex.is_healthy()) if hasattr(ex, "is_healthy") else None,
+                "last_update_at": float(getattr(ex, "_last_update_at", 0.0) or 0.0),
+            }
+        except Exception:
+            executor_data = None
+
+        ps = get_price_service_v2()
+
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data={
+                "tqsdk_status": tqsdk_status,
+                "settings": {
+                    "trading_enabled": bool(getattr(settings, "trading_enabled", False)),
+                    "auto_start_trading_engine": bool(getattr(settings, "auto_start_trading_engine", False)),
+                    "price_service_mode": str(getattr(settings, "price_service_mode", "auto") or "auto"),
+                    "disable_proxy_for_tqsdk": bool(getattr(settings, "disable_proxy_for_tqsdk", False)),
+                    "tqsdk_connect_timeout_seconds": int(getattr(settings, "tqsdk_connect_timeout_seconds", 30) or 30),
+                    "tqsdk_update_deadline_seconds": float(getattr(settings, "tqsdk_update_deadline_seconds", 0.5) or 0.5),
+                },
+                "price_service": {
+                    "is_running": bool(getattr(ps, "is_running", False)),
+                    "subscribed_count": len(getattr(ps, "subscribed_symbols", set()) or []),
+                },
+                "executor": executor_data,
+            },
+        )
+    except Exception as e:
+        return ApiResponse(
+            code=1005,
+            msg=f"获取 TQSDK 状态失败: {str(e)}",
+            data=None,
+        )
+
 
 @router.get("/websocket", response_model=ApiResponse)
 async def get_websocket_status(

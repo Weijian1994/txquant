@@ -429,6 +429,11 @@ def close_positions(
                     db.commit()
                     results.append({"symbol": symbol, "success": False, "message": "获取持仓失败"})
                     continue
+                if not isinstance(positions, dict):
+                    logger.error("获取持仓失败: positions 类型错误")
+                    db.commit()
+                    results.append({"symbol": symbol, "success": False, "message": "获取持仓失败"})
+                    continue
                 # 添加日志来调试持仓信息
                 logger.info(f"获取到的持仓: {positions}")
                 logger.info(f"tqsdk_symbol: {tqsdk_symbol}")
@@ -438,17 +443,27 @@ def close_positions(
                 has_position = False
                 position = None
                 volume = 0
+                effective_direction = body.direction
                 
                 if tqsdk_symbol in positions:
                     position = positions[tqsdk_symbol]
-                    # 检查多头持仓
-                    if body.direction == "long" and hasattr(position, 'pos_long') and position.pos_long > 0:
+                    pos_long = int(getattr(position, "pos_long", 0) or 0)
+                    pos_short = int(getattr(position, "pos_short", 0) or 0)
+                    if effective_direction == "long" and pos_long > 0:
                         has_position = True
-                        volume = position.pos_long
-                    # 检查空头持仓
-                    elif body.direction == "short" and hasattr(position, 'pos_short') and position.pos_short > 0:
+                        volume = pos_long
+                    elif effective_direction == "short" and pos_short > 0:
                         has_position = True
-                        volume = position.pos_short
+                        volume = pos_short
+                    elif effective_direction is None:
+                        if pos_long > 0:
+                            effective_direction = "long"
+                            has_position = True
+                            volume = pos_long
+                        elif pos_short > 0:
+                            effective_direction = "short"
+                            has_position = True
+                            volume = pos_short
                 
                 logger.info(f"has_position: {has_position}, volume: {volume}")
             except Exception as e:
@@ -460,53 +475,40 @@ def close_positions(
             # 同时从数据库中获取持仓记录
             from app.models.position import Position, PositionMarket
             # 根据用户指定的方向查询对应的持仓记录
-            db_positions = db.query(Position).filter(
-                Position.user_id == user.id, 
-                Position.market == PositionMarket.future, 
+            query = db.query(Position).filter(
+                Position.user_id == user.id,
+                Position.market == PositionMarket.future,
                 ((Position.symbol == symbol) | (Position.symbol == tqsdk_symbol)),
-                Position.direction == body.direction
-            ).all()
+            )
+            if effective_direction is not None:
+                query = query.filter(Position.direction == effective_direction)
+            db_positions = query.all()
             has_db_position = len(db_positions) > 0
             
             logger.info(f"数据库中的持仓记录: {len(db_positions)} 条")
             for db_pos in db_positions:
                 logger.info(f"数据库持仓记录: id={db_pos.id}, symbol={db_pos.symbol}, direction={db_pos.direction}, user_id={db_pos.user_id}")
             
-            # 先停止策略引擎和价格服务 V2，防止重新添加持仓记录
-            # 暂停策略引擎，防止重新开仓
-            # 暂停策略，防止重新开仓
-            try:
-                from app.models.strategy import Strategy, StrategyStatus
-                strategy = db.query(Strategy).filter(Strategy.user_id == user.id).first()
-                if strategy:
-                    strategy.status = StrategyStatus.paused
-                    db.commit()
-                    logger.info(f"策略已暂停，用户: {user.id}")
-                else:
-                    # 如果没有策略，创建一个新的策略，并设置状态为暂停
-                    new_strategy = Strategy(
-                        user_id=user.id,
-                        name="默认策略",
-                        status=StrategyStatus.paused,
-                        config={}
-                    )
-                    db.add(new_strategy)
-                    db.commit()
-                    logger.info(f"创建新策略并设置为暂停，用户: {user.id}")
-            except Exception as e:
-                logger.error(f"暂停策略失败: {e}")
-            
-            # 清除与持仓相关的缓存
-            from app.core.cache_utils import get_cache_key
-            cache.delete(get_cache_key("positions", user_id=user.id))
-            cache.delete(get_cache_key("position_symbols"))
-            cache.delete(get_cache_key("has_positions"))
-            cache.delete("position:symbols")
-            cache.delete("service:has_positions")
-            
             if has_position:
+                try:
+                    from app.models.strategy import Strategy, StrategyStatus
+                    strategy = db.query(Strategy).filter(Strategy.user_id == user.id).first()
+                    if strategy:
+                        strategy.status = StrategyStatus.paused
+                        db.commit()
+                        logger.info(f"策略已暂停，用户: {user.id}")
+                except Exception as e:
+                    logger.error(f"暂停策略失败: {e}")
+
+                from app.core.cache_utils import get_cache_key
+                cache.delete(get_cache_key("positions", user_id=user.id))
+                cache.delete(get_cache_key("position_symbols"))
+                cache.delete(get_cache_key("has_positions"))
+                cache.delete("position:symbols")
+                cache.delete("service:has_positions")
+
                 # 执行实际的平仓交易
-                direction = "SELL" if body.direction == "long" else "BUY"
+                direction = "SELL" if effective_direction == "long" else "BUY"
                 
                 # 获取当前价格作为限价，并考虑滑点
                 try:
@@ -590,6 +592,16 @@ def close_positions(
                     logger.error(traceback.format_exc())
                     results.append({"symbol": symbol, "success": False, "message": f"执行平仓订单失败: {str(e)}"})
             elif has_db_position:
+                try:
+                    from app.models.strategy import Strategy, StrategyStatus
+                    strategy = db.query(Strategy).filter(Strategy.user_id == user.id).first()
+                    if strategy:
+                        strategy.status = StrategyStatus.paused
+                        db.commit()
+                        logger.info(f"策略已暂停，用户: {user.id}")
+                except Exception as e:
+                    logger.error(f"暂停策略失败: {e}")
+
                 # 如果数据库中有持仓记录，但是 TQSDK 中没有，直接删除数据库中的对应持仓记录
                 logger.info(f"数据库中有持仓记录，但是 TQSDK 中没有，直接删除数据库中的对应持仓记录")
                 for db_pos in db_positions:
@@ -599,12 +611,14 @@ def close_positions(
                 logger.info(f"成功删除 {len(db_positions)} 条数据库持仓记录")
                 
                 # 再次检查数据库中的持仓记录，确保它们已经被删除
-                db_positions_after = db.query(Position).filter(
+                after_q = db.query(Position).filter(
                     Position.user_id == user.id,
                     Position.market == PositionMarket.future,
                     ((Position.symbol == symbol) | (Position.symbol == tqsdk_symbol)),
-                    Position.direction == body.direction
-                ).all()
+                )
+                if effective_direction is not None:
+                    after_q = after_q.filter(Position.direction == effective_direction)
+                db_positions_after = after_q.all()
                 if db_positions_after:
                     logger.warning(f"平仓后数据库中仍有 {len(db_positions_after)} 条对应持仓记录")
                     for pos in db_positions_after:

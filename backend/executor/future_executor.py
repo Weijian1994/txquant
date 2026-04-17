@@ -5,17 +5,12 @@
 import time
 import logging
 import os
-import sys
 import threading
 import asyncio
 import traceback
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 from types import SimpleNamespace
-
-# 添加项目根目录到Python路径
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # 尝试导入TQSDK
 TQSDK_AVAILABLE = False
@@ -90,24 +85,33 @@ class FutureExecutor:
             
             # 优先使用传入参数，否则使用配置文件的账号和密码
             from app.config import settings
-            final_account_id = account_id or settings.future_sim_account_id
-            final_password = password or settings.future_sim_password
+            if is_sim:
+                final_account_id = account_id or settings.future_sim_account_id
+                final_password = password or settings.future_sim_password
+            else:
+                final_account_id = account_id or settings.future_real_account_id
+                final_password = password or settings.future_real_password
             
             if not final_account_id or not final_password:
                 logger.error("未提供 TQSDK 账号或密码")
                 return False
                 
-            logger.info(f"正在使用账号连接 TQSDK: {final_account_id}")
+            try:
+                masked = str(final_account_id)
+                masked = masked if len(masked) <= 4 else ("*" * (len(masked) - 4) + masked[-4:])
+            except Exception:
+                masked = "****"
+            logger.info(f"正在使用账号连接 TQSDK: {masked}")
             
             # 禁用TQSDK日志，减少资源消耗
             import os
             os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
             
-            # 强制禁用代理，避免沙箱环境网络干扰
-            os.environ['HTTP_PROXY'] = ''
-            os.environ['HTTPS_PROXY'] = ''
-            os.environ['http_proxy'] = ''
-            os.environ['https_proxy'] = ''
+            if getattr(settings, "disable_proxy_for_tqsdk", False):
+                os.environ['HTTP_PROXY'] = ''
+                os.environ['HTTPS_PROXY'] = ''
+                os.environ['http_proxy'] = ''
+                os.environ['https_proxy'] = ''
             
             # 连接交易接口
             start_connect_time = time.time()
@@ -154,13 +158,15 @@ class FutureExecutor:
                 max_retries = 3
                 for retry in range(max_retries):
                     try:
-                        # 使用 TqAccount 连接实盘，增加超时时间
-                        self.api = TqApi(
-                            tq_account, 
-                            auth=tq_auth, 
-                            web_gui=False,
-                            connect_timeout=120  # 增加连接超时时间到120秒
-                        )
+                        kwargs = {"auth": tq_auth, "web_gui": False}
+                        try:
+                            import inspect
+                            sig = inspect.signature(TqApi.__init__)
+                            if "connect_timeout" in sig.parameters:
+                                kwargs["connect_timeout"] = int(getattr(settings, "tqsdk_connect_timeout_seconds", 30) or 30)
+                        except Exception:
+                            pass
+                        self.api = TqApi(tq_account, **kwargs)
                         break
                     except Exception as e:
                         # 处理 TqAccount 特有的异常
@@ -258,7 +264,12 @@ class FutureExecutor:
     def _update_loop(self):
         while not self._update_stop_event.is_set():
             try:
-                self.api.wait_update()
+                from app.config import settings
+                deadline_s = float(getattr(settings, "tqsdk_update_deadline_seconds", 0.5) or 0.5)
+                try:
+                    self.api.wait_update(deadline=time.time() + deadline_s)
+                except TypeError:
+                    self.api.wait_update()
                 self._last_update_at = time.time()
                 self._refresh_local_state()
                 self._push_snapshot_to_cache()
@@ -725,12 +736,12 @@ class FutureExecutor:
         
         # 检查交易时间
         from app.config import settings
+        if (not self.is_sim) and (not getattr(settings, "trading_enabled", False)):
+            logger.error("trading_enabled=false，禁止实盘下单")
+            return None
         if settings.enable_trading_day_check and not self._is_trading_time(symbol):
             logger.error("当前不在交易时间内")
             return None
-        else:
-            # 测试模式：跳过交易时间检查
-            logger.info("测试模式：跳过交易时间检查")
         
         # 检查交易频率限制
         if not self._check_order_rate_limit():
@@ -749,7 +760,10 @@ class FutureExecutor:
                 quote = None
                 try:
                     quote = self.api.get_quote(symbol)
-                    self.api.wait_update()
+                    try:
+                        self.api.wait_update(deadline=time.time() + 1)
+                    except TypeError:
+                        self.api.wait_update()
                 except Exception:
                     quote = None
 

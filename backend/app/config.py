@@ -43,17 +43,23 @@ class Settings(BaseSettings):
     tq_future_company: str = "H徽商期货"
     tq_auth_username: str = ""
     tq_auth_password: str = ""
-    # 实盘账号密码
-    future_real_password: str = ""
-    
-    # 使用模拟账号作为快期认证信息
+    tq_auth_fallback_to_sim: bool = False
+
     @property
     def effective_tq_auth_username(self):
-        return self.tq_auth_username or self.future_sim_account_id
+        if self.tq_auth_username:
+            return self.tq_auth_username
+        if self.tq_auth_fallback_to_sim and self.future_sim_account_id:
+            return self.future_sim_account_id
+        return ""
     
     @property
     def effective_tq_auth_password(self):
-        return self.tq_auth_password or self.future_sim_password
+        if self.tq_auth_password:
+            return self.tq_auth_password
+        if self.tq_auth_fallback_to_sim and self.future_sim_password:
+            return self.future_sim_password
+        return ""
     # Redis 配置
     redis_host: str = "localhost"
     redis_port: int = 6379
@@ -112,12 +118,18 @@ class Settings(BaseSettings):
     alert_cooldown: int = 300  # 告警冷却时间（秒）
     alert_request_timeout: int = 5  # 告警请求超时（秒）
     # 交易引擎配置
-    auto_start_trading_engine: bool = True  # 是否自动开启交易引擎
+    trading_enabled: bool = False
+    auto_start_trading_engine: bool = False  # 是否自动开启交易引擎
     # 订单超时设置
     order_timeout_seconds: int = 300  # 默认5分钟
     enable_auto_cancel: bool = True  # 是否启用自动撤单
 
     debug_mock_tq_records: bool = False  # 执行器不可用时是否返回模拟委托/成交记录（仅建议 dev/test）
+
+    disable_proxy_for_tqsdk: bool = False
+    tqsdk_connect_timeout_seconds: int = 30
+    tqsdk_update_deadline_seconds: float = 0.5
+    price_service_mode: str = "auto"
 
 
 settings = Settings()
