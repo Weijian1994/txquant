@@ -5,12 +5,17 @@
 import time
 import logging
 import os
+import sys
+import threading
 import asyncio
 import traceback
-import threading
 from datetime import datetime
 from typing import Dict, List, Optional, Any
 from types import SimpleNamespace
+
+# 添加项目根目录到Python路径
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # 尝试导入TQSDK
 TQSDK_AVAILABLE = False
@@ -117,8 +122,8 @@ class FutureExecutor:
                 logger.info(f"开始建立 TQSDK 实盘连接 (账号: {final_account_id})...")
                 # 优先使用传入的期货公司名称，否则使用配置文件的
                 tq_future_company = future_company or settings.tq_future_company
-                tq_auth_username = settings.tq_auth_username
-                tq_auth_password = settings.tq_auth_password
+                tq_auth_username = settings.effective_tq_auth_username
+                tq_auth_password = settings.effective_tq_auth_password
                 
                 if not tq_future_company:
                     error_msg = f"期货公司名称不能为空，请检查配置或传入参数"
@@ -140,15 +145,22 @@ class FutureExecutor:
                     raise ValueError(error_msg)
                 
                 # 创建 TqAccount 和 TqAuth
+                # 直接使用天勤的服务器连接实盘
                 tq_account = TqAccount(tq_future_company, final_account_id, final_password)
+                logger.info(f"使用天勤服务器连接实盘: {tq_future_company} {final_account_id}")
                 tq_auth = TqAuth(tq_auth_username, tq_auth_password)
                 
                 # 添加重试机制，最多尝试3次
                 max_retries = 3
                 for retry in range(max_retries):
                     try:
-                        # 使用 TqAccount 连接实盘
-                        self.api = TqApi(tq_account, auth=tq_auth, web_gui=False)
+                        # 使用 TqAccount 连接实盘，增加超时时间
+                        self.api = TqApi(
+                            tq_account, 
+                            auth=tq_auth, 
+                            web_gui=False,
+                            connect_timeout=120  # 增加连接超时时间到120秒
+                        )
                         break
                     except Exception as e:
                         # 处理 TqAccount 特有的异常

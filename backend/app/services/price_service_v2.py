@@ -254,8 +254,8 @@ class PriceServiceV2:
             from app.config import settings
             
             # 优先使用实盘配置
-            tq_auth_username = settings.tq_auth_username
-            tq_auth_password = settings.tq_auth_password
+            tq_auth_username = settings.effective_tq_auth_username
+            tq_auth_password = settings.effective_tq_auth_password
             tq_future_company = settings.tq_future_company
             future_account_id = settings.future_sim_account_id
             future_password = settings.future_sim_password

@@ -43,6 +43,17 @@ class Settings(BaseSettings):
     tq_future_company: str = "H徽商期货"
     tq_auth_username: str = ""
     tq_auth_password: str = ""
+    # 实盘账号密码
+    future_real_password: str = ""
+    
+    # 使用模拟账号作为快期认证信息
+    @property
+    def effective_tq_auth_username(self):
+        return self.tq_auth_username or self.future_sim_account_id
+    
+    @property
+    def effective_tq_auth_password(self):
+        return self.tq_auth_password or self.future_sim_password
     # Redis 配置
     redis_host: str = "localhost"
     redis_port: int = 6379

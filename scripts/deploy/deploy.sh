@@ -6,12 +6,12 @@
 echo "开始部署天行量化系统..."
 
 # 检查环境变量文件
-if [ -f "/home/ubuntu/txquant/deploy/.env" ]; then
+if [ -f "/home/ubuntu/txquant/backend/.env" ]; then
     echo "加载环境变量..."
-    export $(cat /home/ubuntu/txquant/deploy/.env | grep -v '^#' | xargs)
+    export $(cat /home/ubuntu/txquant/backend/.env | grep -v '^#' | xargs)
 else
     echo "警告: 未找到 .env 文件，将使用默认配置"
-    echo "建议: 复制 deploy/.env.example 为 deploy/.env 并修改配置"
+    echo "建议: 复制 backend/.env.example 为 backend/.env 并修改配置"
 fi
 
 # 设置默认值（生产环境必须修改）
@@ -24,8 +24,8 @@ mkdir -p /home/ubuntu/txquant/data/uploads
 
 # 构建后端镜像
 echo "构建后端镜像..."
-cd /home/ubuntu/txquant/backend
-docker build -t txquant-backend .
+cd /home/ubuntu/txquant
+docker build -t txquant-backend -f backend/Dockerfile .
 
 # 构建前端镜像
 echo "构建前端镜像..."
@@ -41,12 +41,14 @@ docker rm -f txquant-api txquant-frontend txquant-nginx 2>/dev/null || true
 echo "创建Docker网络..."
 docker network create txquant-network 2>/dev/null || true
 
-# 启动后端容器
-echo "启动后端容器..."
+# 启动后端容器（使用host网络以支持TQSDK实盘连接）
+echo "启动后端容器（host网络模式）..."
 docker run -d \
   --name txquant-api \
-  --network txquant-network \
+  --network host \
   --restart unless-stopped \
+  --privileged \
+  -v /etc/localtime:/etc/localtime:ro \
   -v txquant-data:/app/data \
   -e DATABASE_URL="sqlite:///./data/txquant.db" \
   -e UPLOAD_DIR="/app/data/uploads" \
@@ -54,24 +56,32 @@ docker run -d \
   -e INITIAL_USERNAME="${INITIAL_USERNAME}" \
   -e INITIAL_PASSWORD="${INITIAL_PASSWORD}" \
   -e LOGIN_RATE_LIMIT_ENABLED="${LOGIN_RATE_LIMIT_ENABLED:-false}" \
+  -e FUTURE_SIM_ACCOUNT_ID="${FUTURE_SIM_ACCOUNT_ID}" \
+  -e FUTURE_SIM_PASSWORD="${FUTURE_SIM_PASSWORD}" \
+  -e FUTURE_REAL_PASSWORD="${FUTURE_REAL_PASSWORD}" \
+  -e TQ_AUTH_USERNAME="${TQ_AUTH_USERNAME}" \
+  -e TQ_AUTH_PASSWORD="${TQ_AUTH_PASSWORD}" \
+  -e TQ_FUTURE_COMPANY="${TQ_FUTURE_COMPANY}" \
+  -e TZ="Asia/Shanghai" \
+  -e HTTP_PROXY="" \
+  -e HTTPS_PROXY="" \
   txquant-backend
 
-# 启动前端容器
+# 启动前端容器（暴露端口8080到主机）
 echo "启动前端容器..."
 docker run -d \
   --name txquant-frontend \
+  -p 8080:80 \
   --network txquant-network \
   --restart unless-stopped \
   txquant-frontend
 
-# 启动Nginx容器
-echo "启动Nginx容器..."
+# 启动Nginx容器（使用host网络模式）
+echo "启动Nginx容器（host网络模式）..."
 docker run -d \
   --name txquant-nginx \
-  --network txquant-network \
+  --network host \
   --restart unless-stopped \
-  -p 80:80 \
-  -p 443:443 \
   -v /home/ubuntu/txquant/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro \
   -v /home/ubuntu/txquant/ssl:/etc/letsencrypt:ro \
   nginx:alpine
