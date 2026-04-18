@@ -4,7 +4,11 @@ import numpy as np
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
-from strategy.dual_ma_strategy import RiskManager
+# 尝试导入MinuteRiskManager，如果失败则使用RiskManager
+try:
+    from strategy.minute_strategy import MinuteRiskManager as RiskManager
+except ImportError:
+    from strategy.dual_ma_strategy import RiskManager
 
 class BacktestSystem:
     """历史数据回测系统框架"""
