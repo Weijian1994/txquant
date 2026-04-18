@@ -193,7 +193,7 @@ def get_positions(
                 direction = "short"
             else:
                 continue
-        mode = "sim" # TQSDK默认使用模拟盘
+        mode = "sim" if executor.is_sim else "real"
         
         # 唯一键：品种 + 方向 + 模式
         key = f"{tq_symbol}_{direction}_{mode}"
@@ -512,14 +512,14 @@ def close_positions(
                 
                 # 获取当前价格作为限价，并考虑滑点
                 try:
+                    current_price = position.last_price
                     if future_executor.api:
-                        klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
-                        if len(klines) > 0:
-                            current_price = klines['close'][-1]
-                        else:
-                            current_price = position.last_price
-                    else:
-                        current_price = position.last_price
+                        try:
+                            klines = future_executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=60, data_length=1)
+                            if klines is not None and len(klines) > 0:
+                                current_price = klines['close'][-1]
+                        except Exception as e:
+                            logger.warning(f"获取K线数据失败，使用持仓价格: {e}")
                     
                     # 考虑滑点，调整平仓价格
                     from app.services.trading_rules import TradingRules

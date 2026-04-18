@@ -52,6 +52,10 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     today_realized_pnl = 0.0
     total_floating_pnl_asset = 0.0
     total_floating_pnl_today = 0.0
+    tq_position_profit = 0.0
+    tq_float_profit = 0.0
+    tq_close_profit = 0.0
+    use_tq_pnl = False  # 标记是否使用TQSdk的持仓盈亏
     
     # 尝试从TQSDK获取账户余额
     if EXECUTOR_AVAILABLE and get_executor:
@@ -98,11 +102,23 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 if executor.connected:
                     account = executor.get_account()
                     if account:
-                        # 从TQSDK账户对象中获取实际余额
+                        # 从TQSDK账户对象中获取实际余额（balance已包含浮动盈亏）
                         actual_balance = getattr(account, "balance", getattr(account, "static_balance", None))
                         if actual_balance is not None:
                             static_balance = float(actual_balance)
                             logger.info(f"从TQSDK获取到实际账户余额: {static_balance}")
+                        
+                        # 直接使用TQSdk提供的今日持仓盈亏（已用昨结算价计算）
+                        tq_position_profit = float(getattr(account, "position_profit", 0.0) or 0.0)
+                        tq_float_profit = float(getattr(account, "float_profit", 0.0) or 0.0)
+                        tq_close_profit = float(getattr(account, "close_profit", 0.0) or 0.0)
+                        logger.info(f"TQSdk持仓盈亏: {tq_position_profit}, 浮动盈亏: {tq_float_profit}, 平仓盈亏: {tq_close_profit}")
+                        
+                        # 如果有TQSdk持仓盈亏，直接使用；否则才用自己计算的
+                        if tq_position_profit != 0.0:
+                            total_floating_pnl_today = tq_position_profit
+                            use_tq_pnl = True
+                        # 注意：total_floating_pnl_asset 不再使用，因为 balance 已包含浮动盈亏
         except Exception as e:
             logger.warning(f"从TQSDK获取账户余额失败: {e}")
     
@@ -259,8 +275,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             total_floating_pnl_asset += net_unrealized_pnl
             total_floating_pnl_today += net_unrealized_pnl
     
-    # 处理TQSDK持仓数据
-    if tq_positions:
+    # 处理TQSDK持仓数据（仅在没有使用TQSdk持仓盈亏时计算）
+    if tq_positions and not use_tq_pnl:
         def _valid_price(v):
             try:
                 fv = float(v)
@@ -315,6 +331,10 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                     floating_pnl_for_asset = pnl - open_fee
                     total_floating_pnl_asset += floating_pnl_for_asset
                     total_floating_pnl_today += floating_pnl_for_asset
+                    
+                    # 调试：记录FG609的详细计算
+                    if 'fg' in tq_symbol.lower():
+                        logger.info(f"FG609 计算: 当前价格={current_f}, 成本价={cost_f}, 交易量={volume}, 乘数={multiplier}, 原始盈亏={pnl}, 开仓手续费={open_fee}, 净盈亏={floating_pnl_for_asset}")
             
             # 处理空头持仓
             pos_short = getattr(pos, 'pos_short', 0)
@@ -322,6 +342,9 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 direction = "short"
                 # 获取实时行情和乘数
                 multiplier = TradingRules.get_multiplier(tq_symbol)
+                # 调试：记录FG609的乘数
+                if 'fg' in tq_symbol.lower():
+                    logger.info(f"FG609 乘数: {multiplier}, 交易量: {pos_short}")
                 price_data = get_cache("price", symbol=symbol) or get_cache("price", symbol=tq_symbol)
                 # 获取当前价格
                 if hasattr(pos, 'last_price'):
@@ -357,6 +380,10 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                     floating_pnl_for_asset = pnl - open_fee
                     total_floating_pnl_asset += floating_pnl_for_asset
                     total_floating_pnl_today += floating_pnl_for_asset
+                    
+                    # 调试：记录FG609的详细计算
+                    if 'fg' in tq_symbol.lower():
+                        logger.info(f"FG609 空头计算: 当前价格={current_f}, 成本价={cost_f}, 交易量={volume}, 乘数={multiplier}, 原始盈亏={pnl}, 开仓手续费={open_fee}, 净盈亏={floating_pnl_for_asset}")
     
     # 尝试从数据库获取已实现盈亏
     from app.models.account import Account
@@ -366,11 +393,11 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         today_realized_pnl = account.realized_pnl or 0.0
     
     data = {
-        "total_asset": static_balance + total_floating_pnl_asset, 
+        "total_asset": static_balance,  # balance已包含浮动盈亏，不需要再加
         "static_balance": static_balance,
-        "today_pnl": today_realized_pnl + total_floating_pnl_today,  # 今日盈亏 = 今日已实现盈亏 + 今日浮动盈亏
-        "realized_pnl": today_realized_pnl,  # 今日已实现盈亏
-        "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏
+        "today_pnl": total_floating_pnl_today,  # 今日盈亏直接使用TQSdk的持仓盈亏
+        "realized_pnl": tq_close_profit,  # 平仓盈亏
+        "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏（持仓盈亏）
         "risk_degree_sim": risk_degree_sim,
         "risk_degree_real": risk_degree_real,
         "is_trading_time": is_trading_time

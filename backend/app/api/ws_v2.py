@@ -15,6 +15,11 @@ import logging
 from app.core.security import decode_access_token
 from app.core.cache import cache
 from app.core.websocket_monitor import websocket_monitor
+from app.core.cache_utils import get_cache_key
+from app.api.account import get_account_summary
+from app.core.deps import get_db
+from app.models.user import User
+from app.services.trading_rules import TradingRules
 
 logger = logging.getLogger(__name__)
 
@@ -64,8 +69,6 @@ def get_user_id_from_token(token: str) -> int | None:
     except (ValueError, TypeError):
         return None
 
-
-from app.services.trading_rules import TradingRules
 
 def is_market_closed() -> bool:
     """判断当前是否处于收盘时间（转发到 TradingRules）"""
@@ -192,57 +195,78 @@ def _calculate_hold_time(created_at_str: Optional[str]) -> str:
 
 async def get_user_data_from_cache(user_id: int) -> tuple:
     """从缓存或数据库获取用户数据"""
+    logger.debug(f"开始获取用户 {user_id} 的数据")
     try:
-        from app.core.cache_utils import get_cache_key
-
-        account_key = get_cache_key("account", user_id=user_id)
-        positions_key = get_cache_key("positions", user_id=user_id)
-
-        account_base = cache.get(account_key)
-        logger.debug(f"从缓存获取账户基础数据: {account_base}")
-        
-        if not account_base:
-            # 如果缓存过期，调用 get_account_summary 函数获取最新的账户数据
-            from app.api.account import get_account_summary
-            from app.core.deps import get_db
-            
-            # 创建临时用户对象
-            class TempUser:
-                def __init__(self, user_id):
-                    self.id = user_id
-            
-            user = TempUser(user_id)
-            db = next(get_db())
-            try:
+        db = next(get_db())
+        logger.debug(f"获取数据库连接: {db}")
+        try:
+            # 从数据库中查询实际的User对象
+            user = db.query(User).filter(User.id == user_id).first()
+            if not user:
+                logger.warning(f"用户 {user_id} 不存在")
+                # 如果用户不存在，使用默认值
+                account_data = {
+                    "total_asset": 100000.0,
+                    "today_pnl": 0.0,
+                    "static_balance": 100000.0,
+                    "realized_pnl": 0.0,
+                    "floating_pnl": 0.0,
+                    "is_trading_time": not TradingRules.is_market_closed()
+                }
+            else:
+                logger.debug(f"获取到用户对象: {user.id}")
                 # 调用 get_account_summary 函数获取最新的账户数据
+                logger.debug("准备调用get_account_summary")
                 response = await get_account_summary(db=db, user=user)
+                logger.debug(f"get_account_summary返回值: {response}")
                 if getattr(response, "code", None) == 0 and getattr(response, "data", None):
                     account_data = response.data
-                    account_base = {
-                        "static_balance": float(account_data.get("static_balance", 100000.0)),
-                        "realized_pnl": float(account_data.get("realized_pnl", 0.0))
-                    }
-                    cache.set(account_key, account_base, expire=5)
-                    logger.debug(f"从 get_account_summary 获取账户基础数据: {account_base}")
+                    logger.debug(f"从get_account_summary获取到完整账户数据: {account_data}")
                 else:
+                    logger.warning(f"从get_account_summary获取账户数据失败，code: {getattr(response, 'code', '未知')}, data: {getattr(response, 'data', '未知')}")
                     # 如果获取失败，使用默认值
-                    account_base = {
+                    account_data = {
+                        "total_asset": 100000.0,
+                        "today_pnl": 0.0,
                         "static_balance": 100000.0,
-                        "realized_pnl": 0.0
+                        "realized_pnl": 0.0,
+                        "floating_pnl": 0.0,
+                        "is_trading_time": not TradingRules.is_market_closed()
                     }
-                    logger.debug(f"使用默认账户基础数据: {account_base}")
-            finally:
+        except Exception as e:
+            logger.error(f"调用get_account_summary异常: {e}")
+            import traceback
+            logger.error(f"异常堆栈: {traceback.format_exc()}")
+            # 如果发生异常，使用默认值
+            account_data = {
+                "total_asset": 100000.0,
+                "today_pnl": 0.0,
+                "static_balance": 100000.0,
+                "realized_pnl": 0.0,
+                "floating_pnl": 0.0,
+                "is_trading_time": not TradingRules.is_market_closed()
+            }
+        finally:
+            if db:
                 db.close()
         
-        static_balance = account_base.get("static_balance", 100000.0)
-        realized_pnl = account_base.get("realized_pnl", 0.0)
-        
+        positions_key = get_cache_key("positions", user_id=user_id)
         positions_data = cache.hgetall(positions_key)
         logger.debug(f"从Redis获取持仓数据: {positions_data}")
         
+        # 尝试从TQSDK获取实际持仓数据
+        tq_positions = {}
+        try:
+            from executor.future_executor import get_executor
+            executor = get_executor()
+            if executor and executor.connected:
+                tq_positions = executor.get_positions()
+                logger.debug(f"从TQSDK获取到实际持仓数据: {len(tq_positions)} 个持仓")
+        except Exception as e:
+            logger.warning(f"从TQSDK获取持仓失败: {e}")
+        
         # 合并同品种持仓逻辑
         merged_map = {}
-        from app.services.trading_rules import TradingRules
         from datetime import datetime
         import json
         now = datetime.now()
@@ -256,172 +280,311 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 pass
             return None
         
-        # 批量获取价格数据以优化性能
-        symbols_to_fetch = set()
-        for raw_pos_data in positions_data.values():
-            pos_data = raw_pos_data
-            if isinstance(pos_data, (bytes, bytearray)):
-                try:
-                    pos_data = pos_data.decode("utf-8")
-                except Exception:
-                    continue
-            if isinstance(pos_data, str):
-                try:
-                    pos_data = json.loads(pos_data)
-                except json.JSONDecodeError:
-                    continue
-            if isinstance(pos_data, dict):
-                symbol = pos_data.get("symbol", "")
-                if symbol:
-                    symbols_to_fetch.add(symbol)
-                    if '.' in symbol:
-                        symbols_to_fetch.add(symbol.split('.')[-1])
-        
-        # 批量获取价格
-        price_map = {}
-        for s in symbols_to_fetch:
-            price_key = get_cache_key("price", symbol=s)
-            p_data = cache.get(price_key)
-            if not p_data:
-                legacy = cache.get(f"price:{s}")
-                if legacy:
-                    p_data = legacy
-                    try:
-                        from app.core.cache_utils import set_cache
-                        if isinstance(legacy, dict) and "price" in legacy:
-                            set_cache("price", legacy, symbol=s)
-                        else:
-                            set_cache("price", {"price": legacy, "timestamp": 0, "source": "LEGACY", "symbol": s}, symbol=s)
-                    except Exception:
-                        pass
-            if p_data:
-                price_map[s] = p_data
-        
-        for pos_id, raw_pos_data in positions_data.items():
-            pos_data = raw_pos_data
-            if isinstance(pos_data, (bytes, bytearray)):
-                try:
-                    pos_data = pos_data.decode("utf-8")
-                except Exception:
-                    continue
-            if isinstance(pos_data, str):
-                try:
-                    pos_data = json.loads(pos_data)
-                except json.JSONDecodeError:
-                    continue
-            if isinstance(pos_data, dict):
-                symbol = pos_data.get("symbol", "")
-                entry_price = pos_data.get("entry_price", 0)
-                actual_entry_price = pos_data.get("actual_entry_price", 0)
-                volume = pos_data.get("volume", 0)
-                direction_raw = pos_data.get("direction", "long")
-                direction = "long" if direction_raw in ["long", 1, "1"] else "short"
-                mode = pos_data.get("mode", "sim")
-                created_at_str = pos_data.get("created_at")
+        # 优先使用TQSDK的实际持仓数据
+        if tq_positions:
+            logger.debug("使用TQSDK实际持仓数据")
+            for symbol, pos in tq_positions.items():
+                # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
+                tq_symbol = symbol.split('.')[1] if '.' in symbol else symbol
                 
-                # 唯一键：品种 + 方向 + 模式
-                # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
-                symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
-                key = f"{symbol_code}_{direction}_{mode}"
-                
-                # 从预取的 price_map 获取最新价格
-                # 兼容多种 Key 格式：全代码、简洁代码、以及各种变体
-                price_data = price_map.get(symbol) or price_map.get(symbol_code)
-                if not price_data and '.' in symbol:
-                    # 尝试前缀和后缀
-                    parts = symbol.split('.')
-                    for p in parts:
-                        if p in price_map:
-                            price_data = price_map[p]
-                            break
-                
-                latest_price = _valid_price(price_data.get("price")) if (price_data and isinstance(price_data, dict)) else None
-                open_price = _valid_price(price_data.get("open")) if (price_data and isinstance(price_data, dict)) else None
-                current_price = latest_price or _valid_price(pos_data.get("current_price")) or None
-                entry_f = _valid_price(entry_price)
-                actual_entry_f = _valid_price(actual_entry_price)
-                is_trading_time = not TradingRules.is_market_closed()
-                cost_price = actual_entry_f or entry_f or (open_price if (open_price and is_trading_time) else None)
-                
-                # 判断资产类型
-                is_stock = False
-                if len(symbol_code) == 6 and symbol_code.isdigit():
-                    is_stock = True
-                
-                # 期货市场标记
-                market = pos_data.get("market", "future")
-                if is_stock:
-                    market = "stock"
-
-                # 判断是否为今日开仓
-                is_today_open = False
-                if created_at_str:
-                    try:
-                        if 'Z' in created_at_str:
-                            created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
-                        else:
-                            created_at = datetime.fromisoformat(created_at_str)
-                        if created_at.date() == now.date():
-                            is_today_open = True
-                    except Exception:
-                        created_at = None
-                else:
-                    created_at = None
-
-                # 计算乘数
-                multiplier = TradingRules.get_multiplier(symbol_code)
-                
-                # 计算开仓手续费 (基于名义价值)
-                open_fee = TradingRules.calculate_fee(symbol_code, volume, cost_price or 0.0, is_open=True)
-                
-                # 计算最新盈亏
-                unrealized_pnl = 0.0
-                if current_price and cost_price:
-                    if direction == "long" or direction == 1:
-                        unrealized_pnl = (current_price - cost_price) * volume * multiplier
+                # 处理多头持仓
+                pos_long = getattr(pos, 'pos_long', 0)
+                if pos_long > 0:
+                    direction = "long"
+                    # 获取实时行情和乘数
+                    multiplier = TradingRules.get_multiplier(tq_symbol)
+                    # 获取当前价格
+                    if hasattr(pos, 'last_price'):
+                        current_price = pos.last_price
                     else:
-                        unrealized_pnl = (cost_price - current_price) * volume * multiplier
+                        # 尝试从缓存获取价格
+                        price_key = get_cache_key("price", symbol=symbol)
+                        price_data = cache.get(price_key) or cache.get(get_cache_key("price", symbol=tq_symbol))
+                        current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else 0.0
+                    
+                    # 使用实际成交价格
+                    if hasattr(pos, 'open_price_long'):
+                        actual_entry_price = pos.open_price_long
+                    elif hasattr(pos, 'position_price'):
+                        actual_entry_price = pos.position_price
+                    else:
+                        actual_entry_price = 0.0
+                    
+                    volume = pos_long
+                    
+                    if volume and volume > 0:
+                        current_f = _valid_price(current_price)
+                        cost_f = _valid_price(actual_entry_price)
 
-                # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
-                net_unrealized_pnl = unrealized_pnl - open_fee
+                        if not current_f or not cost_f:
+                            continue
+                        
+                        # 计算开仓手续费 (基于名义价值)
+                        open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                        
+                        # 计算盈亏
+                        pnl = (current_f - cost_f) * volume * multiplier
+                        
+                        # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+                        net_unrealized_pnl = pnl - open_fee
+                        floating_pnl_for_asset = pnl - open_fee
+                        floating_pnl_for_today = pnl - open_fee
+
+                        # 唯一键：品种 + 方向 + 模式
+                        key = f"{tq_symbol}_{direction}_real"
+                        
+                        if key not in merged_map:
+                            merged_map[key] = {
+                                "symbol": tq_symbol,
+                                "direction": direction,
+                                "volume": volume,
+                                "entry_price_sum": cost_f * volume,
+                                "current_price": current_f,
+                                "unrealized_pnl": net_unrealized_pnl,
+                                "floating_pnl_for_asset": floating_pnl_for_asset,
+                                "floating_pnl_for_today": floating_pnl_for_today,
+                                "fee": open_fee,
+                                "market": "future",
+                                "mode": "real",
+                                "created_at": now,
+                                "is_today": True,
+                                "merged_ids": [symbol],
+                                "margin_sum": TradingRules.calculate_margin(tq_symbol, volume, cost_f)
+                            }
                 
-                # 账户层面的 total_floating_pnl 计算
-                # 总资产扣除开仓手续费，今日盈亏也扣除开仓手续费
-                floating_pnl_for_asset = unrealized_pnl - open_fee
-                floating_pnl_for_today = unrealized_pnl - open_fee
+                # 处理空头持仓
+                pos_short = getattr(pos, 'pos_short', 0)
+                if pos_short > 0:
+                    direction = "short"
+                    # 获取实时行情和乘数
+                    multiplier = TradingRules.get_multiplier(tq_symbol)
+                    # 获取当前价格
+                    if hasattr(pos, 'last_price'):
+                        current_price = pos.last_price
+                    else:
+                        # 尝试从缓存获取价格
+                        price_key = get_cache_key("price", symbol=symbol)
+                        price_data = cache.get(price_key) or cache.get(get_cache_key("price", symbol=tq_symbol))
+                        current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else 0.0
+                    
+                    # 使用实际成交价格
+                    if hasattr(pos, 'open_price_short'):
+                        actual_entry_price = pos.open_price_short
+                    elif hasattr(pos, 'position_price'):
+                        actual_entry_price = pos.position_price
+                    else:
+                        actual_entry_price = 0.0
+                    
+                    volume = pos_short
+                    
+                    if volume and volume > 0:
+                        current_f = _valid_price(current_price)
+                        cost_f = _valid_price(actual_entry_price)
 
-                if key not in merged_map:
-                    merged_map[key] = {
-                        "symbol": symbol_code,
-                        "direction": direction,
-                        "volume": volume,
-                        "entry_price_sum": (cost_price or 0.0) * volume,
-                        "current_price": current_price,
-                        "unrealized_pnl": net_unrealized_pnl,
-                        "floating_pnl_for_asset": floating_pnl_for_asset,
-                        "floating_pnl_for_today": floating_pnl_for_today,
-                        "fee": open_fee,
-                        "market": market,
-                        "mode": mode,
-                        "created_at": created_at,
-                        "is_today": is_today_open,
-                        "merged_ids": [pos_id],
-                        "margin_sum": TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
-                    }
-                else:
-                    item = merged_map[key]
-                    item["volume"] += volume
-                    item["entry_price_sum"] += (cost_price or 0.0) * volume
-                    item["unrealized_pnl"] += net_unrealized_pnl
-                    item["floating_pnl_for_asset"] += floating_pnl_for_asset
-                    item["floating_pnl_for_today"] += floating_pnl_for_today
-                    item["fee"] += open_fee
-                    item["merged_ids"].append(pos_id)
-                    item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
-                    if is_today_open:
-                        item["is_today"] = True # 如果有多个持仓且其中一个是今天开的，整体标记为包含今日仓
-                    if created_at and (not item["created_at"] or created_at < item["created_at"]):
-                        item["created_at"] = created_at
+                        if not current_f or not cost_f:
+                            continue
+                        
+                        # 计算开仓手续费 (基于名义价值)
+                        open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                        
+                        # 计算盈亏
+                        pnl = (cost_f - current_f) * volume * multiplier
+                        
+                        # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+                        net_unrealized_pnl = pnl - open_fee
+                        floating_pnl_for_asset = pnl - open_fee
+                        floating_pnl_for_today = pnl - open_fee
+
+                        # 唯一键：品种 + 方向 + 模式
+                        key = f"{tq_symbol}_{direction}_real"
+                        
+                        if key not in merged_map:
+                            merged_map[key] = {
+                                "symbol": tq_symbol,
+                                "direction": direction,
+                                "volume": volume,
+                                "entry_price_sum": cost_f * volume,
+                                "current_price": current_f,
+                                "unrealized_pnl": net_unrealized_pnl,
+                                "floating_pnl_for_asset": floating_pnl_for_asset,
+                                "floating_pnl_for_today": floating_pnl_for_today,
+                                "fee": open_fee,
+                                "market": "future",
+                                "mode": "real",
+                                "created_at": now,
+                                "is_today": True,
+                                "merged_ids": [symbol],
+                                "margin_sum": TradingRules.calculate_margin(tq_symbol, volume, cost_f)
+                            }
+        else:
+            # 如果没有TQSDK数据，使用Redis缓存数据
+            logger.debug("使用Redis缓存持仓数据")
+            # 批量获取价格数据以优化性能
+            symbols_to_fetch = set()
+            for raw_pos_data in positions_data.values():
+                pos_data = raw_pos_data
+                if isinstance(pos_data, (bytes, bytearray)):
+                    try:
+                        pos_data = pos_data.decode("utf-8")
+                    except Exception:
+                        continue
+                if isinstance(pos_data, str):
+                    try:
+                        pos_data = json.loads(pos_data)
+                    except json.JSONDecodeError:
+                        continue
+                if isinstance(pos_data, dict):
+                    symbol = pos_data.get("symbol", "")
+                    if symbol:
+                        symbols_to_fetch.add(symbol)
+                        if '.' in symbol:
+                            symbols_to_fetch.add(symbol.split('.')[-1])
+            
+            # 批量获取价格
+            price_map = {}
+            for s in symbols_to_fetch:
+                price_key = get_cache_key("price", symbol=s)
+                p_data = cache.get(price_key)
+                if not p_data:
+                    legacy = cache.get(f"price:{s}")
+                    if legacy:
+                        p_data = legacy
+                        try:
+                            from app.core.cache_utils import set_cache
+                            if isinstance(legacy, dict) and "price" in legacy:
+                                set_cache("price", legacy, symbol=s)
+                            else:
+                                set_cache("price", {"price": legacy, "timestamp": 0, "source": "LEGACY", "symbol": s}, symbol=s)
+                        except Exception:
+                            pass
+                if p_data:
+                    price_map[s] = p_data
+            
+            for pos_id, raw_pos_data in positions_data.items():
+                pos_data = raw_pos_data
+                if isinstance(pos_data, (bytes, bytearray)):
+                    try:
+                        pos_data = pos_data.decode("utf-8")
+                    except Exception:
+                        continue
+                if isinstance(pos_data, str):
+                    try:
+                        pos_data = json.loads(pos_data)
+                    except json.JSONDecodeError:
+                        continue
+                if isinstance(pos_data, dict):
+                    symbol = pos_data.get("symbol", "")
+                    entry_price = pos_data.get("entry_price", 0)
+                    actual_entry_price = pos_data.get("actual_entry_price", 0)
+                    volume = pos_data.get("volume", 0)
+                    direction_raw = pos_data.get("direction", "long")
+                    direction = "long" if direction_raw in ["long", 1, "1"] else "short"
+                    mode = pos_data.get("mode", "sim")
+                    created_at_str = pos_data.get("created_at")
+                    
+                    # 唯一键：品种 + 方向 + 模式
+                    # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
+                    symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                    key = f"{symbol_code}_{direction}_{mode}"
+                    
+                    # 从预取的 price_map 获取最新价格
+                    # 兼容多种 Key 格式：全代码、简洁代码、以及各种变体
+                    price_data = price_map.get(symbol) or price_map.get(symbol_code)
+                    if not price_data and '.' in symbol:
+                        # 尝试前缀和后缀
+                        parts = symbol.split('.')
+                        for p in parts:
+                            if p in price_map:
+                                price_data = price_map[p]
+                                break
+                    
+                    latest_price = _valid_price(price_data.get("price")) if (price_data and isinstance(price_data, dict)) else None
+                    open_price = _valid_price(price_data.get("open")) if (price_data and isinstance(price_data, dict)) else None
+                    current_price = latest_price or _valid_price(pos_data.get("current_price")) or None
+                    entry_f = _valid_price(entry_price)
+                    actual_entry_f = _valid_price(actual_entry_price)
+                    is_trading_time = not TradingRules.is_market_closed()
+                    cost_price = actual_entry_f or entry_f or (open_price if (open_price and is_trading_time) else None)
+                    
+                    # 判断资产类型
+                    is_stock = False
+                    if len(symbol_code) == 6 and symbol_code.isdigit():
+                        is_stock = True
+                    
+                    # 期货市场标记
+                    market = pos_data.get("market", "future")
+                    if is_stock:
+                        market = "stock"
+
+                    # 判断是否为今日开仓
+                    is_today_open = False
+                    if created_at_str:
+                        try:
+                            if 'Z' in created_at_str:
+                                created_at = datetime.fromisoformat(created_at_str.replace('Z', '+00:00'))
+                            else:
+                                created_at = datetime.fromisoformat(created_at_str)
+                            if created_at.date() == now.date():
+                                is_today_open = True
+                        except Exception:
+                            created_at = None
+                    else:
+                        created_at = None
+
+                    # 计算乘数
+                    multiplier = TradingRules.get_multiplier(symbol_code)
+                    
+                    # 计算开仓手续费 (基于名义价值)
+                    open_fee = TradingRules.calculate_fee(symbol_code, volume, cost_price or 0.0, is_open=True)
+                    
+                    # 计算最新盈亏
+                    unrealized_pnl = 0.0
+                    if current_price and cost_price:
+                        if direction == "long" or direction == 1:
+                            unrealized_pnl = (current_price - cost_price) * volume * multiplier
+                        else:
+                            unrealized_pnl = (cost_price - current_price) * volume * multiplier
+
+                    # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
+                    net_unrealized_pnl = unrealized_pnl - open_fee
+                    
+                    # 账户层面的 total_floating_pnl 计算
+                    # 总资产扣除开仓手续费，今日盈亏也扣除开仓手续费
+                    floating_pnl_for_asset = unrealized_pnl - open_fee
+                    floating_pnl_for_today = unrealized_pnl - open_fee
+
+                    if key not in merged_map:
+                        merged_map[key] = {
+                            "symbol": symbol_code,
+                            "direction": direction,
+                            "volume": volume,
+                            "entry_price_sum": (cost_price or 0.0) * volume,
+                            "current_price": current_price,
+                            "unrealized_pnl": net_unrealized_pnl,
+                            "floating_pnl_for_asset": floating_pnl_for_asset,
+                            "floating_pnl_for_today": floating_pnl_for_today,
+                            "fee": open_fee,
+                            "market": market,
+                            "mode": mode,
+                            "created_at": created_at,
+                            "is_today": is_today_open,
+                            "merged_ids": [pos_id],
+                            "margin_sum": TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
+                        }
+                    else:
+                        item = merged_map[key]
+                        item["volume"] += volume
+                        item["entry_price_sum"] += (cost_price or 0.0) * volume
+                        item["unrealized_pnl"] += net_unrealized_pnl
+                        item["floating_pnl_for_asset"] += floating_pnl_for_asset
+                        item["floating_pnl_for_today"] += floating_pnl_for_today
+                        item["fee"] += open_fee
+                        item["merged_ids"].append(pos_id)
+                        item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
+                        if is_today_open:
+                            item["is_today"] = True # 如果有多个持仓且其中一个是今天开的，整体标记为包含今日仓
+                        if created_at and (not item["created_at"] or created_at < item["created_at"]):
+                            item["created_at"] = created_at
 
         position_list = []
         total_floating_pnl_asset = 0.0
@@ -457,37 +620,22 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                 "merged_ids": item["merged_ids"]
             })
         
-        # 实时计算总资产和今日盈亏
-        # 统一使用 float() 转换，避免 JSON 序列化 Decimal 错误
         # 检查是否是交易时间
         is_trading_time = not TradingRules.is_market_closed()
-        today_pnl_value = float(realized_pnl + total_floating_pnl_today)
-        if is_trading_time and merged_map and abs(today_pnl_value) < 1e-9:
-            now_ts = now.timestamp()
-            last_ts = _last_zero_pnl_log.get(user_id, 0.0)
-            if now_ts - last_ts >= 30:
-                missing_price = 0
-                missing_cost = 0
-                sample = []
-                for _, item in merged_map.items():
-                    if item.get("volume", 0) <= 0:
-                        continue
-                    if not item.get("current_price"):
-                        missing_price += 1
-                    if item.get("entry_price_sum", 0) <= 0:
-                        missing_cost += 1
-                    if len(sample) < 5:
-                        sample.append(item.get("symbol"))
-                logger.warning(f"today_pnl=0 in trading time: user_id={user_id}, positions={len(merged_map)}, missing_price={missing_price}, missing_cost={missing_cost}, sample={sample}")
-                _last_zero_pnl_log[user_id] = now_ts
+        
+        # 直接使用get_account_summary返回的完整账户数据，确保与Dashboard完全一致
         realtime_account_data = {
-            "total_asset": float(static_balance + total_floating_pnl_asset),
-            "today_pnl": today_pnl_value,
-            "static_balance": float(static_balance),
-            "realized_pnl": float(realized_pnl),
-            "floating_pnl": float(total_floating_pnl_today),
+            "total_asset": float(account_data.get("total_asset", 100000.0)),
+            "today_pnl": float(account_data.get("today_pnl", 0.0)),
+            "static_balance": float(account_data.get("static_balance", 100000.0)),
+            "realized_pnl": float(account_data.get("realized_pnl", 0.0)),
+            "floating_pnl": float(account_data.get("floating_pnl", 0.0)),
+            "risk_degree_sim": float(account_data.get("risk_degree_sim", 0.0)),
+            "risk_degree_real": float(account_data.get("risk_degree_real", 0.0)),
             "is_trading_time": is_trading_time
         }
+        
+        logger.debug(f"WebSocket使用get_account_summary数据: {realtime_account_data}")
         
         return realtime_account_data, position_list
         
@@ -523,40 +671,29 @@ async def periodic_data_update():
             
             # 如果没有连接，停止推送
             if not connections:
-                logger.debug("没有活跃连接，暂停推送")
                 await asyncio.sleep(update_interval)
                 continue
             
             # 获取所有连接的用户
             user_ids = list(connections.keys())
             
-            # 记录消息处理开始时间
-            update_start_time = asyncio.get_event_loop().time()
-            
             # 并发获取所有用户的数据
             async def update_user(user_id: int):
-                # 获取 TQSDK 状态
-                tqsdk_status = cache.get("service:status:tqsdk") or "disconnected"
-                
-                # 收盘后只发送必要的数据，减少推送量
-                account_data, position_data = await get_user_data_from_cache(user_id)
-                messages = [
-                    {"type": "account", "data": account_data},
-                    {"type": "position", "data": position_data},
-                    {"type": "status", "data": {"tqsdk": tqsdk_status, "market_closed": market_closed}}
-                ]
-                await broadcast_to_user(user_id, messages)
+                try:
+                    account_data, position_data = await get_user_data_from_cache(user_id)
+                    messages = [
+                        {"type": "account", "data": account_data},
+                        {"type": "position", "data": position_data}
+                    ]
+                    await broadcast_to_user(user_id, messages)
+                except Exception as e:
+                    logger.error(f"更新用户 {user_id} 数据失败: {e}")
             
             # 并发更新所有用户
             await asyncio.gather(
                 *[update_user(uid) for uid in user_ids],
                 return_exceptions=True
             )
-            
-            # 记录消息处理时间
-            update_end_time = asyncio.get_event_loop().time()
-            processing_time = update_end_time - update_start_time
-            websocket_monitor.record_message_time(processing_time)
             
             # 等待下一次更新
             await asyncio.sleep(update_interval)

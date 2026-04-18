@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     disable_proxy_for_tqsdk: bool = False
     tqsdk_connect_timeout_seconds: int = 30
     tqsdk_update_deadline_seconds: float = 0.5
-    price_service_mode: str = "auto"
+    price_service_mode: str = "sim"
 
 
 settings = Settings()

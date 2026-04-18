@@ -17,6 +17,16 @@ export const useAccountStore = defineStore('account', () => {
   const wsStatus = ref<WebSocketStatus>('disconnected')
   // API数据加载标志，用于处理WebSocket初始化数据闪烁问题
   const hasApiData = ref(false)
+  // 数据缓存，用于短时间内数据一致性检查
+  const dataCache = ref({
+    totalAsset: 0,
+    todayPnl: 0,
+    lastUpdate: 0
+  })
+  // 数据更新阈值（毫秒）
+  const DATA_UPDATE_THRESHOLD = 1000
+  // 数据变化阈值（百分比）
+  const DATA_CHANGE_THRESHOLD = 0.01 // 1%
   
   // WebSocket 实例
   let wsInstance: ReturnType<typeof useWebSocket> | null = null
@@ -28,6 +38,15 @@ export const useAccountStore = defineStore('account', () => {
   const MESSAGE_PROCESS_INTERVAL = 500
   
   const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
+
+  // 检查数据是否稳定
+  function isDataStable(newValue: number, oldValue: number): boolean {
+    // 避免除以0
+    if (oldValue === 0) return newValue === 0
+    // 计算变化百分比
+    const changePercent = Math.abs((newValue - oldValue) / oldValue)
+    return changePercent <= DATA_CHANGE_THRESHOLD
+  }
 
   // 批量处理消息
   function processMessageQueue() {
@@ -45,7 +64,8 @@ export const useAccountStore = defineStore('account', () => {
       // 处理账户消息
       if (mergedMessage.account?.data) {
         const d = mergedMessage.account.data
-        lastUpdateTs.value = Date.now()
+        const now = Date.now()
+        lastUpdateTs.value = now
         
         // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
         if (hasApiData.value) {
@@ -54,25 +74,61 @@ export const useAccountStore = defineStore('account', () => {
           if (isInitialData) {
             console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
           } else {
-            if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
-            if (typeof d.today_pnl === 'number') {
-              todayPnl.value = d.today_pnl
-              console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+            // 检查数据是否有效
+            const isInvalidData = d.total_asset <= 0 || isNaN(d.total_asset)
+            if (isInvalidData) {
+              console.log('AccountStore: Ignoring invalid WebSocket data')
+              return
             }
+            
+            // 检查数据是否稳定且在时间阈值内
+            const isWithinTimeThreshold = now - dataCache.value.lastUpdate < DATA_UPDATE_THRESHOLD
+            
+            // 更新总资产
+            if (typeof d.total_asset === 'number') {
+              if (!isWithinTimeThreshold || isDataStable(d.total_asset, dataCache.value.totalAsset)) {
+                totalAsset.value = d.total_asset
+                dataCache.value.totalAsset = d.total_asset
+                console.log('AccountStore: Updated totalAsset to:', d.total_asset)
+              } else {
+                console.log('AccountStore: Ignoring unstable totalAsset update')
+              }
+            }
+            
+            // 更新今日盈亏
+            if (typeof d.today_pnl === 'number') {
+              if (!isWithinTimeThreshold || isDataStable(d.today_pnl, dataCache.value.todayPnl)) {
+                todayPnl.value = d.today_pnl
+                dataCache.value.todayPnl = d.today_pnl
+                console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+              } else {
+                console.log('AccountStore: Ignoring unstable todayPnl update')
+              }
+            }
+            
+            // 其他数据直接更新
             if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
             if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
             if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
           }
         } else {
-          if (typeof d.total_asset === 'number') totalAsset.value = d.total_asset
+          // 只有当数据有效时才更新
+          if (typeof d.total_asset === 'number' && d.total_asset > 0) {
+            totalAsset.value = d.total_asset
+            dataCache.value.totalAsset = d.total_asset
+          }
           if (typeof d.today_pnl === 'number') {
             todayPnl.value = d.today_pnl
+            dataCache.value.todayPnl = d.today_pnl
             console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
           }
           if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
           if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
           if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
         }
+        
+        // 更新缓存时间
+        dataCache.value.lastUpdate = now
       }
       
       // 处理持仓消息
@@ -170,10 +226,12 @@ export const useAccountStore = defineStore('account', () => {
     // 不再依赖WebSocket连接状态，因为页面刷新时WebSocket会重新连接
     if (typeof summary.total_asset === 'number') {
       totalAsset.value = summary.total_asset
+      dataCache.value.totalAsset = summary.total_asset
       console.log('AccountStore: Updated asset from API')
     }
     if (typeof summary.today_pnl === 'number') {
       todayPnl.value = summary.today_pnl
+      dataCache.value.todayPnl = summary.today_pnl
       console.log('AccountStore: Updated todayPnl to:', summary.today_pnl)
     }
     if (typeof summary.realized_pnl === 'number') {
@@ -194,6 +252,7 @@ export const useAccountStore = defineStore('account', () => {
     
     // 更新最后更新时间
     lastUpdateTs.value = now
+    dataCache.value.lastUpdate = now
   }
 
   return {

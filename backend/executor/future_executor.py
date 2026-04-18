@@ -149,9 +149,13 @@ class FutureExecutor:
                     raise ValueError(error_msg)
                 
                 # 创建 TqAccount 和 TqAuth
-                # 直接使用天勤的服务器连接实盘
-                tq_account = TqAccount(tq_future_company, final_account_id, final_password)
-                logger.info(f"使用天勤服务器连接实盘: {tq_future_company} {final_account_id}")
+                # 不指定具体服务器，让TQSDK自动选择
+                tq_account = TqAccount(
+                    tq_future_company, 
+                    final_account_id, 
+                    final_password
+                )
+                logger.info(f"使用 TQSDK 自动选择服务器: {tq_future_company} {final_account_id}")
                 tq_auth = TqAuth(tq_auth_username, tq_auth_password)
                 
                 # 添加重试机制，最多尝试3次

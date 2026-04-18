@@ -266,6 +266,7 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("Test env: skip price service v2 init")
     
+    logger.info(f"Trading engine auto-start configuration: auto_start_trading_engine={settings.auto_start_trading_engine}, trading_enabled={settings.trading_enabled}, is_testing={is_testing}")
     if settings.auto_start_trading_engine and settings.trading_enabled and not is_testing:
         try:
             from executor.future_executor import get_executor
@@ -331,6 +332,8 @@ async def lifespan(app: FastAPI):
                 db.close()
         except Exception as e:
             logger.error(f"Trading engine auto-start exception: {e}")
+    else:
+        logger.info("Trading engine auto-start disabled by configuration")
     
     yield
     

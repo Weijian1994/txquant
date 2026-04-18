@@ -17,10 +17,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
 
-# 期货合约：2 字母 + 4 数字，如 rb2605
-FUTURE_CODE_RE = re.compile(r"^[a-zA-Z]{2}\d{4}$")
-# 股票：6 位数字 + .SH/.SZ
-STOCK_CODE_RE = re.compile(r"^\d{6}\.(?:SH|SZ)$")
+# 期货合约：1+ 字母 + 4 数字，如 rb2605, abc2605
+FUTURE_CODE_RE = re.compile(r"^[a-zA-Z]+\d{4}$")
+# 股票：6 位数字，可带 .SH/.SZ 后缀
+STOCK_CODE_RE = re.compile(r"^\d{6}(?:\.(?:SH|SZ))?$")
 
 
 def _require_password(user: User, password: str) -> bool:
@@ -186,6 +186,15 @@ async def put_strategies(
         if not _validate_symbol_code(s.code, s.market):
             logger.error(f"Invalid symbol code: {s.code} for market: {s.market}")
             return ApiResponse(code=1001, msg=f"品种代码格式错误: {s.code}（期货如 rb2605，股票如 600519.SH）", data=None)
+        
+        # 处理股票代码后缀
+        if s.market == "stock" and not s.code.strip().endswith(".SH") and not s.code.strip().endswith(".SZ"):
+            # 6开头的股票默认为上海交易所
+            if s.code.strip().startswith("6"):
+                s.code = f"{s.code.strip()}.SH"
+            else:
+                # 其他开头的股票默认为深圳交易所
+                s.code = f"{s.code.strip()}.SZ"
         
         # 限制流动性、趋势性、波动性参数最大值为 2.0
         if hasattr(s, 'liquidity') and s.liquidity is not None:

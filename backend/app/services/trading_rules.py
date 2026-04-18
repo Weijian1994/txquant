@@ -27,19 +27,38 @@ class TradingRules:
     # fee_type: 'fixed' (元/手) 或 'percent' (成交金额比例)
     # tick_size: 最小变动价位 (用于计算滑点)
     # slippage_ticks: 默认成交滑点 (跳数)
+    # 手续费 = 交易所标准 + 期货公司加收(成交额 × 万分之0.1)
     RULES = {
-        # 沪金 (au)：1000克/手，最小变动 0.02
-        'au': {'fee_type': 'fixed', 'fee': 30.0, 'close_today_fee': 0.0, 'multiplier': 1000, 'margin_rate': 0.10, 'tick_size': 0.02, 'slippage_ticks': 1}, 
-        # 沪银 (ag)：15千克/手，最小变动 1
-        'ag': {'fee_type': 'percent', 'fee_rate': 0.0001, 'close_today_fee_rate': 0.0005, 'multiplier': 15, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
-        # 螺纹钢 (rb)：10吨/手，最小变动 1
-        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'close_today_fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13, 'tick_size': 1, 'slippage_ticks': 1},
-        # 铜 (cu)：5吨/手，最小变动 10
-        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 10, 'slippage_ticks': 1},
-        # 沪深300 (IF)：300元/点，最小变动 0.2
-        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'close_today_fee_rate': 0.00023, 'multiplier': 300, 'margin_rate': 0.12, 'tick_size': 0.2, 'slippage_ticks': 1},
-        # 锡 (sn)：最小变动 10
-        'sn': {'fee_type': 'fixed', 'fee': 3.0, 'close_today_fee': 60.0, 'multiplier': 1, 'margin_rate': 0.14, 'tick_size': 10, 'slippage_ticks': 1},
+        # 沪金 (au)：1000克/手，最小变动 0.02，交易所10元/手
+        'au': {'fee_type': 'fixed', 'fee': 10.0, 'fee_rate': 0.000001, 'close_today_fee': 0.0, 'close_today_fee_rate': 0.0, 'multiplier': 1000, 'margin_rate': 0.10, 'tick_size': 0.02, 'slippage_ticks': 1},
+        # 沪银 (ag)：15千克/手，最小变动 1，交易所万分之0.5
+        'ag': {'fee_type': 'percent', 'fee_rate': 0.000005, 'close_today_fee_rate': 0.000005, 'multiplier': 15, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
+        # 螺纹钢 (rb)：10吨/手，最小变动 1，交易所万分之0.1
+        'rb': {'fee_type': 'percent', 'fee_rate': 0.000001, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.13, 'tick_size': 1, 'slippage_ticks': 1},
+        # 铜 (cu)：5吨/手，最小变动 10，交易所万分之0.5
+        'cu': {'fee_type': 'percent', 'fee_rate': 0.000005, 'close_today_fee_rate': 0.000005, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 10, 'slippage_ticks': 1},
+        # 沪深300 (IF)：300元/点，最小变动 0.2，交易所开仓万分之0.23，平今万分之2.3
+        'IF': {'fee_type': 'percent', 'fee_rate': 0.0000023, 'close_today_fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12, 'tick_size': 0.2, 'slippage_ticks': 1},
+        # 锡 (sn)：1吨/手，最小变动 10，交易所3元/手（平今60元/手）
+        'sn': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 60.0, 'close_today_fee_rate': 0.000001, 'multiplier': 1, 'margin_rate': 0.14, 'tick_size': 10, 'slippage_ticks': 1},
+        # 玻璃 (FG)：20吨/手，最小变动 1，交易所6元/手（平今10元/手）
+        'fg': {'fee_type': 'fixed', 'fee': 6.0, 'fee_rate': 0.000001, 'close_today_fee': 10.0, 'close_today_fee_rate': 0.000001, 'multiplier': 20, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
+        # PTA：5吨/手，交易所固定3元/手
+        'TA': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 2, 'slippage_ticks': 1},
+        # 甲醇 (MA)：10吨/手，交易所2元/手（平今6元/手）
+        'MA': {'fee_type': 'fixed', 'fee': 2.0, 'fee_rate': 0.000001, 'close_today_fee': 6.0, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.10, 'tick_size': 1, 'slippage_ticks': 1},
+        # 纯碱 (SA)：20吨/手，交易所万分之0.2
+        'SA': {'fee_type': 'percent', 'fee_rate': 0.000002, 'close_today_fee_rate': 0.000004, 'multiplier': 20, 'margin_rate': 0.10, 'tick_size': 1, 'slippage_ticks': 1},
+        # 橡胶 (ru)：10吨/手，交易所3元/手
+        'ru': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.12, 'tick_size': 5, 'slippage_ticks': 1},
+        # 沥青 (bu)：10吨/手，交易所万分之0.1
+        'bu': {'fee_type': 'percent', 'fee_rate': 0.000001, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.12, 'tick_size': 2, 'slippage_ticks': 1},
+        # 镍 (ni)：1吨/手，交易所3元/手
+        'ni': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 1, 'margin_rate': 0.12, 'tick_size': 10, 'slippage_ticks': 1},
+        # 锌 (zn)：5吨/手，交易所3元/手
+        'zn': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 5, 'margin_rate': 0.12, 'tick_size': 5, 'slippage_ticks': 1},
+        # 铝 (al)：5吨/手，交易所3元/手
+        'al': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 5, 'margin_rate': 0.12, 'tick_size': 5, 'slippage_ticks': 1},
     }
 
     @classmethod
@@ -205,19 +224,23 @@ class TradingRules:
         multiplier = rules.get('multiplier', cls.DEFAULT_MULTIPLIER)
         notional = price * volume * multiplier
         
-        if rules.get('fee_type') == 'fixed':
-            # 固定金额/手
-            fee = rules['fee']
+        # 固定金额手续费
+        fixed_fee = 0.0
+        if rules.get('fee_type') == 'fixed' or rules.get('fee'):
+            fee = rules.get('fee', 0.0)
             if not is_open and is_today:
-                # 如果配置了平今费率，则使用它，否则默认与开仓一致
                 fee = rules.get('close_today_fee', fee) if rules.get('close_today_fee') is not None else fee
-            return round(fee * volume, 2)
-        else:
-            # 百分比收费
-            fee_rate = rules.get('fee_rate', 0.0001)
+            fixed_fee = fee * volume
+        
+        # 百分比手续费（期货公司加收）
+        percent_fee = 0.0
+        fee_rate = rules.get('fee_rate')
+        if fee_rate:
             if not is_open and is_today:
                 fee_rate = rules.get('close_today_fee_rate', fee_rate) if rules.get('close_today_fee_rate') is not None else fee_rate
-            return round(notional * fee_rate, 2)
+            percent_fee = notional * fee_rate
+        
+        return round(fixed_fee + percent_fee, 2)
 
     @classmethod
     def calculate_margin(cls, symbol: str, volume: float, price: float) -> float:
