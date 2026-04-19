@@ -575,8 +575,8 @@ function startAutoRefresh() {
   
   // 每30秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
   refreshTimer = setInterval(() => {
-    // 只有在WebSocket连接失败时才刷新，避免重复请求
-    if (wsStatus.value !== 'connected') {
+    // 只有在WebSocket连接失败且交易时间时才刷新，避免非交易时间的数据波动
+    if (wsStatus.value !== 'connected' && accountStore.isTradingTime) {
       console.log('WebSocket连接失败，自动刷新数据')
       initData()
     }
@@ -601,6 +601,11 @@ function startConsistencyCheck() {
   
   // 每60秒检查一次数据一致性
   consistencyCheckTimer = setInterval(async () => {
+    // 非交易时间跳过数据一致性检查，避免数据波动
+    if (!accountStore.isTradingTime) {
+      return
+    }
+    
     try {
       // 获取最新的仪表盘数据
       const res = await getDashboardData()
