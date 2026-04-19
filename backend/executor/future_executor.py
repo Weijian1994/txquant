@@ -37,16 +37,43 @@ class FutureExecutor:
         self.positions = {}  # 存储持仓
         self._last_connect_time = 0
         self._reconnect_interval = 5  # 连接间隔（秒）
-        self._last_order_time = 0  # 上次下单时间
-        self._today_orders = 0  # 今日订单数
-        self._max_trades_per_second = 5  # 每秒最大交易次数
-        self._max_trades_per_day = 1000  # 每日最大交易次数
+        self._last_operation_time = 0  # 上次操作时间（下单、撤单、查询）
+        self._today_operations = {}  # 今日操作数（按合约统计）
+        self._today_operations_by_type = {}  # 今日操作数（按操作类型统计）
+        self._global_operation_count = 0  # 全局操作计数器（用于 symbol=None 的情况）
+        self._global_operation_count_by_type = {'trade': 0, 'query': 0}  # 全局操作计数器（按类型）
+        # 基础速率限制参数
+        self._base_max_operations_per_second = 5  # 每秒最大操作次数（下单+撤单+查询）
+        self._base_max_trading_operations_per_second = 2  # 每秒最大交易操作次数（下单+撤单）
+        self._max_operations_per_day_per_contract = 4000  # 每日每合约最大操作次数
+        self._max_trading_operations_per_day_per_contract = 2000  # 每日每合约最大交易操作次数
+        self._warning_threshold = 3000  # 警告阈值
+        self._trading_warning_threshold = 1500  # 交易操作警告阈值
+        # 动态速率限制参数
+        self._max_operations_per_second = self._base_max_operations_per_second
+        self._max_trading_operations_per_second = self._base_max_trading_operations_per_second
+        self._last_reset_date = datetime.now().date()  # 上次重置日期
         self._night_position_limit = 10  # 夜盘最大持仓手数
         self._update_thread: Optional[threading.Thread] = None
         self._update_stop_event = threading.Event()
         self._update_loop_running = False
         self._last_update_at = 0.0
         self._last_snapshot_push_at = 0.0
+        # 缓存相关
+        self._account_cache = None
+        self._account_cache_time = 0
+        self._positions_cache = None
+        self._positions_cache_time = 0
+        self._orders_cache = None
+        self._orders_cache_time = 0
+        self._cache_expiry = 1.0  # 缓存过期时间（秒）
+        # 市场条件监测
+        self._last_market_check_time = 0
+        self._market_check_interval = 300  # 每5分钟检查一次市场条件
+        self._enable_dynamic_rate_limit = False  # 默认禁用动态速率限制
+        self._market_condition_callback = None  # 市场条件回调函数
+        # 线程安全
+        self._rate_limit_lock = threading.Lock()  # 速率限制锁
     
     def is_healthy(self):
         """检查连接是否健康"""
@@ -265,7 +292,92 @@ class FutureExecutor:
         self._update_loop_running = False
         self._update_thread = None
 
+    def set_market_condition_callback(self, callback):
+        """设置市场条件回调函数
+        
+        Args:
+            callback: 回调函数，应返回市场波动性指标（0.0-2.0之间的浮点数）
+                     1.0表示正常市场，>1.2表示高波动市场，<0.8表示低波动市场
+        """
+        self._market_condition_callback = callback
+        logger.info("已设置市场条件回调函数")
+    
+    def enable_dynamic_rate_limit(self, enable=True):
+        """启用或禁用动态速率限制
+        
+        Args:
+            enable: True启用，False禁用
+        """
+        self._enable_dynamic_rate_limit = enable
+        if enable:
+            logger.info("已启用动态速率限制")
+        else:
+            logger.info("已禁用动态速率限制")
+
+    def _check_market_conditions(self):
+        """检查市场条件并调整速率限制"""
+        # 如果动态速率限制未启用，直接返回
+        if not self._enable_dynamic_rate_limit:
+            return
+        
+        current_time = time.time()
+        if current_time - self._last_market_check_time < self._market_check_interval:
+            return
+        
+        self._last_market_check_time = current_time
+        
+        try:
+            market_volatility = None
+            
+            # 如果提供了市场条件回调函数，使用回调函数获取市场波动性
+            if self._market_condition_callback is not None:
+                try:
+                    market_volatility = self._market_condition_callback()
+                except Exception as e:
+                    logger.error(f"市场条件回调函数执行失败: {e}")
+                    return
+            
+            # 如果没有有效的市场波动性数据，不调整速率限制
+            if market_volatility is None:
+                logger.debug("未获取到有效的市场波动性数据，保持当前速率限制")
+                return
+            
+            # 根据市场波动性调整速率限制
+            if market_volatility > 1.2:
+                # 高波动市场，降低速率限制
+                self._max_operations_per_second = max(2, int(self._base_max_operations_per_second * 0.6))
+                self._max_trading_operations_per_second = max(1, int(self._base_max_trading_operations_per_second * 0.5))
+                logger.info(f"高波动市场，降低速率限制: 总操作 {self._max_operations_per_second}/秒, 交易操作 {self._max_trading_operations_per_second}/秒")
+            elif market_volatility < 0.8:
+                # 低波动市场，提高速率限制
+                self._max_operations_per_second = min(10, int(self._base_max_operations_per_second * 1.2))
+                self._max_trading_operations_per_second = min(5, int(self._base_max_trading_operations_per_second * 1.5))
+                logger.info(f"低波动市场，提高速率限制: 总操作 {self._max_operations_per_second}/秒, 交易操作 {self._max_trading_operations_per_second}/秒")
+            else:
+                # 正常市场，使用基础速率限制
+                self._max_operations_per_second = self._base_max_operations_per_second
+                self._max_trading_operations_per_second = self._base_max_trading_operations_per_second
+                logger.info(f"正常市场，使用基础速率限制: 总操作 {self._max_operations_per_second}/秒, 交易操作 {self._max_trading_operations_per_second}/秒")
+        except Exception as e:
+            logger.error(f"检查市场条件失败: {e}")
+
+    def _report_operation_stats(self):
+        """报告操作统计信息"""
+        stats = self.get_operation_stats()
+        if stats["total_operations"] > 0:
+            logger.info("=== 操作统计报告 ===")
+            logger.info(f"总操作次数: {stats['total_operations']}")
+            logger.info(f"操作类型分布: {stats['operations_by_type']}")
+            if stats["operations_by_contract"]:
+                logger.info("按合约统计:")
+                for contract, contract_stats in stats["operations_by_contract"].items():
+                    logger.info(f"  {contract}: 总操作 {contract_stats['total']}, 交易 {contract_stats['trade']}, 查询 {contract_stats['query']}")
+            logger.info("====================")
+
     def _update_loop(self):
+        last_report_time = time.time()
+        report_interval = 60  # 每60秒报告一次
+        
         while not self._update_stop_event.is_set():
             try:
                 from app.config import settings
@@ -277,6 +389,15 @@ class FutureExecutor:
                 self._last_update_at = time.time()
                 self._refresh_local_state()
                 self._push_snapshot_to_cache()
+                
+                # 检查市场条件并调整速率限制
+                self._check_market_conditions()
+                
+                # 定期报告操作统计信息
+                current_time = time.time()
+                if current_time - last_report_time >= report_interval:
+                    self._report_operation_stats()
+                    last_report_time = current_time
             except Exception as e:
                 logger.error(f"TQSDK 更新循环异常: {e}")
                 if logger.isEnabledFor(logging.DEBUG):
@@ -445,9 +566,23 @@ class FutureExecutor:
             logger.error("未连接到交易接口")
             return None
         
+        # 检查缓存
+        current_time = time.time()
+        if self._account_cache and current_time - self._account_cache_time < self._cache_expiry:
+            logger.debug("使用缓存的账户信息")
+            return self._account_cache
+        
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit():
+            logger.error("操作频率超出限制")
+            return None
+        
         try:
             # 获取账户信息
             account = self.api.get_account()
+            # 更新缓存
+            self._account_cache = account
+            self._account_cache_time = current_time
             return account
         except Exception as e:
             logger.error(f"获取账户信息失败: {e}")
@@ -457,6 +592,17 @@ class FutureExecutor:
         """获取持仓信息"""
         if not self.connected or not self.api:
             logger.error("未连接到交易接口")
+            return {}
+        
+        # 检查缓存
+        current_time = time.time()
+        if self._positions_cache and current_time - self._positions_cache_time < self._cache_expiry:
+            logger.debug("使用缓存的持仓信息")
+            return self._positions_cache
+        
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit():
+            logger.error("操作频率超出限制")
             return {}
         
         try:
@@ -494,6 +640,9 @@ class FutureExecutor:
                                 if hasattr(value, 'pos_long') or hasattr(value, 'pos_short'):
                                     positions_dict[key] = value
                 logger.info(f"获取到 {len(positions_dict)} 个持仓")
+                # 更新缓存
+                self._positions_cache = positions_dict
+                self._positions_cache_time = time.time()
                 return positions_dict
         except Exception as e:
             logger.error(f"获取持仓信息失败: {e}")
@@ -503,6 +652,17 @@ class FutureExecutor:
         """获取订单信息"""
         if not self.connected or not self.api:
             logger.error("未连接到交易接口")
+            return {}
+        
+        # 检查缓存
+        current_time = time.time()
+        if self._orders_cache and current_time - self._orders_cache_time < self._cache_expiry:
+            logger.debug("使用缓存的订单信息")
+            return self._orders_cache
+        
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit():
+            logger.error("操作频率超出限制")
             return {}
         
         try:
@@ -540,6 +700,9 @@ class FutureExecutor:
                                 if hasattr(value, 'order_id') or hasattr(value, 'id'):
                                     orders_dict[key] = value
                 logger.info(f"获取到 {len(orders_dict)} 个订单")
+                # 更新缓存
+                self._orders_cache = orders_dict
+                self._orders_cache_time = time.time()
                 return orders_dict
         except Exception as e:
             logger.error(f"获取订单信息失败: {e}")
@@ -551,6 +714,11 @@ class FutureExecutor:
         """获取成交信息"""
         if not self.connected or not self.api:
             logger.error("未连接到交易接口")
+            return {}
+
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit():
+            logger.error("操作频率超出限制")
             return {}
 
         try:
@@ -605,6 +773,11 @@ class FutureExecutor:
         Returns:
             下载的订单记录列表
         """
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit():
+            logger.error("操作频率超出限制")
+            return []
+            
         try:
             from tqsdk import TqDownloader
             
@@ -619,25 +792,128 @@ class FutureExecutor:
             logger.error(f"下载历史订单记录失败: {e}")
             return []
     
-    def _check_order_rate_limit(self):
-        """检查交易频率限制"""
+    def _reset_daily_counters(self):
+        """重置每日计数器"""
+        today = datetime.now().date()
+        if self._last_reset_date != today:
+            self._today_operations.clear()
+            self._today_operations_by_type.clear()
+            self._global_operation_count = 0
+            self._global_operation_count_by_type = {'trade': 0, 'query': 0}
+            self._last_reset_date = today
+            logger.info("每日操作计数器已重置")
+
+    def _clear_cache(self):
+        """清除缓存"""
+        self._account_cache = None
+        self._account_cache_time = 0
+        self._positions_cache = None
+        self._positions_cache_time = 0
+        self._orders_cache = None
+        self._orders_cache_time = 0
+        logger.debug("缓存已清除")
+
+    def _check_operation_rate_limit(self, symbol=None, operation_type='query'):
+        """检查操作频率限制
+        
+        Args:
+            symbol: 合约代码，用于按合约统计操作次数。如果为None，则使用全局计数器。
+            operation_type: 操作类型，'trade'（交易操作：下单、撤单）或'query'（查询操作）
+        
+        Returns:
+            bool: 是否通过限制检查
+        """
         current_time = time.time()
         
-        # 检查每秒交易频率
-        time_since_last_order = current_time - self._last_order_time
-        if time_since_last_order < 1.0 / self._max_trades_per_second:
-            logger.warning(f"交易频率过高，已限制 (每秒最多 {self._max_trades_per_second} 次)")
-            return False
-        
-        # 检查每日交易次数
-        if self._today_orders >= self._max_trades_per_day:
-            logger.warning(f"每日交易次数已达上限 ({self._max_trades_per_day} 次)")
-            return False
-        
-        # 更新订单时间和计数
-        self._last_order_time = current_time
-        self._today_orders += 1
-        return True
+        with self._rate_limit_lock:
+            # 重置每日计数器（如果需要）
+            self._reset_daily_counters()
+            
+            # 检查每秒操作频率
+            time_since_last_operation = current_time - self._last_operation_time
+            if time_since_last_operation < 1.0 / self._max_operations_per_second:
+                logger.warning(f"操作频率过高，已限制 (每秒最多 {self._max_operations_per_second} 次)")
+                logger.info(f"操作类型: {operation_type}, 合约: {symbol}, 上次操作时间: {time_since_last_operation:.4f}秒前")
+                return False
+            
+            # 确定使用的合约key（用于全局统计）
+            effective_symbol = symbol if symbol else "_GLOBAL_"
+            
+            # 对于交易操作，检查更严格的频率限制
+            if operation_type == 'trade':
+                # 检查交易操作的每日每合约限制
+                if symbol:
+                    contract_key = symbol
+                    # 按操作类型统计
+                    if contract_key not in self._today_operations_by_type:
+                        self._today_operations_by_type[contract_key] = {'trade': 0, 'query': 0}
+                    
+                    # 检查是否达到交易操作的每日上限
+                    if self._today_operations_by_type[contract_key]['trade'] >= self._max_trading_operations_per_day_per_contract:
+                        logger.warning(f"合约 {symbol} 每日交易操作次数已达上限 ({self._max_trading_operations_per_day_per_contract} 次)")
+                        logger.info(f"当前交易操作次数: {self._today_operations_by_type[contract_key]['trade']}")
+                        return False
+                    
+                    # 检查是否接近交易操作的警告阈值
+                    if self._today_operations_by_type[contract_key]['trade'] >= self._trading_warning_threshold:
+                        logger.warning(f"警告：合约 {symbol} 交易操作次数已接近每日上限 ({self._today_operations_by_type[contract_key]['trade']}/{self._max_trading_operations_per_day_per_contract})")
+                        logger.info(f"剩余交易操作次数: {self._max_trading_operations_per_day_per_contract - self._today_operations_by_type[contract_key]['trade']}")
+                else:
+                    # symbol 为 None 时检查全局交易操作限制
+                    if self._global_operation_count_by_type['trade'] >= self._max_trading_operations_per_day_per_contract:
+                        logger.warning(f"全局交易操作次数已达上限 ({self._max_trading_operations_per_day_per_contract} 次)")
+                        logger.info(f"当前全局交易操作次数: {self._global_operation_count_by_type['trade']}")
+                        return False
+                    
+                    if self._global_operation_count_by_type['trade'] >= self._trading_warning_threshold:
+                        logger.warning(f"警告：全局交易操作次数已接近每日上限 ({self._global_operation_count_by_type['trade']}/{self._max_trading_operations_per_day_per_contract})")
+                        logger.info(f"剩余全局交易操作次数: {self._max_trading_operations_per_day_per_contract - self._global_operation_count_by_type['trade']}")
+            
+            # 检查每日每合约操作次数（所有类型）
+            if symbol:
+                contract_key = symbol
+                if contract_key not in self._today_operations:
+                    self._today_operations[contract_key] = 0
+                
+                # 检查是否达到每日上限
+                if self._today_operations[contract_key] >= self._max_operations_per_day_per_contract:
+                    logger.warning(f"合约 {symbol} 每日操作次数已达上限 ({self._max_operations_per_day_per_contract} 次)")
+                    logger.info(f"当前操作次数: {self._today_operations[contract_key]}")
+                    return False
+                
+                # 检查是否接近警告阈值
+                if self._today_operations[contract_key] >= self._warning_threshold:
+                    logger.warning(f"警告：合约 {symbol} 操作次数已接近每日上限 ({self._today_operations[contract_key]}/{self._max_operations_per_day_per_contract})")
+                    logger.info(f"剩余操作次数: {self._max_operations_per_day_per_contract - self._today_operations[contract_key]}")
+            else:
+                # symbol 为 None 时检查全局操作限制
+                if self._global_operation_count >= self._max_operations_per_day_per_contract:
+                    logger.warning(f"全局每日操作次数已达上限 ({self._max_operations_per_day_per_contract} 次)")
+                    logger.info(f"当前全局操作次数: {self._global_operation_count}")
+                    return False
+                
+                if self._global_operation_count >= self._warning_threshold:
+                    logger.warning(f"警告：全局操作次数已接近每日上限 ({self._global_operation_count}/{self._max_operations_per_day_per_contract})")
+                    logger.info(f"剩余全局操作次数: {self._max_operations_per_day_per_contract - self._global_operation_count}")
+            
+            # 更新操作时间和计数
+            self._last_operation_time = current_time
+            if symbol:
+                self._today_operations[symbol] += 1
+                # 更新按操作类型的计数
+                if symbol not in self._today_operations_by_type:
+                    self._today_operations_by_type[symbol] = {'trade': 0, 'query': 0}
+                self._today_operations_by_type[symbol][operation_type] += 1
+                
+                # 记录操作计数
+                logger.debug(f"操作计数更新 - 合约: {symbol}, 操作类型: {operation_type}, 总操作次数: {self._today_operations[symbol]}, 交易操作次数: {self._today_operations_by_type[symbol]['trade']}, 查询操作次数: {self._today_operations_by_type[symbol]['query']}")
+            else:
+                # 更新全局计数器
+                self._global_operation_count += 1
+                self._global_operation_count_by_type[operation_type] += 1
+                logger.debug(f"全局操作计数更新 - 操作类型: {operation_type}, 总操作次数: {self._global_operation_count}, 交易操作次数: {self._global_operation_count_by_type['trade']}, 查询操作次数: {self._global_operation_count_by_type['query']}")
+            
+            return True
     
     def _check_night_trading_limit(self, symbol, volume, direction, offset):
         """检查夜盘交易限制"""
@@ -747,9 +1023,9 @@ class FutureExecutor:
             logger.error("当前不在交易时间内")
             return None
         
-        # 检查交易频率限制
-        if not self._check_order_rate_limit():
-            logger.error("交易频率超出限制")
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit(symbol, operation_type='trade'):
+            logger.error("操作频率超出限制")
             return None
         
         # 检查夜盘持仓限制
@@ -810,6 +1086,8 @@ class FutureExecutor:
 
                 if getattr(order, "order_id", None):
                     self.orders[order.order_id] = order
+                # 清除缓存
+                self._clear_cache()
                 return order
             except Exception as e:
                 logger.error(f"下单失败: {e}")
@@ -834,22 +1112,36 @@ class FutureExecutor:
             logger.error("未连接到交易接口")
             return False
         
-        # 检查交易频率限制
-        if not self._check_order_rate_limit():
-            logger.error("交易频率超出限制")
+        # 检查订单是否存在并获取合约代码
+        order = None
+        symbol = None
+        if order_id in self.orders:
+            order = self.orders.get(order_id)
+            symbol = getattr(order, 'symbol', None)
+        if not order:
+            try:
+                # 直接调用API获取订单，避免触发rate limit
+                orders = self.api.get_order()
+                if isinstance(orders, dict):
+                    order = orders.get(order_id)
+                else:
+                    # 处理Entity对象
+                    try:
+                        order = orders[order_id]
+                    except Exception:
+                        pass
+                if order:
+                    symbol = getattr(order, 'symbol', None)
+            except Exception:
+                pass
+        
+        # 检查操作频率限制
+        if not self._check_operation_rate_limit(symbol, operation_type='trade'):
+            logger.error("操作频率超出限制")
             return False
         
         try:
             # 检查订单是否存在
-            order = None
-            if order_id in self.orders:
-                order = self.orders.get(order_id)
-            if order is None:
-                try:
-                    orders = self.get_orders()
-                    order = orders.get(order_id)
-                except Exception:
-                    order = None
             if order is None:
                 logger.error(f"订单不存在: {order_id}")
                 return False
@@ -869,13 +1161,19 @@ class FutureExecutor:
                 if status == "FINISHED":
                     if volume_left is None:
                         logger.info(f"订单已结束: {order_id}")
+                        # 清除缓存
+                        self._clear_cache()
                         return True
                     try:
                         if float(volume_left) > 0:
                             logger.info(f"撤单成功: {order_id}")
+                            # 清除缓存
+                            self._clear_cache()
                             return True
                     except Exception:
                         logger.info(f"订单已结束: {order_id}")
+                        # 清除缓存
+                        self._clear_cache()
                         return True
             
             logger.warning(f"撤单超时: {order_id}")
@@ -1120,6 +1418,44 @@ class FutureExecutor:
             logger.error(f"按订单ID平仓失败: {e}")
             return None
     
+    def get_operation_stats(self):
+        """获取操作统计信息
+        
+        Returns:
+            dict: 操作统计信息
+        """
+        stats = {
+            "total_operations": 0,
+            "operations_by_contract": {},
+            "operations_by_type": {},
+            "limits": {
+                "max_operations_per_second": self._max_operations_per_second,
+                "max_trading_operations_per_second": self._max_trading_operations_per_second,
+                "max_operations_per_day_per_contract": self._max_operations_per_day_per_contract,
+                "max_trading_operations_per_day_per_contract": self._max_trading_operations_per_day_per_contract,
+                "warning_threshold": self._warning_threshold,
+                "trading_warning_threshold": self._trading_warning_threshold
+            }
+        }
+        
+        # 计算总操作次数
+        for contract, count in self._today_operations.items():
+            stats["total_operations"] += count
+            stats["operations_by_contract"][contract] = {
+                "total": count,
+                "trade": self._today_operations_by_type.get(contract, {}).get("trade", 0),
+                "query": self._today_operations_by_type.get(contract, {}).get("query", 0)
+            }
+        
+        # 按操作类型统计
+        for contract, types in self._today_operations_by_type.items():
+            for op_type, count in types.items():
+                if op_type not in stats["operations_by_type"]:
+                    stats["operations_by_type"][op_type] = 0
+                stats["operations_by_type"][op_type] += count
+        
+        return stats
+
     def sync_to_db(self, db):
         """将持仓、订单和账户数据同步到数据库
         
