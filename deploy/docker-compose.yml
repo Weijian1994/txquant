@@ -17,17 +17,17 @@ services:
       dockerfile: Dockerfile
     container_name: txquant-api
     restart: unless-stopped
+    network_mode: host
+    privileged: true
+    volumes:
+      - txquant-data:/app/data
+      - /etc/localtime:/etc/localtime:ro
+    env_file:
+      - ../backend/.env
     environment:
       - DATABASE_URL=sqlite:///./data/txquant.db
       - UPLOAD_DIR=/app/data/uploads
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-change-me-in-production}
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
-      - INITIAL_USERNAME=${INITIAL_USERNAME:-}
-      - INITIAL_PASSWORD=${INITIAL_PASSWORD:-}
-      # 关闭登录限流，避免误锁；生产可改为 true 或通过 .env 传入
-      - LOGIN_RATE_LIMIT_ENABLED=false
-    volumes:
-      - txquant-data:/app/data
+      - TZ=Asia/Shanghai
     expose:
       - "8000"
 
