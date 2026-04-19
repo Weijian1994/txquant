@@ -113,6 +113,7 @@ frontend/.env.local
 performance_report_*.json
 
 # Redis
+redis/
 dump.rdb
 appendonly.aof
 redis/dump.rdb

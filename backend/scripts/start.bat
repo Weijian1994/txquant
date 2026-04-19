@@ -17,16 +17,18 @@ powershell -NoProfile -Command "Write-Host '[1/4] 检查 Redis 服务...' -Foreg
 if exist "redis\redis-cli.exe" (
     "redis\redis-cli.exe" ping >nul 2>&1
     if errorlevel 1 (
-        powershell -NoProfile -Command "Write-Host '    - Redis 未运行，正在启动...' -ForegroundColor Gray"
-        start "天行量化-Redis" /min "redis\redis-server.exe" "redis\redis.windows.conf"
-        timeout /t 3 >nul
+        if exist "redis\redis-server.exe" (
+            powershell -NoProfile -Command "Write-Host '    - Redis 未运行，正在启动...' -ForegroundColor Gray"
+            start "天行量化-Redis" /min "redis\redis-server.exe"
+            timeout /t 3 >nul
+        ) else (
+            powershell -NoProfile -Command "Write-Host '    - Redis 可执行文件不存在，将使用内存缓存...' -ForegroundColor Magenta"
+        )
     ) else (
         powershell -NoProfile -Command "Write-Host '    - OK: Redis 正在运行。' -ForegroundColor Green"
     )
 ) else (
-    powershell -NoProfile -Command "Write-Host '[错误] 找不到 redis\redis-cli.exe。' -ForegroundColor Red"
-    pause
-    exit /b 1
+    powershell -NoProfile -Command "Write-Host '    - Redis 命令行工具不存在，将使用内存缓存...' -ForegroundColor Magenta"
 )
 
 REM 2. 检查配置文件
