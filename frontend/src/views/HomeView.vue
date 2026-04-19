@@ -1609,6 +1609,16 @@ function formatTime(date: Date) {
   transform: none;
 }
 
+/* 确保非交易时间样式有更高优先级 */
+.close-btn.non-trading:disabled {
+  background: #94a3b8 !important;
+  color: white !important;
+  cursor: not-allowed;
+  pointer-events: none;
+  opacity: 1 !important;
+  font-weight: 500 !important;
+}
+
 
 
 .card-info {
