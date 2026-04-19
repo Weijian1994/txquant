@@ -32,13 +32,13 @@ class TradingRules:
         # 沪金 (au)：1000克/手，最小变动 0.02，交易所10元/手
         'au': {'fee_type': 'fixed', 'fee': 10.0, 'fee_rate': 0.000001, 'close_today_fee': 0.0, 'close_today_fee_rate': 0.0, 'multiplier': 1000, 'margin_rate': 0.10, 'tick_size': 0.02, 'slippage_ticks': 1},
         # 沪银 (ag)：15千克/手，最小变动 1，交易所万分之0.5
-        'ag': {'fee_type': 'percent', 'fee_rate': 0.000005, 'close_today_fee_rate': 0.000005, 'multiplier': 15, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
-        # 螺纹钢 (rb)：10吨/手，最小变动 1，交易所万分之0.1
-        'rb': {'fee_type': 'percent', 'fee_rate': 0.000001, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.13, 'tick_size': 1, 'slippage_ticks': 1},
+        'ag': {'fee_type': 'percent', 'fee_rate': 0.00005, 'close_today_fee_rate': 0.00005, 'multiplier': 15, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
+        # 螺纹钢 (rb)：10吨/手，最小变动 1，交易所万分之1
+        'rb': {'fee_type': 'percent', 'fee_rate': 0.0001, 'close_today_fee_rate': 0.0001, 'multiplier': 10, 'margin_rate': 0.13, 'tick_size': 1, 'slippage_ticks': 1},
         # 铜 (cu)：5吨/手，最小变动 10，交易所万分之0.5
-        'cu': {'fee_type': 'percent', 'fee_rate': 0.000005, 'close_today_fee_rate': 0.000005, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 10, 'slippage_ticks': 1},
+        'cu': {'fee_type': 'percent', 'fee_rate': 0.00005, 'close_today_fee_rate': 0.00005, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 10, 'slippage_ticks': 1},
         # 沪深300 (IF)：300元/点，最小变动 0.2，交易所开仓万分之0.23，平今万分之2.3
-        'IF': {'fee_type': 'percent', 'fee_rate': 0.0000023, 'close_today_fee_rate': 0.000023, 'multiplier': 300, 'margin_rate': 0.12, 'tick_size': 0.2, 'slippage_ticks': 1},
+        'IF': {'fee_type': 'percent', 'fee_rate': 0.000023, 'close_today_fee_rate': 0.00023, 'multiplier': 300, 'margin_rate': 0.12, 'tick_size': 0.2, 'slippage_ticks': 1},
         # 锡 (sn)：1吨/手，最小变动 10，交易所3元/手（平今60元/手）
         'sn': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 60.0, 'close_today_fee_rate': 0.000001, 'multiplier': 1, 'margin_rate': 0.14, 'tick_size': 10, 'slippage_ticks': 1},
         # 玻璃 (FG)：20吨/手，最小变动 1，交易所6元/手（平今10元/手）
@@ -52,7 +52,7 @@ class TradingRules:
         # 橡胶 (ru)：10吨/手，交易所3元/手
         'ru': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.12, 'tick_size': 5, 'slippage_ticks': 1},
         # 沥青 (bu)：10吨/手，交易所万分之0.1
-        'bu': {'fee_type': 'percent', 'fee_rate': 0.000001, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.12, 'tick_size': 2, 'slippage_ticks': 1},
+        'bu': {'fee_type': 'percent', 'fee_rate': 0.00001, 'close_today_fee_rate': 0.00001, 'multiplier': 10, 'margin_rate': 0.12, 'tick_size': 2, 'slippage_ticks': 1},
         # 镍 (ni)：1吨/手，交易所3元/手
         'ni': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 1, 'margin_rate': 0.12, 'tick_size': 10, 'slippage_ticks': 1},
         # 锌 (zn)：5吨/手，交易所3元/手

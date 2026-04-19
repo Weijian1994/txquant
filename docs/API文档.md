@@ -458,11 +458,56 @@
         "price": 3500,
         "volume": 2,
         "status": "filled",
-        "created_at": "2024-01-01 12:00:00"
+        "created_at": "2024-01-01 12:00:00",
+        "is_expired": false
       }
     ]
   }
   ```
+- **字段说明**：
+  - `is_expired`：订单是否过期，值为 `true`（过期）或 `false`（未过期）
+  - 过期判断逻辑：非当天创建的未成交订单（status为pending、submitted或partial_filled）会被标记为过期
+
+### 8.2 获取订单列表 V2
+- **接口**：`GET /api/orders_v2`
+- **描述**：获取订单列表（V2版本）
+- **认证**：需要JWT Token
+- **响应示例**：
+  ```json
+  {
+    "code": 0,
+    "msg": "success",
+    "data": {
+      "orders": [
+        {
+          "order_id": "order_1",
+          "symbol": "SHFE.cu2608",
+          "direction": "BUY",
+          "offset": "OPEN",
+          "limit_price": 100870,
+          "volume_orign": 1,
+          "volume_left": 1,
+          "status": "ALIVE",
+          "insert_time": "2026-04-19 10:00:00",
+          "exchange_order_id": "ex_1",
+          "is_expired": false
+        }
+      ]
+    }
+  }
+  ```
+- **字段说明**：
+  - `is_expired`：订单是否过期，值为 `true`（过期）或 `false`（未过期）
+  - 过期判断逻辑：非当天创建的ALIVE状态订单会被标记为过期
+
+### 8.3 过期订单处理逻辑
+- **判断标准**：非当天创建的未成交订单会被视为过期
+- **时间范围**：以北京时区（Asia/Shanghai）为准，当天指当前日期的00:00:00到23:59:59
+- **订单状态**：
+  - 过期订单状态：pending、submitted、partial_filled（V1）或 ALIVE（V2）
+  - 已成交订单不会被标记为过期
+- **前端处理**：过期订单会在前端被过滤，不会显示在交易记录和委托记录中
+- **后端处理**：API返回的订单数据包含 `is_expired` 字段，前端可根据此字段进行过滤
 
 ## 9. 合规管理接口
 

@@ -228,10 +228,10 @@ class MarketStageDiagnoser:
         high = df['high'].values
         low = df['low'].values
         
-        # 移动平均线 - 调整为5分钟K线周期
-        ma20 = pd.Series(close).rolling(10).mean().iloc[-1]  # 10周期均线 (50分钟)
-        ma60 = pd.Series(close).rolling(20).mean().iloc[-1]  # 20周期均线 (100分钟)
-        ma_ratio = abs(ma20 - ma60) / ma60 if ma60 != 0 else 0  # 均线差异比例
+        # 移动平均线 - 基于回测结果，使用长期趋势参数
+        ma30 = pd.Series(close).rolling(30).mean().iloc[-1]  # 30周期均线
+        ma90 = pd.Series(close).rolling(90).mean().iloc[-1]  # 90周期均线
+        ma_ratio = abs(ma30 - ma90) / ma90 if ma90 != 0 else 0  # 均线差异比例
         
         # ADX 趋势强度
         adx = self._calculate_adx(high, low, close)  # 平均趋向指标，衡量趋势强度
@@ -256,8 +256,8 @@ class MarketStageDiagnoser:
         macd_divergence = self._calculate_macd_divergence(close)  # MACD背离
         
         return {
-            'ma20': ma20,
-            'ma60': ma60,
+            'ma30': ma30,
+            'ma90': ma90,
             'ma_ratio': ma_ratio,
             'adx': adx,
             'atr_percent': atr_percent,
@@ -284,8 +284,8 @@ class MarketStageDiagnoser:
         
         return adx.iloc[-1] if len(adx) > 0 else 20
     
-    def _calculate_atr(self, high, low, close, period=8):
-        """计算 ATR - 调整为5分钟K线周期"""
+    def _calculate_atr(self, high, low, close, period=20):
+        """计算 ATR - 基于回测结果，使用20周期ATR"""
         tr = np.maximum(high[1:] - low[1:], np.maximum(abs(high[1:] - close[:-1]), abs(low[1:] - close[:-1])))
         atr = pd.Series(tr).rolling(period).mean()
         return atr.iloc[-1] if len(atr) > 0 else 0
@@ -331,33 +331,33 @@ class MarketStageDiagnoser:
         low = df['low'].values
         volume = df['volume'].values
         
-        ma20 = indicators['ma20']
-        ma60 = indicators['ma60']
+        ma30 = indicators['ma30']
+        ma90 = indicators['ma90']
         
         current_price = close[-1]
         
-        # 计算最近20天的高点和低点
-        if len(close) >= 20:
-            recent_highs = high[-20:]
-            recent_lows = low[-20:]
+        # 计算最近30天的高点和低点
+        if len(close) >= 30:
+            recent_highs = high[-30:]
+            recent_lows = low[-30:]
             
             # 检查高点和低点的演变
             # 上涨趋势：高点抬高，低点抬高
-            higher_highs = recent_highs[-1] > recent_highs[-10]
-            higher_lows = recent_lows[-1] > recent_lows[-10]
+            higher_highs = recent_highs[-1] > recent_highs[-15]
+            higher_lows = recent_lows[-1] > recent_lows[-15]
             
             # 下跌趋势：低点降低，高点降低
-            lower_lows = recent_lows[-1] < recent_lows[-10]
-            lower_highs = recent_highs[-1] < recent_highs[-10]
+            lower_lows = recent_lows[-1] < recent_lows[-15]
+            lower_highs = recent_highs[-1] < recent_highs[-15]
             
             # 成交量分析：回调/反弹时缩量
-            recent_volume = volume[-10:]
+            recent_volume = volume[-15:]
             avg_volume = np.mean(recent_volume)
             volume_trend = recent_volume[-1] / avg_volume if avg_volume > 0 else 1
             
             # 均线排列分析
-            ma_bullish = ma20 > ma60
-            ma_bearish = ma20 < ma60
+            ma_bullish = ma30 > ma90
+            ma_bearish = ma30 < ma90
             
             # 上涨趋势确认
             if higher_highs and higher_lows:
@@ -378,10 +378,10 @@ class MarketStageDiagnoser:
                 return TrendDirection.DOWN
         
         # 基于均线的趋势判断
-        ma_diff_pct = (ma20 - ma60) / ma60
-        if ma_diff_pct > 0.003 and current_price > ma20:
+        ma_diff_pct = (ma30 - ma90) / ma90
+        if ma_diff_pct > 0.003 and current_price > ma30:
             return TrendDirection.UP
-        elif ma_diff_pct < -0.003 and current_price < ma20:
+        elif ma_diff_pct < -0.003 and current_price < ma30:
             return TrendDirection.DOWN
         
         # 默认盘整
@@ -479,18 +479,18 @@ class MarketStageDiagnoser:
         support = recent_low
         
         # 从指标字典中获取已经计算好的值
-        ma20 = indicators.get('ma20', pd.Series(df['close']).rolling(20).mean().iloc[-1])
-        ma60 = indicators.get('ma60', pd.Series(df['close']).rolling(60).mean().iloc[-1])
+        ma30 = indicators.get('ma30', pd.Series(df['close']).rolling(30).mean().iloc[-1])
+        ma90 = indicators.get('ma90', pd.Series(df['close']).rolling(90).mean().iloc[-1])
         bb_upper = indicators.get('bb_upper', 0)
         bb_lower = indicators.get('bb_lower', 0)
         
         key_levels = {
             'recent_high': recent_high,
             'recent_low': recent_low,
-            'support': min(support, bb_lower, ma20),
-            'resistance': max(resistance, bb_upper, ma20),
-            'ma20': ma20,
-            'ma60': ma60,
+            'support': min(support, bb_lower, ma30),
+            'resistance': max(resistance, bb_upper, ma30),
+            'ma30': ma30,
+            'ma90': ma90,
             'bb_upper': bb_upper,
             'bb_lower': bb_lower,
             'current_price': close
@@ -579,9 +579,9 @@ class BreakoutPullbackDetector:
             lower_highs = recent_highs.iloc[-1] < recent_highs.iloc[-10]
             
             # 移动平均线确认
-            ma20 = close.rolling(20).mean().iloc[-1]
-            ma60 = close.rolling(60).mean().iloc[-1]
-            ma120 = close.rolling(120).mean().iloc[-1]
+            ma30 = close.rolling(30).mean().iloc[-1]
+            ma90 = close.rolling(90).mean().iloc[-1]
+            ma180 = close.rolling(180).mean().iloc[-1]
             
             # RSI确认
             delta = close.diff()
@@ -598,34 +598,34 @@ class BreakoutPullbackDetector:
         # 向上突破检测 - 进一步降低突破阈值
         if current_price > resistance * 1.00001 or (higher_highs and higher_lows):
             # 进一步降低均线排列要求
-            if ma20 > ma60 * 0.995:
+            if ma30 > ma90 * 0.995:
                 # 降低成交量确认要求
                 if current_volume > avg_volume * 0.8:
                     signals.extend(self._generate_buy_signal(
                         current_price, resistance, support, range_width, 
-                        ma20, ma60, ma120, rsi
+                        ma30, ma90, ma180, rsi
                     ))
         
         # 向下跌破检测 - 进一步降低突破阈值
         elif current_price < support * 0.99999 or (lower_lows and lower_highs):
             # 进一步降低均线排列要求
-            if ma20 < ma60 * 1.005:
+            if ma30 < ma90 * 1.005:
                 # 降低成交量确认要求
                 if current_volume > avg_volume * 0.8:
                     signals.extend(self._generate_sell_signal(
                         current_price, resistance, support, range_width, 
-                        ma20, ma60, ma120, rsi
+                        ma30, ma90, ma180, rsi
                     ))
         
         return signals
     
     def _generate_buy_signal(self, current_price, resistance, support, range_width, 
-                           ma20, ma60, ma120, rsi) -> List[TradingSignal]:
+                           ma30, ma90, ma180, rsi) -> List[TradingSignal]:
         """生成买入信号"""
         signals = []
         
-        # 移动平均线排列确认 - 降低要求，只需要MA20 > MA60
-        if ma20 > ma60:
+        # 移动平均线排列确认 - 降低要求，只需要MA30 > MA90
+        if ma30 > ma90:
             # RSI确认（降低超买阈值）
             if rsi < 75:
                 # 计算突破强度
@@ -657,12 +657,12 @@ class BreakoutPullbackDetector:
         return signals
     
     def _generate_sell_signal(self, current_price, resistance, support, range_width, 
-                           ma20, ma60, ma120, rsi) -> List[TradingSignal]:
+                           ma30, ma90, ma180, rsi) -> List[TradingSignal]:
         """生成卖出信号"""
         signals = []
         
-        # 移动平均线排列确认 - 降低要求，只需要MA20 < MA60
-        if ma20 < ma60:
+        # 移动平均线排列确认 - 降低要求，只需要MA30 < MA90
+        if ma30 < ma90:
             # RSI确认（降低超卖阈值）
             if rsi > 25:
                 # 计算突破强度
@@ -918,13 +918,14 @@ import threading
 
 class TradeExecutor:
     """交易执行器"""
-    
-    def __init__(self, position_manager: DynamicPositionManager, is_backtest=False, is_simulation=False):
+
+    def __init__(self, position_manager: DynamicPositionManager, is_backtest=False, is_simulation=False, tq_executor=None):
         self.position_manager = position_manager
         self.trade_log = []
         self.positions = {}
         self.is_backtest = is_backtest
         self.is_simulation = is_simulation
+        self.tq_executor = tq_executor  # 天勤SDK执行器，用于实盘平仓
         # 手续费和滑点参数
         self.fees = {
             'futures': 0.00002,  # 期货手续费比例
@@ -1965,41 +1966,57 @@ class TradeExecutor:
         """平仓"""
         max_retries = 3
         retry_count = 0
-        
+
         while retry_count < max_retries:
             try:
                 symbol = position['symbol']
+                direction = position['direction']
+
+                # 实盘/模拟盘模式：调用天勤SDK实际平仓
+                if not self.is_backtest and not self.is_simulation and self.tq_executor:
+                    logger.info(f"实盘自动平仓: {symbol}, 方向: {direction}, 原因: {exit_reason}")
+                    order = self.tq_executor.close_position(
+                        symbol=symbol,
+                        direction='long' if direction == 'BUY' else 'short',
+                        volume=int(position.get("actual_position_size", position.get("target_position_size", 1))),
+                        price=exit_price
+                    )
+                    if order:
+                        logger.info(f"实盘平仓订单成功: {order.order_id if hasattr(order, 'order_id') else 'N/A'}")
+                    else:
+                        logger.warning(f"实盘平仓订单未成功返回，可能已平或价格超限")
+
                 # 获取品种类型
                 instrument_type = self._get_instrument_type(symbol)
-                
+
                 # 应用滑点
                 adjusted_exit_price = self._apply_slippage(exit_price, 'SELL' if position['direction'] == 'BUY' else 'BUY', instrument_type)
-                
+
                 # 获取合约乘数
                 multiplier = position.get('multiplier', TradingRules.get_multiplier(symbol))
-                
+
                 # 使用实际成交仓位和价格
                 actual_position_size = position.get("actual_position_size", position.get("target_position_size", 0))
                 actual_entry_price = position.get("actual_entry_price", position.get("entry_price"))
-                
+
                 # 检查实际仓位是否有效
                 if not actual_position_size or actual_position_size <= 0:
                     logger.warning(f"实际仓位无效，跳过平仓: {actual_position_size}")
                     return position
-                
+
                 # 计算盈亏 (实际入场价与出场价之差 * 实际成交手数 * 乘数)
                 if position['direction'] == 'BUY':
                     pnl = (adjusted_exit_price - actual_entry_price) * actual_position_size * multiplier
                 else:
                     pnl = (actual_entry_price - adjusted_exit_price) * actual_position_size * multiplier
-                
+
                 # 计算平仓手续费 (使用统一规则，基于实际成交仓位)
                 exit_fee = self._calculate_fee(symbol, adjusted_exit_price, actual_position_size, instrument_type)
-                
+
                 # 扣除手续费 (总盈亏 = 差价盈亏 - 开仓费 - 平仓费)
                 total_fee = position.get('entry_fee', 0) + exit_fee
                 pnl -= total_fee
-                
+
                 # 更新交易记录
                 position['exit_price'] = adjusted_exit_price
                 position['exit_time'] = datetime.now()
@@ -2008,19 +2025,19 @@ class TradeExecutor:
                 position['total_fee'] = total_fee
                 position['exit_reason'] = exit_reason
                 position['status'] = "closed"
-                
+
                 # 使用结构化日志记录仓位平仓
                 log_position_closed(position, pnl)
-                
+
                 # 从持仓中移除（加锁保护共享状态）
                 with self.lock:
                     if symbol in self.positions:
                         del self.positions[symbol]
-                    
+
                     # 从交易入场日期记录中移除
                     if symbol in self.trade_entry_dates:
                         del self.trade_entry_dates[symbol]
-                
+
                 return position
             except Exception as e:
                 retry_count += 1
@@ -2306,16 +2323,17 @@ class SystemMonitor:
 
 class TradingSystem:
     """主交易系统"""
-    
-    def __init__(self, total_capital=100000, is_backtest=False, is_simulation=False, enable_auto_signal=False):
+
+    def __init__(self, total_capital=100000, is_backtest=False, is_simulation=False, enable_auto_signal=False, tq_executor=None):
         self.total_capital = total_capital
         self.is_backtest = is_backtest
         self.is_simulation = is_simulation
         self.enable_auto_signal = enable_auto_signal
+        self.tq_executor = tq_executor  # 天勤SDK执行器，用于实盘平仓
         self.diagnoser = MarketStageDiagnoser()
         self.signal_detector = BreakoutPullbackDetector()
         self.position_manager = DynamicPositionManager(total_capital)
-        self.executor = TradeExecutor(self.position_manager, is_backtest, is_simulation)
+        self.executor = TradeExecutor(self.position_manager, is_backtest, is_simulation, tq_executor)
         self.analyzer = TradeAnalyzer()
         self.monitor = SystemMonitor()  # 系统状态监控器
         self.trade_log = []
@@ -2350,10 +2368,16 @@ class TradingSystem:
                 support = diagnosis.key_levels['support']
                 resistance = diagnosis.key_levels['resistance']
                 range_width = resistance - support if resistance > support else 1
-                
+
                 # 生成买入信号
                 stop_loss = max(support, current_price - range_width * 0.3)
-                
+
+                # 检查是否有用户配置的止损比例
+                if symbol_risk_config and symbol_risk_config.get('stop_loss'):
+                    stop_loss_percent = symbol_risk_config.get('stop_loss')
+                    stop_loss = current_price * (1 - stop_loss_percent / 100)
+                    logger.info(f"使用用户配置的止损比例: {stop_loss_percent}%, 止损价格: {stop_loss:.2f}")
+
                 # 检查是否有用户配置的止盈比例
                 take_profit = resistance + range_width * 0.5
                 if symbol_risk_config and symbol_risk_config.get('take_profit'):
@@ -2361,9 +2385,9 @@ class TradingSystem:
                     take_profit_percent = symbol_risk_config.get('take_profit')
                     take_profit = current_price * (1 + take_profit_percent / 100)
                     logger.info(f"使用用户配置的止盈比例: {take_profit_percent}%, 止盈价格: {take_profit:.2f}")
-                
-                risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss)
-                
+
+                risk_reward_ratio = (take_profit - current_price) / (current_price - stop_loss) if (current_price - stop_loss) > 0 else 0
+
                 signal = TradingSignal(
                     symbol=symbol,
                     direction='BUY',
@@ -2385,7 +2409,13 @@ class TradingSystem:
         # 处理交易信号
         for i, signal in enumerate(signals, 1):
             signal.symbol = symbol
-            
+
+            # 检查是否有用户配置的止损比例
+            if symbol_risk_config and symbol_risk_config.get('stop_loss'):
+                stop_loss_percent = symbol_risk_config.get('stop_loss')
+                signal.stop_loss = signal.entry_price * (1 - stop_loss_percent / 100)
+                logger.info(f"使用用户配置的止损比例: {stop_loss_percent}%, 止损价格: {signal.stop_loss:.2f}")
+
             # 检查是否有用户配置的止盈比例
             if symbol_risk_config and symbol_risk_config.get('take_profit'):
                 # 使用用户配置的止盈比例
@@ -2393,13 +2423,14 @@ class TradingSystem:
                 take_profit = signal.entry_price * (1 + take_profit_percent / 100)
                 signal.take_profit = take_profit
                 logger.info(f"使用用户配置的止盈比例: {take_profit_percent}%, 止盈价格: {take_profit:.2f}")
-            
+
             # 计算仓位，应用品种系数
             position_sizing = self.position_manager.calculate_position(signal, diagnosis)
             # 根据流动性系数调整仓位大小
             adjusted_position = position_sizing.position_size * liquidity_coeff
-            # 根据趋势系数调整止损止盈
-            signal.stop_loss = signal.stop_loss * (1 + (1 - volatility_coeff) * 0.1)
+            # 根据波动性系数调整止损（仅当用户未配置止损时才调整）
+            if not (symbol_risk_config and symbol_risk_config.get('stop_loss')):
+                signal.stop_loss = signal.stop_loss * (1 + (1 - volatility_coeff) * 0.1)
             
             print(f"\n信号 {i}: {signal.direction:4} | {signal.signal_type}")
             print(f"  入场: {signal.entry_price:10.2f} | 止损: {signal.stop_loss:10.2f} | 止盈: {signal.take_profit:10.2f}")

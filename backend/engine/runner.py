@@ -247,7 +247,7 @@ def execute_strategy_with_trading_system(
         from app.models.account import Account
         db_account = db.query(Account).filter(Account.user_id == user_id).first()
         total_capital = db_account.total_asset if db_account else 100000
-        system = TradingSystem(total_capital=total_capital, enable_auto_signal=True)
+        system = TradingSystem(total_capital=total_capital, enable_auto_signal=True, tq_executor=executor)
         
         # 获取账户信息，用于风险计算
         account = executor.get_account()
@@ -478,7 +478,14 @@ def execute_strategy_ma_fallback(
     db,
     user_id: int
 ):
-    """策略核心执行函数 - MA交叉策略（备用）"""
+    """策略核心执行函数 - MA交叉策略（备用）
+    
+    参数配置（可通过symbol_config覆盖）：
+    - ma_short: 短期MA周期，默认30
+    - ma_long: 长期MA周期，默认90
+    - kline_duration: K线周期(秒)，默认60
+    - kline_data_length: K线数据长度，默认200
+    """
     # 实盘/模拟盘不做主连映射，直接使用原始合约代码
     # 但需要格式化为TQSDK格式（添加交易所前缀）
     tqsdk_symbol = format_tqsdk_symbol(symbol)
@@ -489,13 +496,16 @@ def execute_strategy_ma_fallback(
             logger.warning("TQSDK 不可用或未连接")
             return None
         
-        # 获取参数 - 切换为速通模式 (2/5)
-        fast_period = 2
-        slow_period = 5
-        logger.info(f"速通模式参数 - 快线: {fast_period}, 慢线: {slow_period}")
+        # 获取参数 - MA30/90 策略 (可通过配置覆盖)
+        ma_short = symbol_config.get('ma_short', 30)
+        ma_long = symbol_config.get('ma_long', 90)
+        kline_duration = symbol_config.get('kline_duration', 60)  # 60秒=1分钟K线
+        kline_data_length = symbol_config.get('kline_data_length', 200)  # 确保有足够数据计算MA90
+        
+        logger.info(f"MA策略参数 - 快线: {ma_short}, 慢线: {ma_long}, K线周期: {kline_duration}秒")
 
-        # 获取K线数据 - 切换为 5 分钟周期
-        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=300, data_length=100)
+        # 获取K线数据
+        klines = executor.api.get_kline_serial(tqsdk_symbol, duration_seconds=kline_duration, data_length=kline_data_length)
         
         # 诊断：输出当前最新 K 线的时间和价格
         if len(klines) > 0:
@@ -504,12 +514,12 @@ def execute_strategy_ma_fallback(
             k_time = datetime.fromtimestamp(last_k.datetime / 1e9).strftime('%H:%M:%S')
             logger.info(f"[{symbol}] 最新K线时间: {k_time}, 收盘价: {last_k.close:.2f}")
         
-        if len(klines) < slow_period + 5:
-            logger.warning(f"K线数据不足: {symbol} (当前数量: {len(klines)}, 需要: {slow_period + 5})")
+        if len(klines) < ma_long + 5:
+            logger.warning(f"K线数据不足: {symbol} (当前数量: {len(klines)}, 需要: {ma_long + 5})")
             return None
         
-        klines['fast_ma'] = klines['close'].rolling(window=fast_period).mean()
-        klines['slow_ma'] = klines['close'].rolling(window=slow_period).mean()
+        klines['fast_ma'] = klines['close'].rolling(window=ma_short).mean()
+        klines['slow_ma'] = klines['close'].rolling(window=ma_long).mean()
         
         # 量化监控：缓存 MA Diff 到 Redis 供前端实时显示
         try:
@@ -547,7 +557,7 @@ def execute_strategy_ma_fallback(
             if not has_position:
                 direction = "BUY"
                 offset = "OPEN"
-                logger.info(f"状态信号: {symbol}, 开多 ({fast_period}/{slow_period})")
+                logger.info(f"状态信号: {symbol}, 开多 ({ma_short}/{ma_long})")
         elif current_fast < current_slow:
             if has_position:
                 pos = positions.get(tqsdk_symbol)
@@ -556,7 +566,7 @@ def execute_strategy_ma_fallback(
                     direction = "SELL"
                     offset = "CLOSE"
                     volume = pos_long
-                    logger.info(f"状态信号: {symbol}, 平仓 ({fast_period}/{slow_period})")
+                    logger.info(f"状态信号: {symbol}, 平仓 ({ma_short}/{ma_long})")
         
         if direction and offset:
             account = executor.get_account()
@@ -920,8 +930,8 @@ def main():
                             logger.warning(f"执行器未连接，跳过 {symbol}")
                             continue
                         
-                        # 根据配置选择策略
-                        strategy_type = symbol_config.get('strategy_type', 'trading_system')
+                        # 根据配置选择策略（默认使用MA30/90策略）
+                        strategy_type = symbol_config.get('strategy_type', 'ma_fallback')
                         
                         if strategy_type == 'trading_system' and TradingSystem is not None:
                             execute_strategy_with_trading_system(

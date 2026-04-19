@@ -19,7 +19,7 @@ class IntegrationTest:
         self.passed = 0
         
     def log(self, message: str, success: bool = True):
-        symbol = "✅" if success else "❌"
+        symbol = "[OK]" if success else "[FAIL]"
         print(f"{symbol} {message}")
         if success:
             self.passed += 1

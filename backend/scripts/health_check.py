@@ -8,6 +8,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import requests
 from datetime import datetime
 
+# 设置输出编码为 UTF-8
+if sys.stdout.encoding != 'utf-8':
+    sys.stdout.reconfigure(encoding='utf-8')
+if sys.stderr.encoding != 'utf-8':
+    sys.stderr.reconfigure(encoding='utf-8')
+
 
 def check_redis():
     """检查 Redis 状态"""
@@ -79,20 +85,20 @@ def run_health_check():
     for name, check_func in checks:
         try:
             success, message = check_func()
-            symbol = "✅" if success else "❌"
+            symbol = "[OK]" if success else "[FAIL]"
             print(f"{symbol} {name}: {message}")
             if not success:
                 all_passed = False
         except Exception as e:
-            print(f"❌ {name}: 检查异常 - {e}")
+            print(f"[FAIL] {name}: 检查异常 - {e}")
             all_passed = False
     
     print("=" * 60)
     if all_passed:
-        print("✅ 所有检查通过")
+        print("[PASS] 所有检查通过")
         return 0
     else:
-        print("❌ 存在异常，请检查")
+        print("[FAIL] 存在异常，请检查")
         return 1
 
 

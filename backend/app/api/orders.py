@@ -53,8 +53,28 @@ def get_orders(
     import pytz
     beijing_timezone = pytz.timezone('Asia/Shanghai')
     today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
-    data = [
-        {
+    data = []
+    for r in rows:
+        # 检查订单是否过期
+        try:
+            # 处理时区，确保 r.created_at 是带时区的
+            if r.created_at.tzinfo is None:
+                # 假设数据库中的时间是北京时区的本地时间
+                order_time = beijing_timezone.localize(r.created_at)
+            else:
+                # 如果已经带有时区，转换为北京时区
+                order_time = r.created_at.astimezone(beijing_timezone)
+            
+            # 检查订单是否在今天之前创建且状态为未成交
+            is_expired = order_time < today_start and r.status in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]
+        except Exception as e:
+            # 异常情况下，使用更简单的判断逻辑
+            # 直接比较日期部分（忽略时区）
+            order_date = r.created_at.date()
+            today_date = today_start.date()
+            is_expired = order_date < today_date and r.status in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]
+        
+        data.append({
             "id": r.id,
             "order_id": r.order_id,
             "symbol": r.symbol,
@@ -63,10 +83,8 @@ def get_orders(
             "price": r.price,
             "status": r.status.value if r.status else None,
             "created_at": r.created_at.isoformat() if r.created_at else None,
-            "is_expired": beijing_timezone.localize(r.created_at) < today_start and r.status in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]
-        }
-        for r in rows
-    ]
+            "is_expired": is_expired
+        })
     return ApiResponse(code=0, msg="success", data=data)
 
 

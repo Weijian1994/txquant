@@ -207,148 +207,50 @@ async function loadTrades(isRefresh = false, isLoadMore = false) {
   }
   
   try {
-    // 在开发环境下使用模拟数据
-    if (import.meta.env.DEV) {
-      // 模拟数据
-      const mockData = {
-        data: {
-          code: 0,
-          data: {
-            trades: [
-              {
-                trade_id: 'trade_1',
-                symbol: 'SHFE.cu2608',
-                direction: 'BUY',
-                offset: 'OPEN',
-                price: 100870,
-                volume: 1,
-                trade_time: '2026-04-14 10:00:00',
-                fee: 12.5,
-                order_id: 'order_1'
-              },
-              {
-                trade_id: 'trade_2',
-                symbol: 'DCE.rb2605',
-                direction: 'BUY',
-                offset: 'OPEN',
-                price: 3800,
-                volume: 1,
-                trade_time: '2026-04-14 10:05:00',
-                fee: 5,
-                order_id: 'order_2'
-              },
-              {
-                trade_id: 'trade_3',
-                symbol: 'SHFE.au2606',
-                direction: 'SELL',
-                offset: 'CLOSE',
-                price: 45000,
-                volume: 1,
-                trade_time: '2026-04-14 10:10:00',
-                fee: 20,
-                order_id: 'order_3'
-              },
-              {
-                trade_id: 'trade_4',
-                symbol: 'CZCE.ma2607',
-                direction: 'BUY',
-                offset: 'OPEN',
-                price: 2800,
-                volume: 5,
-                trade_time: '2026-04-14 10:15:00',
-                fee: 15,
-                order_id: 'order_4'
-              },
-              {
-                trade_id: 'trade_5',
-                symbol: 'SHFE.zn2609',
-                direction: 'SELL',
-                offset: 'CLOSE_TODAY',
-                price: 22000,
-                volume: 2,
-                trade_time: '2026-04-14 10:20:00',
-                fee: 8,
-                order_id: 'order_5'
-              }
-            ],
-            total: 5
-          }
-        }
-      }
-      
-      // 检查响应数据是否存在
-      if (mockData.data && mockData.data.code === 0 && mockData.data.data) {
-        if (isLoadMore) {
-          // 加载更多时追加数据
-          trades.value = [...trades.value, ...(mockData.data.data.trades || [])]
-          currentPage.value++
-        } else {
-          // 刷新或初始加载时替换数据
-          trades.value = mockData.data.data.trades || []
-          currentPage.value = 1
-        }
-        
-        totalRecords.value = mockData.data.data.total || 0
-        
-        // 检查是否还有更多数据
-        const hasMore = trades.value.length < totalRecords.value
-        loadingState.value.canLoadMore = hasMore
+    // 计算时间范围
+    let startTime: string | undefined
+    let endTime: string | undefined
+    const now = new Date()
+    
+    if (timeRange.value === 'today') {
+      startTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().replace('T', ' ').slice(0, 19)
+      endTime = now.toISOString().replace('T', ' ').slice(0, 19)
+    } else if (timeRange.value === 'week') {
+      startTime = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
+      endTime = now.toISOString().replace('T', ' ').slice(0, 19)
+    } else if (timeRange.value === 'month') {
+      startTime = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
+      endTime = now.toISOString().replace('T', ' ').slice(0, 19)
+    } else if (timeRange.value === 'all') {
+      startTime = undefined
+      endTime = undefined
+    }
+    
+    const response = await getTrades(startTime, endTime)
+    
+    // 检查响应数据是否存在
+    if (response.data && response.data.code === 0 && response.data.data) {
+      if (isLoadMore) {
+        // 加载更多时追加数据
+        trades.value = [...trades.value, ...(response.data.data.trades || [])]
+        currentPage.value++
       } else {
-        tradesError.value = mockData.data?.msg || '获取成交记录失败'
-        showToast(tradesError.value)
-        trades.value = []
-        totalRecords.value = 0
-        loadingState.value.canLoadMore = false
+        // 刷新或初始加载时替换数据
+        trades.value = response.data.data.trades || []
+        currentPage.value = 1
       }
       
-      console.log('使用模拟数据，总记录数:', totalRecords.value)
+      totalRecords.value = response.data.data.total || 0
+      
+      // 检查是否还有更多数据
+      const hasMore = trades.value.length < totalRecords.value
+      loadingState.value.canLoadMore = hasMore
     } else {
-      // 生产环境下使用真实 API
-      // 计算时间范围
-      let startTime: string | undefined
-      let endTime: string | undefined
-      const now = new Date()
-      
-      if (timeRange.value === 'today') {
-        startTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().replace('T', ' ').slice(0, 19)
-        endTime = now.toISOString().replace('T', ' ').slice(0, 19)
-      } else if (timeRange.value === 'week') {
-        startTime = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
-        endTime = now.toISOString().replace('T', ' ').slice(0, 19)
-      } else if (timeRange.value === 'month') {
-        startTime = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
-        endTime = now.toISOString().replace('T', ' ').slice(0, 19)
-      } else if (timeRange.value === 'all') {
-        startTime = undefined
-        endTime = undefined
-      }
-      
-      const response = await getTrades(startTime, endTime)
-      
-      // 检查响应数据是否存在
-      if (response.data && response.data.code === 0 && response.data.data) {
-        if (isLoadMore) {
-          // 加载更多时追加数据
-          trades.value = [...trades.value, ...(response.data.data.trades || [])]
-          currentPage.value++
-        } else {
-          // 刷新或初始加载时替换数据
-          trades.value = response.data.data.trades || []
-          currentPage.value = 1
-        }
-        
-        totalRecords.value = response.data.data.total || 0
-        
-        // 检查是否还有更多数据
-        const hasMore = trades.value.length < totalRecords.value
-        loadingState.value.canLoadMore = hasMore
-      } else {
-        tradesError.value = response.data?.msg || '获取成交记录失败'
-        showToast(tradesError.value)
-        trades.value = []
-        totalRecords.value = 0
-        loadingState.value.canLoadMore = false
-      }
+      tradesError.value = response.data?.msg || '获取成交记录失败'
+      showToast(tradesError.value)
+      trades.value = []
+      totalRecords.value = 0
+      loadingState.value.canLoadMore = false
     }
   } catch (error) {
     console.error('获取成交记录失败:', error)
@@ -376,252 +278,82 @@ async function loadOrders(isRefresh = false, isLoadMore = false) {
   }
   
   try {
-    // 在开发环境下使用模拟数据
-    if (import.meta.env.DEV) {
-      // 模拟数据
-      const mockData = {
-        data: {
-          code: 0,
-          data: {
-            orders: [
-              {
-                order_id: 'order_1',
-                symbol: 'SHFE.cu2608',
-                direction: 'BUY',
-                offset: 'OPEN',
-                limit_price: 100870,
-                volume_orign: 1,
-                volume_left: 1,
-                status: 'ALIVE',
-                insert_time: '2026-04-14 10:00:00',
-                exchange_order_id: 'ex_1'
-              },
-              {
-                order_id: 'order_2',
-                symbol: 'DCE.rb2605',
-                direction: 'BUY',
-                offset: 'OPEN',
-                limit_price: 3800,
-                volume_orign: 1,
-                volume_left: 1,
-                status: 'FINISHED',
-                insert_time: '2026-04-14 10:05:00',
-                exchange_order_id: 'ex_2'
-              },
-              {
-                order_id: 'order_3',
-                symbol: 'SHFE.au2606',
-                direction: 'SELL',
-                offset: 'CLOSE',
-                limit_price: 45000,
-                volume_orign: 1,
-                volume_left: 1,
-                status: 'ALIVE',
-                insert_time: '2026-04-14 10:10:00',
-                exchange_order_id: 'ex_3'
-              },
-              {
-                order_id: 'order_4',
-                symbol: 'CZCE.ma2607',
-                direction: 'BUY',
-                offset: 'OPEN',
-                limit_price: 2800,
-                volume_orign: 5,
-                volume_left: 5,
-                status: 'FINISHED',
-                insert_time: '2026-04-14 10:15:00',
-                exchange_order_id: 'ex_4'
-              },
-              {
-                order_id: 'order_5',
-                symbol: 'DCE.i2609',
-                direction: 'BUY',
-                offset: 'OPEN',
-                limit_price: 900,
-                volume_orign: 3,
-                volume_left: 1,
-                status: 'PARTIAL',
-                insert_time: '2026-04-14 10:20:00',
-                exchange_order_id: 'ex_5'
-              },
-              {
-                order_id: 'order_6',
-                symbol: 'SHFE.ag2606',
-                direction: 'SELL',
-                offset: 'CLOSE',
-                limit_price: 5200,
-                volume_orign: 2,
-                volume_left: 2,
-                status: 'FINISHED',
-                insert_time: '2026-04-14 10:25:00',
-                exchange_order_id: 'ex_6'
-              },
-              {
-                order_id: 'order_7',
-                symbol: 'DCE.j2609',
-                direction: 'BUY',
-                offset: 'OPEN',
-                limit_price: 1800,
-                volume_orign: 10,
-                volume_left: 10,
-                status: 'FINISHED',
-                insert_time: '2026-04-14 10:30:00',
-                exchange_order_id: 'ex_7'
-              },
-              {
-                order_id: 'order_8',
-                symbol: 'CZCE.sr2607',
-                direction: 'SELL',
-                offset: 'CLOSE',
-                limit_price: 6500,
-                volume_orign: 5,
-                volume_left: 5,
-                status: 'FINISHED',
-                insert_time: '2026-04-14 10:35:00',
-                exchange_order_id: 'ex_8'
-              }
-            ]
-          }
-        }
-      }
-      
-      // 检查响应数据是否存在
-      if (mockData.data && mockData.data.code === 0 && mockData.data.data) {
-        if (isLoadMore) {
-          // 加载更多时追加数据，根据状态筛选
-          const newOrders = (mockData.data.data.orders || []).filter(order => {
-            // 根据状态筛选
-            if (status.value === 'ALIVE') {
-              // 未成交和部分成交：status == "ALIVE"
-              return order.status === 'ALIVE'
-            } else if (status.value === 'PARTIAL') {
-              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
-              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
-            } else if (status.value === 'FINISHED') {
-              // 已撤单：status == "FINISHED" 且 volume_left > 0
-              return order.status === 'FINISHED' && order.volume_left > 0
-            }
-            return true
-          })
-          orders.value = [...orders.value, ...newOrders]
-          currentPage.value++
-        } else {
-          // 刷新或初始加载时替换数据，根据状态筛选
-          orders.value = (mockData.data.data.orders || []).filter(order => {
-            // 根据状态筛选
-            if (status.value === 'ALIVE') {
-              // 未成交和部分成交：status == "ALIVE"
-              return order.status === 'ALIVE'
-            } else if (status.value === 'PARTIAL') {
-              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
-              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
-            } else if (status.value === 'FINISHED') {
-              // 已撤单：status == "FINISHED" 且 volume_left > 0
-              return order.status === 'FINISHED' && order.volume_left > 0
-            }
-            return true
-          })
-          currentPage.value = 1
-        }
-        
-        // 计算符合条件的记录数量
-        totalRecords.value = (mockData.data.data.orders || []).filter(order => {
-          // 根据状态筛选
-          if (status.value === 'ALIVE') {
-            // 未成交和部分成交：status == "ALIVE"
-            return order.status === 'ALIVE'
-          } else if (status.value === 'PARTIAL') {
-            // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
-            return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
-          } else if (status.value === 'FINISHED') {
-            // 已撤单：status == "FINISHED" 且 volume_left > 0
-            return order.status === 'FINISHED' && order.volume_left > 0
-          }
-          return true
-        }).length
-        
-        // 检查是否还有更多数据
-        const hasMore = orders.value.length < totalRecords.value
-        loadingState.value.canLoadMore = hasMore
-      } else {
-        ordersError.value = mockData.data?.msg || '获取委托单记录失败'
-        showToast(ordersError.value)
-        orders.value = []
-        totalRecords.value = 0
-        loadingState.value.canLoadMore = false
-      }
-      
-      console.log('使用模拟数据，总记录数:', totalRecords.value)
-    } else {
-      // 生产环境下使用真实 API
-      // 只获取未成交和已撤单的记录，已成交的记录在成交记录页面显示
-      const response = await getOrders(undefined, undefined, status.value === '' ? '' : status.value)
-      
-      // 检查响应数据是否存在
-      if (response.data && response.data.code === 0 && response.data.data) {
-        if (isLoadMore) {
-          // 加载更多时追加数据，根据状态筛选
+    // 只获取未成交和已撤单的记录，已成交的记录在成交记录页面显示
+    const response = await getOrders(undefined, undefined, status.value === '' ? '' : status.value)
+    
+    // 检查响应数据是否存在
+    if (response.data && response.data.code === 0 && response.data.data) {
+      if (isLoadMore) {
+          // 加载更多时追加数据，根据状态筛选并过滤过期订单
           const newOrders = (response.data.data.orders || []).filter(order => {
+            // 使用后端返回的is_expired字段
+            const isExpired = order.is_expired || false;
+            
             // 根据状态筛选
             if (status.value === 'ALIVE') {
-              // 未成交和部分成交：status == "ALIVE"
-              return order.status === 'ALIVE'
+              // 未成交和部分成交：status == "ALIVE" 且未过期
+              return order.status === 'ALIVE' && !isExpired
             } else if (status.value === 'PARTIAL') {
-              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
-              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数 且未过期
+              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign && !isExpired
             } else if (status.value === 'FINISHED') {
               // 已撤单：status == "FINISHED" 且 volume_left > 0
               return order.status === 'FINISHED' && order.volume_left > 0
             }
-            return true
+            return !isExpired
           })
           orders.value = [...orders.value, ...newOrders]
           currentPage.value++
         } else {
-          // 刷新或初始加载时替换数据，根据状态筛选
+          // 刷新或初始加载时替换数据，根据状态筛选并过滤过期订单
           orders.value = (response.data.data.orders || []).filter(order => {
+            // 使用后端返回的is_expired字段
+            const isExpired = order.is_expired || false;
+            
             // 根据状态筛选
             if (status.value === 'ALIVE') {
-              // 未成交和部分成交：status == "ALIVE"
-              return order.status === 'ALIVE'
+              // 未成交和部分成交：status == "ALIVE" 且未过期
+              return order.status === 'ALIVE' && !isExpired
             } else if (status.value === 'PARTIAL') {
-              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
-              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+              // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数 且未过期
+              return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign && !isExpired
             } else if (status.value === 'FINISHED') {
               // 已撤单：status == "FINISHED" 且 volume_left > 0
               return order.status === 'FINISHED' && order.volume_left > 0
             }
-            return true
+            return !isExpired
           })
           currentPage.value = 1
         }
         
         // 计算符合条件的记录数量
         totalRecords.value = (response.data.data.orders || []).filter(order => {
+          // 使用后端返回的is_expired字段
+          const isExpired = order.is_expired || false;
+          
           // 根据状态筛选
           if (status.value === 'ALIVE') {
-            // 未成交和部分成交：status == "ALIVE"
-            return order.status === 'ALIVE'
+            // 未成交和部分成交：status == "ALIVE" 且未过期
+            return order.status === 'ALIVE' && !isExpired
           } else if (status.value === 'PARTIAL') {
-            // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数
-            return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign
+            // 部分成交：status == "ALIVE" 且 0 < volume_left < 总报单手数 且未过期
+            return order.status === 'ALIVE' && order.volume_left > 0 && order.volume_left < order.volume_orign && !isExpired
           } else if (status.value === 'FINISHED') {
             // 已撤单：status == "FINISHED" 且 volume_left > 0
             return order.status === 'FINISHED' && order.volume_left > 0
           }
-          return true
+          return !isExpired
         }).length
-        
-        // 检查是否还有更多数据
-        const hasMore = orders.value.length < totalRecords.value
-        loadingState.value.canLoadMore = hasMore
-      } else {
-        ordersError.value = response.data?.msg || '获取委托单记录失败'
-        showToast(ordersError.value)
-        orders.value = []
-        totalRecords.value = 0
-        loadingState.value.canLoadMore = false
-      }
+      
+      // 检查是否还有更多数据
+      const hasMore = orders.value.length < totalRecords.value
+      loadingState.value.canLoadMore = hasMore
+    } else {
+      ordersError.value = response.data?.msg || '获取委托单记录失败'
+      showToast(ordersError.value)
+      orders.value = []
+      totalRecords.value = 0
+      loadingState.value.canLoadMore = false
     }
   } catch (error) {
     console.error('获取委托单记录失败:', error)

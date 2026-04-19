@@ -122,7 +122,9 @@ async def get_dashboard_data(
                     cost_price = actual_entry_price or entry_price or (pos_data.get("open") if (pos_data.get("open") and is_trading_time) else None)
                     
                     # 计算开仓手续费 (基于名义价值)，与WebSocket接口一致
-                    open_fee = TradingRules.calculate_fee(symbol_code, volume, cost_price or 0.0, is_open=True)
+                    # 使用实际成交价格或开仓价格，确保不为0
+                    fee_price = actual_entry_price or entry_price or pos_data.get("open") or 1.0
+                    open_fee = TradingRules.calculate_fee(symbol_code, volume, fee_price, is_open=True)
                     
                     # 计算最新盈亏
                     unrealized_pnl = 0.0

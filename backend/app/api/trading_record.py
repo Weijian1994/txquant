@@ -84,7 +84,23 @@ async def get_trading_records(
             status = order.status.value if hasattr(order.status, "value") else (order.status or "pending")
             
             # 检查订单是否过期
-            is_expired = beijing_timezone.localize(order.created_at) < today_start and status in ["pending", "submitted", "partial_filled"]
+            try:
+                # 处理时区，确保 order.created_at 是带时区的
+                if order.created_at.tzinfo is None:
+                    # 假设数据库中的时间是北京时区的本地时间
+                    order_time = beijing_timezone.localize(order.created_at)
+                else:
+                    # 如果已经带有时区，转换为北京时区
+                    order_time = order.created_at.astimezone(beijing_timezone)
+                
+                # 检查订单是否在今天之前创建且状态为未成交
+                is_expired = order_time < today_start and status in ["pending", "submitted", "partial_filled"]
+            except Exception as e:
+                # 异常情况下，使用更简单的判断逻辑
+                # 直接比较日期部分（忽略时区）
+                order_date = order.created_at.date()
+                today_date = today_start.date()
+                is_expired = order_date < today_date and status in ["pending", "submitted", "partial_filled"]
             
             records.append({
                 "id": order.id,

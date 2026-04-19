@@ -50,9 +50,9 @@ def save_keys_to_file(backend_dir):
         f.write(public_pem)
         f.write(f"\n# Public Key (Base64URL for frontend): {public_key_base64url}\n")
 
-    print(f"✅ VAPID 密钥已生成并保存到: {keys_file}")
+    print(f"VAPID 密钥已生成并保存到: {keys_file}")
     print(f"\n公钥 (Base64URL): {public_key_base64url}")
-    print("\n⚠️  请妥善保管私钥，不要提交到版本控制！")
+    print("\n请妥善保管私钥，不要提交到版本控制！")
 
     return keys_file
 
@@ -65,7 +65,7 @@ if __name__ == "__main__":
     # 检查是否已存在
     keys_file = os.path.join(backend_dir, "vapid_keys.txt")
     if os.path.exists(keys_file):
-        print(f"⚠️  VAPID 密钥文件已存在: {keys_file}")
+        print(f"VAPID 密钥文件已存在: {keys_file}")
         response = input("是否重新生成? (y/N): ")
         if response.lower() != 'y':
             print("取消操作")

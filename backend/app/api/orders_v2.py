@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from datetime import datetime, timedelta
 import logging
+import pytz
 
 from app.db import get_db
 from app.models.user import User
@@ -265,6 +266,29 @@ async def get_orders(
                 
                 exchange_order_id = getattr(order, "exchange_order_id", getattr(order, "exchange_id", ""))
             
+            # 检查订单是否过期（超过当日的未成交订单视为过期）
+            beijing_timezone = pytz.timezone('Asia/Shanghai')
+            today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
+            
+            try:
+                # 处理时区，确保订单时间是带时区的
+                order_time = _parse_dt(insert_time)
+                if order_time.tzinfo is None:
+                    # 假设订单时间是北京时区的本地时间
+                    order_time = beijing_timezone.localize(order_time)
+                else:
+                    # 如果已经带有时区，转换为北京时区
+                    order_time = order_time.astimezone(beijing_timezone)
+                
+                # 检查订单是否在今天之前创建且状态为ALIVE
+                is_expired = order_time < today_start and order_status == "ALIVE"
+            except Exception as e:
+                # 异常情况下，使用更简单的判断逻辑
+                # 直接比较日期部分（忽略时区）
+                order_date = _parse_dt(insert_time).date()
+                today_date = today_start.date()
+                is_expired = order_date < today_date and order_status == "ALIVE"
+            
             # 构建订单记录
             order_records.append({
                 "order_id": order_id,
@@ -276,7 +300,8 @@ async def get_orders(
                 "volume_left": volume_left,
                 "status": order_status,
                 "insert_time": _parse_dt(insert_time).strftime("%Y-%m-%d %H:%M:%S"),
-                "exchange_order_id": exchange_order_id
+                "exchange_order_id": exchange_order_id,
+                "is_expired": is_expired
             })
         
         # 按时间排序
