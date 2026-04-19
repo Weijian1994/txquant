@@ -25,7 +25,6 @@ const props = defineProps<{
 const emit = defineEmits(['update:show', 'confirm', 'cancel'])
 
 const closeQty = ref(1)
-const selectedDirection = ref('long')
 const modal = inject('modal') as any
 const { isKeyboardActive, keyboardHeight, isLandscape, collectInputElements } = useKeyboard()
 
@@ -66,11 +65,10 @@ watch(() => props.show, (newVal) => {
     modal?.show()
     if (props.position) {
       closeQty.value = props.position.volume
-      selectedDirection.value = props.position.direction
     }
     // 延迟聚焦，确保弹窗已完全显示
     setTimeout(() => {
-      const input = document.querySelector('.qty-input')
+      const input = document.querySelector('.qty-input') as HTMLInputElement
       input?.focus()
     }, 300)
   } else {
@@ -82,7 +80,7 @@ watch(() => props.show, (newVal) => {
 watch(isKeyboardActive, (value) => {
   if (value) {
     setTimeout(() => {
-      const input = document.querySelector('.qty-input')
+      const input = document.querySelector('.qty-input') as HTMLInputElement
       if (input) {
         input.focus()
       }
@@ -91,24 +89,11 @@ watch(isKeyboardActive, (value) => {
 })
 
 const isLong = computed(() => props.position?.direction === 'long')
-const pnlIsPositive = computed(() => {
-  const pnl = props.position?.unrealized_pnl ?? 0
-  return pnl > 0
-})
-
-const pnlIsNegative = computed(() => {
-  const pnl = props.position?.unrealized_pnl ?? 0
-  return pnl < 0
-})
-
-const pnlIsNeutral = computed(() => {
-  const pnl = props.position?.unrealized_pnl ?? 0
-  return pnl === 0
-})
 
 const pnlClass = computed(() => {
-  if (pnlIsPositive.value) return 'profit-positive'
-  if (pnlIsNegative.value) return 'profit-negative'
+  const pnl = props.position?.unrealized_pnl ?? 0
+  if (pnl > 0) return 'profit-positive'
+  if (pnl < 0) return 'profit-negative'
   return 'profit-neutral'
 })
 
@@ -146,7 +131,7 @@ function onConfirm() {
   }
   emit('confirm', {
     volume: closeQty.value,
-    direction: selectedDirection.value,
+    direction: props.position.direction,
     order_id: props.position.order_id
   })
 }
@@ -221,26 +206,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 平仓方向 -->
-      <div class="direction-section">
-        <div class="direction-header">
-          <span>平仓方向</span>
-        </div>
-        <div class="direction-options">
-          <button 
-            :class="['direction-btn', selectedDirection === 'long' ? 'active' : '']" 
-            @click="selectedDirection = 'long'"
-          >
-            平多仓
-          </button>
-          <button 
-            :class="['direction-btn', selectedDirection === 'short' ? 'active' : '']" 
-            @click="selectedDirection = 'short'"
-          >
-            平空仓
-          </button>
-        </div>
-      </div>
+
 
       <!-- 平仓数量 -->
       <div class="qty-section">
@@ -387,12 +353,6 @@ onMounted(() => {
     height: 44px;
   }
   
-  /* 方向选择按钮 */
-  .direction-btn {
-    padding: 12px;
-    font-size: 14px;
-  }
-  
   /* 数量调节按钮 */
   .step-btn {
     width: 40px;
@@ -435,20 +395,9 @@ onMounted(() => {
     font-size: 13px;
   }
   
-  /* 方向选择区 */
-  .direction-section {
-    margin-bottom: 12px;
-  }
-  
   /* 数量调节区 */
   .qty-section {
     margin-bottom: 12px;
-  }
-  
-  /* 方向按钮 */
-  .direction-btn {
-    padding: 8px;
-    font-size: 12px;
   }
   
   /* 数量输入框 */
@@ -474,8 +423,7 @@ onMounted(() => {
     margin-bottom: 8px;
   }
   
-  /* 方向选择和数量调节区 */
-  .direction-section,
+  /* 数量调节区 */
   .qty-section {
     margin-bottom: 12px;
   }
@@ -524,53 +472,7 @@ onMounted(() => {
   color: var(--color-text-secondary);
 }
 
-/* 方向选择区 */
-.direction-section {
-  margin-bottom: 16px;
-}
 
-.direction-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e2f3e;
-}
-
-.direction-options {
-  display: flex;
-  gap: 8px;
-}
-
-.direction-btn {
-  flex: 1;
-  padding: 10px;
-  background: #fafcff;
-  border: 1px solid #ecf3fa;
-  border-radius: 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #1e2f3e;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.direction-btn:hover {
-  background: #ecf3fa;
-}
-
-.direction-btn.active {
-  background: linear-gradient(145deg, #ef4444, #b91c1c);
-  color: white;
-  border-color: #ef4444;
-  box-shadow: 0 4px 12px -6px #b91c1c;
-}
-
-.direction-btn:active {
-  transform: scale(0.97);
-}
 
 /* 数量调节区 */
 .qty-section {
