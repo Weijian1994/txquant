@@ -91,6 +91,12 @@ export const useAccountStore = defineStore('account', () => {
 
         if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
 
+        // 非交易时间忽略账户数据更新
+        if (!d.is_trading_time) {
+          console.log('AccountStore: Ignoring WebSocket account data update during non-trading time')
+          return
+        }
+
         if (isFiniteNumber(d?.seq)) {
           if (d.seq <= lastWsAccountSeq) {
             return
@@ -101,7 +107,7 @@ export const useAccountStore = defineStore('account', () => {
         // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
         if (hasApiData.value) {
           // 检查是否为初始化数据（默认值）
-          const isInitialData = d.static_balance === 10000000
+          const isInitialData = (d.total_asset === 10000000 || d.static_balance === 10000000)
           if (isInitialData) {
             console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
           } else if (isInApiSilencePeriod) {
@@ -109,7 +115,7 @@ export const useAccountStore = defineStore('account', () => {
             // 静默期内只更新交易时间状态
           } else {
             // 检查数据是否有效
-            const isInvalidData = d.static_balance <= 0 || isNaN(d.static_balance)
+            const isInvalidData = (d.total_asset <= 0 || isNaN(d.total_asset)) || (d.static_balance <= 0 || isNaN(d.static_balance))
             if (isInvalidData) {
               console.log('AccountStore: Ignoring invalid WebSocket data')
               return
@@ -118,8 +124,17 @@ export const useAccountStore = defineStore('account', () => {
             // 检查数据是否稳定且在时间阈值内
             const isWithinTimeThreshold = now - dataCache.value.lastUpdate < DATA_UPDATE_THRESHOLD
             
-            // 更新总资产 - 使用 static_balance
-            if (typeof d.static_balance === 'number') {
+            // 更新总资产 - 使用 total_asset（TQSDK已计算好）
+            if (typeof d.total_asset === 'number') {
+              if (!isWithinTimeThreshold || isDataStable(d.total_asset, dataCache.value.totalAsset)) {
+                totalAsset.value = d.total_asset
+                dataCache.value.totalAsset = d.total_asset
+                console.log('AccountStore: Updated totalAsset to:', d.total_asset)
+              } else {
+                console.log('AccountStore: Ignoring unstable totalAsset update')
+              }
+            } else if (typeof d.static_balance === 'number') {
+              // 兼容：如果 total_asset 不存在，使用 static_balance
               if (!isWithinTimeThreshold || isDataStable(d.static_balance, dataCache.value.totalAsset)) {
                 totalAsset.value = d.static_balance
                 dataCache.value.totalAsset = d.static_balance
@@ -146,7 +161,10 @@ export const useAccountStore = defineStore('account', () => {
           }
         } else {
           // 只有当数据有效时才更新
-          if (typeof d.static_balance === 'number' && d.static_balance > 0) {
+          if (typeof d.total_asset === 'number' && d.total_asset > 0) {
+            totalAsset.value = d.total_asset
+            dataCache.value.totalAsset = d.total_asset
+          } else if (typeof d.static_balance === 'number' && d.static_balance > 0) {
             totalAsset.value = d.static_balance
             dataCache.value.totalAsset = d.static_balance
           }
@@ -271,10 +289,16 @@ export const useAccountStore = defineStore('account', () => {
     
     // 总是使用API数据更新，确保页面刷新时能获取到最新数据
     // 不再依赖WebSocket连接状态，因为页面刷新时WebSocket会重新连接
-    if (typeof summary.static_balance === 'number') {
+    // 注意：后端返回的 total_asset 已经是正确的总资产（TQSDK的balance已包含浮动盈亏）
+    if (typeof summary.total_asset === 'number') {
+      totalAsset.value = summary.total_asset
+      dataCache.value.totalAsset = summary.total_asset
+      console.log('AccountStore: Updated asset from API, total_asset:', summary.total_asset)
+    } else if (typeof summary.static_balance === 'number') {
+      // 兼容：如果 total_asset 不存在，使用 static_balance
       totalAsset.value = summary.static_balance
       dataCache.value.totalAsset = summary.static_balance
-      console.log('AccountStore: Updated asset from API')
+      console.log('AccountStore: Updated asset from API, static_balance:', summary.static_balance)
     }
     if (typeof summary.today_pnl === 'number') {
       todayPnl.value = summary.today_pnl

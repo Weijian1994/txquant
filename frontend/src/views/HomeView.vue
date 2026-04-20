@@ -614,7 +614,7 @@ function startConsistencyCheck() {
         const { summary } = res.data.data
         
         if (summary) {
-          const backendAsset = typeof summary.static_balance === 'number' ? summary.static_balance : summary.total_asset
+          const backendAsset = typeof summary.total_asset === 'number' ? summary.total_asset : summary.static_balance
 
           // 计算差异百分比，只有当差异超过一定阈值时才刷新
           let assetDiffPercent = 0

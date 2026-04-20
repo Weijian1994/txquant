@@ -399,12 +399,14 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     effective_realized_pnl = tq_close_profit if tq_close_profit != 0 else today_realized_pnl
     total_today_pnl = effective_realized_pnl + total_floating_pnl_today
     
-    # 计算总资产 = 静态余额 + 浮动盈亏
-    total_asset = static_balance + total_floating_pnl_today
+    # 计算总资产
+    # 注意：TQSDK的balance/static_balance字段已经包含了浮动盈亏
+    # 所以 total_asset = static_balance，不需要再加浮动盈亏
+    total_asset = static_balance
     
     data = {
-        "total_asset": total_asset,  # 总资产 = 静态余额 + 浮动盈亏
-        "static_balance": static_balance,  # 静态余额（不包含浮动盈亏）
+        "total_asset": total_asset,  # 总资产 = TQSDK的balance（已包含浮动盈亏）
+        "static_balance": static_balance,  # 静态余额 = TQSDK的balance
         "today_pnl": total_today_pnl,  # 今日总盈亏 = 已实现 + 浮动
         "realized_pnl": effective_realized_pnl,  # 平仓盈亏
         "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏（持仓盈亏）

@@ -803,9 +803,10 @@ class PriceServiceV2:
                 if account:
                     from app.config import settings
                     static_balance = account.static_balance or settings.default_initial_balance
-                    # 计算总资产 = 静态余额 + 浮动盈亏
-                    # 这与 account.py 中的 get_account_summary 函数保持一致
-                    total_asset = static_balance + floating_pnl
+                    # 计算总资产
+                    # 注意：TQSDK的balance/static_balance已经包含了浮动盈亏
+                    # 所以 total_asset = static_balance，不需要再加浮动盈亏
+                    total_asset = static_balance
                     realized_pnl = account.realized_pnl or 0.0
                     account.today_pnl = realized_pnl + floating_pnl
                     account.total_asset = total_asset
