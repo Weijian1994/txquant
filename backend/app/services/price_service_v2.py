@@ -578,13 +578,13 @@ class PriceServiceV2:
                 logger.debug(f"处理品种 {symbol} 的价格: {price}, 来源: {source}")
                 if price == price and price > 0:
                     try:
-                        # 检查价格变化阈值，只有当价格变化超过0.01时才更新
+                        # 检查价格变化阈值，只有当价格变化超过0.001时才更新，提高价格更新敏感度
                         try:
                             from app.core.cache_utils import get_cache
                             cached_price = get_cache("price", symbol=symbol)
                             if cached_price and "price" in cached_price:
                                 old_price = cached_price["price"]
-                                if abs(price - old_price) < 0.01:
+                                if abs(price - old_price) < 0.001:
                                     logger.debug(f"价格变化小于阈值，跳过更新: {symbol} (当前: {price}, 缓存: {old_price})")
                                     processed_count += 1
                                     continue

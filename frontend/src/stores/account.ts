@@ -40,8 +40,8 @@ export const useAccountStore = defineStore('account', () => {
   let messageQueue: any[] = []
   // 防抖定时器
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
-  // 消息处理间隔（毫秒）
-  const MESSAGE_PROCESS_INTERVAL = 500
+  // 消息处理间隔（毫秒） - 与后端1秒更新频率匹配
+  const MESSAGE_PROCESS_INTERVAL = 200
   
   const wsUrl = computed(() => buildWsUrl(userStore.token || ''))
 
@@ -126,32 +126,33 @@ export const useAccountStore = defineStore('account', () => {
             
             // 更新总资产 - 使用 total_asset（TQSDK已计算好）
             if (typeof d.total_asset === 'number') {
-              if (!isWithinTimeThreshold || isDataStable(d.total_asset, dataCache.value.totalAsset)) {
+              // 只有当数据稳定时才更新
+              if (isDataStable(d.total_asset, dataCache.value.totalAsset)) {
                 totalAsset.value = d.total_asset
                 dataCache.value.totalAsset = d.total_asset
                 console.log('AccountStore: Updated totalAsset to:', d.total_asset)
               } else {
-                console.log('AccountStore: Ignoring unstable totalAsset update')
+                console.log('AccountStore: Ignoring unstable totalAsset update:', d.total_asset, 'vs', dataCache.value.totalAsset)
               }
             } else if (typeof d.static_balance === 'number') {
               // 兼容：如果 total_asset 不存在，使用 static_balance
-              if (!isWithinTimeThreshold || isDataStable(d.static_balance, dataCache.value.totalAsset)) {
+              if (isDataStable(d.static_balance, dataCache.value.totalAsset)) {
                 totalAsset.value = d.static_balance
                 dataCache.value.totalAsset = d.static_balance
                 console.log('AccountStore: Updated totalAsset to:', d.static_balance)
               } else {
-                console.log('AccountStore: Ignoring unstable totalAsset update')
+                console.log('AccountStore: Ignoring unstable totalAsset update:', d.static_balance, 'vs', dataCache.value.totalAsset)
               }
             }
             
             // 更新今日盈亏
             if (typeof d.today_pnl === 'number') {
-              if (!isWithinTimeThreshold || isDataStable(d.today_pnl, dataCache.value.todayPnl)) {
+              if (isDataStable(d.today_pnl, dataCache.value.todayPnl)) {
                 todayPnl.value = d.today_pnl
                 dataCache.value.todayPnl = d.today_pnl
                 console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
               } else {
-                console.log('AccountStore: Ignoring unstable todayPnl update')
+                console.log('AccountStore: Ignoring unstable todayPnl update:', d.today_pnl, 'vs', dataCache.value.todayPnl)
               }
             }
             
