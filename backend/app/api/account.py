@@ -102,11 +102,14 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 if executor.connected:
                     account = executor.get_account()
                     if account:
-                        # 从TQSDK账户对象中获取实际余额（balance已包含浮动盈亏）
+                        # 从TQSDK账户对象中获取静态余额
+                        # 注意：不同TQSDK版本或账户类型可能使用不同字段名
+                        # balance/static_balance: 静态余额（不包含浮动盈亏）
+                        # equity: 总资产（包含浮动盈亏）
                         actual_balance = getattr(account, "balance", getattr(account, "static_balance", None))
                         if actual_balance is not None:
                             static_balance = float(actual_balance)
-                            logger.info(f"从TQSDK获取到实际账户余额: {static_balance}")
+                            logger.info(f"从TQSDK获取到静态账户余额: {static_balance}")
                         
                         # 直接使用TQSdk提供的今日持仓盈亏（已用昨结算价计算）
                         tq_position_profit = float(getattr(account, "position_profit", 0.0) or 0.0)
@@ -118,7 +121,6 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                         if tq_position_profit != 0.0:
                             total_floating_pnl_today = tq_position_profit
                             use_tq_pnl = True
-                        # 注意：total_floating_pnl_asset 不再使用，因为 balance 已包含浮动盈亏
         except Exception as e:
             logger.warning(f"从TQSDK获取账户余额失败: {e}")
     
@@ -392,11 +394,19 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         static_balance = account.static_balance or static_balance
         today_realized_pnl = account.realized_pnl or 0.0
     
+    # 计算当日总盈亏 = 已实现盈亏 + 浮动盈亏
+    # 优先使用 TQSDK 的已实现盈亏，否则使用数据库中的已实现盈亏
+    effective_realized_pnl = tq_close_profit if tq_close_profit != 0 else today_realized_pnl
+    total_today_pnl = effective_realized_pnl + total_floating_pnl_today
+    
+    # 计算总资产 = 静态余额 + 浮动盈亏
+    total_asset = static_balance + total_floating_pnl_today
+    
     data = {
-        "total_asset": static_balance,  # balance已包含浮动盈亏，不需要再加
-        "static_balance": static_balance,
-        "today_pnl": total_floating_pnl_today,  # 今日盈亏直接使用TQSdk的持仓盈亏
-        "realized_pnl": tq_close_profit,  # 平仓盈亏
+        "total_asset": total_asset,  # 总资产 = 静态余额 + 浮动盈亏
+        "static_balance": static_balance,  # 静态余额（不包含浮动盈亏）
+        "today_pnl": total_today_pnl,  # 今日总盈亏 = 已实现 + 浮动
+        "realized_pnl": effective_realized_pnl,  # 平仓盈亏
         "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏（持仓盈亏）
         "risk_degree_sim": risk_degree_sim,
         "risk_degree_real": risk_degree_real,

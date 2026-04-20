@@ -211,12 +211,15 @@ class DataConsistencyService:
     def _sync_account_to_redis(self, account: Account):
         """同步账户到Redis"""
         try:
+            # 重要：total_asset 已包含浮动盈亏，所以 floating_pnl 不能用 total_asset - static_balance 计算
+            # 应该用 today_pnl - realized_pnl 来计算浮动盈亏
+            floating_pnl = (account.today_pnl or 0.0) - (account.realized_pnl or 0.0)
             account_data = {
                 "total_asset": account.total_asset or 0.0,
                 "static_balance": account.static_balance or 0.0,
                 "today_pnl": account.today_pnl or 0.0,
                 "realized_pnl": account.realized_pnl or 0.0,
-                "floating_pnl": (account.total_asset or 0.0) - (account.static_balance or 0.0)
+                "floating_pnl": floating_pnl
             }
             
             set_cache("account", account_data, user_id=account.user_id)

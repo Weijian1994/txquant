@@ -1632,6 +1632,23 @@ class FutureExecutor:
             except Exception as e:
                 logger.error(f"获取成交信息失败: {e}")
                 trades_by_order = {}
+            
+            # 从数据库中获取持仓信息，用于平仓时的盈亏计算
+            db_positions = {}
+            try:
+                from app.models.position import Position, PositionMarket
+                db_position_list = db.query(Position).filter(
+                    Position.user_id == user_id,
+                    Position.market == PositionMarket.future
+                ).all()
+                for db_pos in db_position_list:
+                    # 构建唯一键：品种 + 方向
+                    key = f"{db_pos.symbol}_{db_pos.direction}"
+                    db_positions[key] = db_pos
+                logger.info(f"从数据库获取到 {len(db_positions)} 个持仓记录")
+            except Exception as e:
+                logger.error(f"从数据库获取持仓信息失败: {e}")
+            
             for order_id, order in orders.items():
                 # 获取订单信息
                 symbol = getattr(order, 'symbol', getattr(order, 'instrument_id', ''))
@@ -1679,36 +1696,42 @@ class FutureExecutor:
                 pnl = 0.0
                 if status_raw == 'FINISHED' and trade_price > 0 and trade_volume > 0:
                     # 从持仓中获取开仓价格
+                    open_price = 0.0
+                    
+                    # 首先尝试从 TQSDK 持仓中获取
                     if symbol in positions:
                         pos = positions[symbol]
                         if direction_raw == 'SELL':
-                            # 平多仓或开空仓
+                            # 平多仓
                             open_price = getattr(pos, 'open_price_long', 0)
-                            if open_price > 0:
-                                # 平多仓
-                                try:
-                                    from app.services.trading_rules import TradingRules
-                                    multiplier = TradingRules.get_multiplier(symbol)
-                                except Exception:
-                                    multiplier = 10
-                                pnl = (trade_price - open_price) * trade_volume * multiplier
-                            else:
-                                # 开空仓，暂时不计算盈亏
-                                pass
                         else:
-                            # 平空仓或开多仓
+                            # 平空仓
                             open_price = getattr(pos, 'open_price_short', 0)
-                            if open_price > 0:
-                                # 平空仓
-                                try:
-                                    from app.services.trading_rules import TradingRules
-                                    multiplier = TradingRules.get_multiplier(symbol)
-                                except Exception:
-                                    multiplier = 10
-                                pnl = (open_price - trade_price) * trade_volume * multiplier
-                            else:
-                                # 开多仓，暂时不计算盈亏
-                                pass
+                    
+                    # 如果 TQSDK 中没有，尝试从数据库中获取
+                    if open_price == 0:
+                        # 平仓方向对应的开仓方向
+                        open_direction = "long" if direction_raw == "SELL" else "short"
+                        db_key = f"{symbol}_{open_direction}"
+                        if db_key in db_positions:
+                            db_pos = db_positions[db_key]
+                            open_price = db_pos.entry_price or 0
+                            logger.info(f"从数据库获取开仓价格: {open_price} for {db_key}")
+                    
+                    # 计算盈亏
+                    if open_price > 0:
+                        try:
+                            from app.services.trading_rules import TradingRules
+                            multiplier = TradingRules.get_multiplier(symbol)
+                        except Exception:
+                            multiplier = 10
+                        if direction_raw == 'SELL':
+                            # 平多仓
+                            pnl = (trade_price - open_price) * trade_volume * multiplier
+                        else:
+                            # 平空仓
+                            pnl = (open_price - trade_price) * trade_volume * multiplier
+                        logger.info(f"计算盈亏: symbol={symbol}, direction={direction_raw}, open_price={open_price}, trade_price={trade_price}, volume={trade_volume}, multiplier={multiplier}, pnl={pnl}")
                 
                 # 转换订单状态
                 last_msg = str(getattr(order, "last_msg", "") or "")

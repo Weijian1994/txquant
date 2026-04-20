@@ -403,6 +403,7 @@ async function initData() {
       const { summary, future, stock, strategies, positions: positionsData } = res.data.data
       
       // 1. 设置持仓数据
+      // 注意：updateFromApi 会触发静默期，所以这里设置持仓数据时 WebSocket 数据会被正确忽略
       if (Array.isArray(positionsData)) {
         accountStore.positions = positionsData
       }
@@ -599,7 +600,7 @@ function startConsistencyCheck() {
     clearInterval(consistencyCheckTimer)
   }
   
-  // 每60秒检查一次数据一致性
+  // 增加到每300秒（5分钟）检查一次数据一致性，减少数据跳动
   consistencyCheckTimer = setInterval(async () => {
     // 非交易时间跳过数据一致性检查，避免数据波动
     if (!accountStore.isTradingTime) {
@@ -612,18 +613,30 @@ function startConsistencyCheck() {
       if (res.data?.code === 0 && res.data?.data) {
         const { summary } = res.data.data
         
-        // 检查总资产和今日盈亏是否一致
-        if (summary && (summary.total_asset !== accountStore.totalAsset || summary.today_pnl !== accountStore.todayPnl)) {
-          console.log('数据不一致，刷新数据')
-          console.log('前端数据:', { totalAsset: accountStore.totalAsset, todayPnl: accountStore.todayPnl })
-          console.log('后端数据:', { totalAsset: summary.total_asset, todayPnl: summary.today_pnl })
-          initData()
+        if (summary) {
+          // 计算差异百分比，只有当差异超过一定阈值时才刷新
+          let assetDiffPercent = 0
+          if (accountStore.totalAsset !== 0) {
+            assetDiffPercent = Math.abs((summary.total_asset - accountStore.totalAsset) / accountStore.totalAsset)
+          }
+          
+          let pnlDiff = Math.abs(summary.today_pnl - accountStore.todayPnl)
+          
+          // 只有当差异超过 0.5% 或绝对盈亏差异超过 100 时才刷新
+          const isSignificantDiff = assetDiffPercent > 0.005 || pnlDiff > 100
+          
+          if (isSignificantDiff) {
+            console.log('数据存在显著差异，刷新数据')
+            console.log('前端数据:', { totalAsset: accountStore.totalAsset, todayPnl: accountStore.todayPnl })
+            console.log('后端数据:', { totalAsset: summary.total_asset, todayPnl: summary.today_pnl })
+            initData()
+          }
         }
       }
     } catch (error) {
       console.error('数据一致性检查失败:', error)
     }
-  }, 60000)
+  }, 300000)
 }
 
 function stopConsistencyCheck() {

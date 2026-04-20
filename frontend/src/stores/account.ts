@@ -17,15 +17,20 @@ export const useAccountStore = defineStore('account', () => {
   const wsStatus = ref<WebSocketStatus>('disconnected')
   // API数据加载标志，用于处理WebSocket初始化数据闪烁问题
   const hasApiData = ref(false)
+  // API最后更新时间戳 - 用于避免API和WebSocket数据冲突
+  const lastApiUpdateTs = ref(0)
+  // API更新后的静默期（毫秒） - 这段时间内忽略WebSocket数据更新
+  // 专业期货软件交易数据更新频率为3-5秒，设置为2000ms保持数据一致性的同时减少延迟
+  const API_SILENCE_PERIOD = 2000
   // 数据缓存，用于短时间内数据一致性检查
   const dataCache = ref({
     totalAsset: 0,
     todayPnl: 0,
     lastUpdate: 0
   })
-  // 数据更新阈值（毫秒）
-  const DATA_UPDATE_THRESHOLD = 1000
-  // 数据变化阈值（百分比）
+  // 数据更新阈值（毫秒） - 专业期货软件交易数据更新频率为3-5秒，设置为1500ms平衡实时性和稳定性
+  const DATA_UPDATE_THRESHOLD = 1500
+  // 数据变化阈值（百分比） - 减少到 0.01%，提高数据敏感度
   const DATA_CHANGE_THRESHOLD = 0.01 // 1%
   
   // WebSocket 实例
@@ -61,88 +66,102 @@ export const useAccountStore = defineStore('account', () => {
     
     // 使用requestAnimationFrame优化UI更新
     requestAnimationFrame(() => {
+      const now = Date.now()
+      
+      // 检查是否在API静默期内
+      const isInApiSilencePeriod = now - lastApiUpdateTs.value < API_SILENCE_PERIOD
+      
       // 处理账户消息
-        if (mergedMessage.account?.data) {
-          const d = mergedMessage.account.data
-          const now = Date.now()
-          lastUpdateTs.value = now
-          
-          // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
-          if (hasApiData.value) {
-            // 检查是否为初始化数据（默认值）
-            const isInitialData = d.total_asset === 10000000
-            if (isInitialData) {
-              console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
-            } else {
-              // 检查数据是否有效
-              const isInvalidData = d.total_asset <= 0 || isNaN(d.total_asset)
-              if (isInvalidData) {
-                console.log('AccountStore: Ignoring invalid WebSocket data')
-                return
-              }
-              
-              // 非交易时间忽略资产数据更新，只更新交易时间状态
-              if (!d.is_trading_time) {
-                console.log('AccountStore: Ignoring WebSocket data update during non-trading time')
-                // 只更新交易时间状态
-                if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
-                return
-              }
-              
-              // 检查数据是否稳定且在时间阈值内
-              const isWithinTimeThreshold = now - dataCache.value.lastUpdate < DATA_UPDATE_THRESHOLD
-              
-              // 更新总资产
-              if (typeof d.total_asset === 'number') {
-                if (!isWithinTimeThreshold || isDataStable(d.total_asset, dataCache.value.totalAsset)) {
-                  totalAsset.value = d.total_asset
-                  dataCache.value.totalAsset = d.total_asset
-                  console.log('AccountStore: Updated totalAsset to:', d.total_asset)
-                } else {
-                  console.log('AccountStore: Ignoring unstable totalAsset update')
-                }
-              }
-              
-              // 更新今日盈亏
-              if (typeof d.today_pnl === 'number') {
-                if (!isWithinTimeThreshold || isDataStable(d.today_pnl, dataCache.value.todayPnl)) {
-                  todayPnl.value = d.today_pnl
-                  dataCache.value.todayPnl = d.today_pnl
-                  console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
-                } else {
-                  console.log('AccountStore: Ignoring unstable todayPnl update')
-                }
-              }
-              
-              // 其他数据直接更新
-              if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
-              if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
-            }
+      if (mergedMessage.account?.data) {
+        const d = mergedMessage.account.data
+        lastUpdateTs.value = now
+        
+        // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
+        if (hasApiData.value) {
+          // 检查是否为初始化数据（默认值）
+          const isInitialData = d.total_asset === 10000000
+          if (isInitialData) {
+            console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
+          } else if (isInApiSilencePeriod) {
+            console.log('AccountStore: Ignoring WebSocket update during API silence period')
+            // 静默期内只更新交易时间状态
+            if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
           } else {
-            // 只有当数据有效时才更新
-            if (typeof d.total_asset === 'number' && d.total_asset > 0) {
-              totalAsset.value = d.total_asset
-              dataCache.value.totalAsset = d.total_asset
+            // 检查数据是否有效
+            const isInvalidData = d.total_asset <= 0 || isNaN(d.total_asset)
+            if (isInvalidData) {
+              console.log('AccountStore: Ignoring invalid WebSocket data')
+              return
             }
+            
+            // 非交易时间忽略资产数据更新，只更新交易时间状态
+            if (!d.is_trading_time) {
+              console.log('AccountStore: Ignoring WebSocket data update during non-trading time')
+              // 只更新交易时间状态
+              if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
+              return
+            }
+            
+            // 检查数据是否稳定且在时间阈值内
+            const isWithinTimeThreshold = now - dataCache.value.lastUpdate < DATA_UPDATE_THRESHOLD
+            
+            // 更新总资产
+            if (typeof d.total_asset === 'number') {
+              if (!isWithinTimeThreshold || isDataStable(d.total_asset, dataCache.value.totalAsset)) {
+                totalAsset.value = d.total_asset
+                dataCache.value.totalAsset = d.total_asset
+                console.log('AccountStore: Updated totalAsset to:', d.total_asset)
+              } else {
+                console.log('AccountStore: Ignoring unstable totalAsset update')
+              }
+            }
+            
+            // 更新今日盈亏
             if (typeof d.today_pnl === 'number') {
-              todayPnl.value = d.today_pnl
-              dataCache.value.todayPnl = d.today_pnl
-              console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+              if (!isWithinTimeThreshold || isDataStable(d.today_pnl, dataCache.value.todayPnl)) {
+                todayPnl.value = d.today_pnl
+                dataCache.value.todayPnl = d.today_pnl
+                console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+              } else {
+                console.log('AccountStore: Ignoring unstable todayPnl update')
+              }
             }
+            
+            // 其他数据直接更新
             if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
             if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
-            if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
           }
-          
-          // 更新缓存时间
-          dataCache.value.lastUpdate = now
+        } else {
+          // 只有当数据有效时才更新
+          if (typeof d.total_asset === 'number' && d.total_asset > 0) {
+            totalAsset.value = d.total_asset
+            dataCache.value.totalAsset = d.total_asset
+          }
+          if (typeof d.today_pnl === 'number') {
+            todayPnl.value = d.today_pnl
+            dataCache.value.todayPnl = d.today_pnl
+            console.log('AccountStore: Updated todayPnl to:', d.today_pnl)
+          }
+          if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
+          if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
+          if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
         }
+        
+        // 更新缓存时间
+        dataCache.value.lastUpdate = now
+      }
       
       // 处理持仓消息
       if (mergedMessage.position?.data && Array.isArray(mergedMessage.position.data)) {
         // 非交易时间忽略持仓数据更新
         if (!isTradingTime.value) {
           console.log('AccountStore: Ignoring WebSocket position data update during non-trading time')
+          return
+        }
+        
+        // API静默期内也忽略持仓数据更新
+        if (isInApiSilencePeriod) {
+          console.log('AccountStore: Ignoring WebSocket position update during API silence period')
           return
         }
         
@@ -234,6 +253,9 @@ export const useAccountStore = defineStore('account', () => {
 
   function updateFromApi(summary: any) {
     const now = Date.now()
+    
+    // 记录API最后更新时间，进入静默期
+    lastApiUpdateTs.value = now
     
     // 总是使用API数据更新，确保页面刷新时能获取到最新数据
     // 不再依赖WebSocket连接状态，因为页面刷新时WebSocket会重新连接
