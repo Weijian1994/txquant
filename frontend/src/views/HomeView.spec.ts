@@ -66,7 +66,7 @@ describe('HomeView', () => {
 
   it('shows asset information', async () => {
     vi.mocked(userApi.getDashboardData).mockResolvedValue({
-      data: { code: 0, data: { summary: { total_asset: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
+      data: { code: 0, data: { summary: { total_asset: 100000, static_balance: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
     } as any)
 
     const wrapper = mount(HomeView, {
@@ -80,7 +80,7 @@ describe('HomeView', () => {
 
   it('shows strategy control', async () => {
     vi.mocked(userApi.getDashboardData).mockResolvedValue({
-      data: { code: 0, data: { summary: { total_asset: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
+      data: { code: 0, data: { summary: { total_asset: 100000, static_balance: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
     } as any)
 
     const wrapper = mount(HomeView, {
@@ -96,7 +96,7 @@ describe('HomeView', () => {
       data: {
         code: 0,
         data: {
-          summary: { total_asset: 100000, today_pnl: 500 },
+          summary: { total_asset: 100000, static_balance: 100000, today_pnl: 500 },
           future: { mode: 'sim' },
           stock: null,
           strategies: { status: 'paused' },
@@ -116,7 +116,7 @@ describe('HomeView', () => {
 
   it('shows empty position message when no positions', async () => {
     vi.mocked(userApi.getDashboardData).mockResolvedValue({
-      data: { code: 0, data: { summary: { total_asset: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
+      data: { code: 0, data: { summary: { total_asset: 100000, static_balance: 100000, today_pnl: 500 }, future: { mode: 'sim' }, stock: null, strategies: { status: 'paused' }, positions: [] } },
     } as any)
 
     const wrapper = mount(HomeView, {

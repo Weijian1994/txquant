@@ -614,10 +614,12 @@ function startConsistencyCheck() {
         const { summary } = res.data.data
         
         if (summary) {
+          const backendAsset = typeof summary.static_balance === 'number' ? summary.static_balance : summary.total_asset
+
           // 计算差异百分比，只有当差异超过一定阈值时才刷新
           let assetDiffPercent = 0
-          if (accountStore.totalAsset !== 0) {
-            assetDiffPercent = Math.abs((summary.total_asset - accountStore.totalAsset) / accountStore.totalAsset)
+          if (accountStore.totalAsset !== 0 && typeof backendAsset === 'number') {
+            assetDiffPercent = Math.abs((backendAsset - accountStore.totalAsset) / accountStore.totalAsset)
           }
           
           let pnlDiff = Math.abs(summary.today_pnl - accountStore.todayPnl)
@@ -628,7 +630,7 @@ function startConsistencyCheck() {
           if (isSignificantDiff) {
             console.log('数据存在显著差异，刷新数据')
             console.log('前端数据:', { totalAsset: accountStore.totalAsset, todayPnl: accountStore.todayPnl })
-            console.log('后端数据:', { totalAsset: summary.total_asset, todayPnl: summary.today_pnl })
+            console.log('后端数据:', { totalAsset: backendAsset, todayPnl: summary.today_pnl })
             initData()
           }
         }

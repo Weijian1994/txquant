@@ -8,6 +8,7 @@ WebSocket V2：从 Redis 读取数据，支持并发广播
 """
 import json
 import asyncio
+import time
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from typing import Dict, List, Set, Optional
 import logging
@@ -15,7 +16,7 @@ import logging
 from app.core.security import decode_access_token
 from app.core.cache import cache
 from app.core.websocket_monitor import websocket_monitor
-from app.core.cache_utils import get_cache_key
+from app.core.cache_utils import get_cache_key, get_cache
 from app.api.account import get_account_summary
 from app.core.deps import get_db
 from app.models.user import User
@@ -43,6 +44,41 @@ MIN_TOTAL_CONNECTIONS = 50  # 总最小连接数
 # 全局更新任务
 _update_task: Optional[asyncio.Task] = None
 _last_zero_pnl_log: Dict[int, float] = {}
+_user_seq: Dict[int, int] = {}
+_last_good_account: Dict[int, dict] = {}
+
+
+def _next_seq(user_id: int) -> int:
+    _user_seq[user_id] = _user_seq.get(user_id, 0) + 1
+    return _user_seq[user_id]
+
+
+def _normalize_account_data(account_data: dict, is_trading_time: bool) -> dict | None:
+    try:
+        static_balance = float(account_data["static_balance"])
+        floating_pnl = float(account_data.get("floating_pnl", 0.0) or 0.0)
+        realized_pnl = float(account_data.get("realized_pnl", 0.0) or 0.0)
+        today_pnl = float(account_data.get("today_pnl", 0.0) or 0.0)
+        total_asset = float(account_data.get("total_asset", static_balance + floating_pnl))
+        risk_degree_sim = float(account_data.get("risk_degree_sim", 0.0) or 0.0)
+        risk_degree_real = float(account_data.get("risk_degree_real", 0.0) or 0.0)
+
+        if not (static_balance > 0):
+            return None
+    except Exception:
+        return None
+
+    return {
+        "total_asset": total_asset,
+        "today_pnl": today_pnl,
+        "static_balance": static_balance,
+        "realized_pnl": realized_pnl,
+        "floating_pnl": floating_pnl,
+        "risk_degree_sim": risk_degree_sim,
+        "risk_degree_real": risk_degree_real,
+        "is_trading_time": is_trading_time,
+        "stale": False,
+    }
 
 
 async def stop_periodic_data_update():
@@ -199,20 +235,12 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
     try:
         db = next(get_db())
         logger.debug(f"获取数据库连接: {db}")
+        account_data = None
         try:
             # 从数据库中查询实际的User对象
             user = db.query(User).filter(User.id == user_id).first()
             if not user:
                 logger.warning(f"用户 {user_id} 不存在")
-                # 如果用户不存在，使用默认值
-                account_data = {
-                    "total_asset": 100000.0,
-                    "today_pnl": 0.0,
-                    "static_balance": 100000.0,
-                    "realized_pnl": 0.0,
-                    "floating_pnl": 0.0,
-                    "is_trading_time": not TradingRules.is_market_closed()
-                }
             else:
                 logger.debug(f"获取到用户对象: {user.id}")
                 # 调用 get_account_summary 函数获取最新的账户数据
@@ -224,31 +252,18 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     logger.debug(f"从get_account_summary获取到完整账户数据: {account_data}")
                 else:
                     logger.warning(f"从get_account_summary获取账户数据失败，code: {getattr(response, 'code', '未知')}, data: {getattr(response, 'data', '未知')}")
-                    # 如果获取失败，使用默认值
-                    account_data = {
-                        "total_asset": 100000.0,
-                        "today_pnl": 0.0,
-                        "static_balance": 100000.0,
-                        "realized_pnl": 0.0,
-                        "floating_pnl": 0.0,
-                        "is_trading_time": not TradingRules.is_market_closed()
-                    }
         except Exception as e:
             logger.error(f"调用get_account_summary异常: {e}")
             import traceback
             logger.error(f"异常堆栈: {traceback.format_exc()}")
-            # 如果发生异常，使用默认值
-            account_data = {
-                "total_asset": 100000.0,
-                "today_pnl": 0.0,
-                "static_balance": 100000.0,
-                "realized_pnl": 0.0,
-                "floating_pnl": 0.0,
-                "is_trading_time": not TradingRules.is_market_closed()
-            }
         finally:
             if db:
                 db.close()
+
+        if not isinstance(account_data, dict):
+            cached_account = get_cache("account", user_id=user_id)
+            if isinstance(cached_account, dict):
+                account_data = cached_account
         
         positions_key = get_cache_key("positions", user_id=user_id)
         positions_data = cache.hgetall(positions_key)
@@ -623,25 +638,24 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         # 检查是否是交易时间
         is_trading_time = not TradingRules.is_market_closed()
         
-        # 直接使用get_account_summary返回的完整账户数据，确保与Dashboard完全一致
-        realtime_account_data = {
-            "total_asset": float(account_data.get("total_asset", 100000.0)),
-            "today_pnl": float(account_data.get("today_pnl", 0.0)),
-            "static_balance": float(account_data.get("static_balance", 100000.0)),
-            "realized_pnl": float(account_data.get("realized_pnl", 0.0)),
-            "floating_pnl": float(account_data.get("floating_pnl", 0.0)),
-            "risk_degree_sim": float(account_data.get("risk_degree_sim", 0.0)),
-            "risk_degree_real": float(account_data.get("risk_degree_real", 0.0)),
-            "is_trading_time": is_trading_time
-        }
+        realtime_account_data = _normalize_account_data(account_data, is_trading_time) if isinstance(account_data, dict) else None
+        if realtime_account_data is None:
+            last_good = _last_good_account.get(user_id)
+            if isinstance(last_good, dict):
+                realtime_account_data = {**last_good, "is_trading_time": is_trading_time, "stale": True}
+        else:
+            _last_good_account[user_id] = {k: realtime_account_data[k] for k in realtime_account_data.keys()}
         
-        logger.debug(f"WebSocket使用get_account_summary数据: {realtime_account_data}")
+        logger.debug(f"WebSocket realtime account data: {realtime_account_data}")
         
         return realtime_account_data, position_list
         
     except Exception as e:
         logger.error(f"获取用户数据失败: {e}")
-        return {"total_asset": 100000, "today_pnl": 0}, []
+        last_good = _last_good_account.get(user_id)
+        if isinstance(last_good, dict):
+            return {**last_good, "stale": True}, []
+        return None, []
 
 
 async def periodic_data_update():
@@ -681,10 +695,14 @@ async def periodic_data_update():
             async def update_user(user_id: int):
                 try:
                     account_data, position_data = await get_user_data_from_cache(user_id)
+                    seq = _next_seq(user_id)
+                    server_ts = time.time()
                     messages = [
-                        {"type": "account", "data": account_data},
-                        {"type": "position", "data": position_data}
+                        {"type": "position", "data": position_data, "seq": seq, "server_ts": server_ts}
                     ]
+                    if isinstance(account_data, dict):
+                        account_data = {**account_data, "seq": seq, "server_ts": server_ts}
+                        messages.insert(0, {"type": "account", "data": account_data})
                     await broadcast_to_user(user_id, messages)
                 except Exception as e:
                     logger.error(f"更新用户 {user_id} 数据失败: {e}")
@@ -763,8 +781,11 @@ async def websocket_endpoint(websocket: WebSocket):
     # 发送初始数据
     try:
         account_data, position_data = await get_user_data_from_cache(user_id)
-        await websocket.send_json({"type": "account", "data": account_data})
-        await websocket.send_json({"type": "position", "data": position_data})
+        seq = _next_seq(user_id)
+        server_ts = time.time()
+        if isinstance(account_data, dict):
+            await websocket.send_json({"type": "account", "data": {**account_data, "seq": seq, "server_ts": server_ts}})
+        await websocket.send_json({"type": "position", "data": position_data, "seq": seq, "server_ts": server_ts})
     except Exception as e:
         logger.error(f"发送初始数据失败: {e}")
     

@@ -28,13 +28,14 @@ export const useAccountStore = defineStore('account', () => {
     todayPnl: 0,
     lastUpdate: 0
   })
-  // 数据更新阈值（毫秒） - 专业期货软件交易数据更新频率为3-5秒，设置为1500ms平衡实时性和稳定性
-  const DATA_UPDATE_THRESHOLD = 1500
-  // 数据变化阈值（百分比） - 减少到 0.01%，提高数据敏感度
-  const DATA_CHANGE_THRESHOLD = 0.01 // 1%
+  // 数据更新阈值（毫秒） - 专业期货软件交易数据更新频率为3-5秒，设置为500ms提高实时性
+  const DATA_UPDATE_THRESHOLD = 500
+  // 数据变化阈值（百分比） - 设置为 0.001%，提高数据敏感度
+  const DATA_CHANGE_THRESHOLD = 0.001 // 0.1%
   
   // WebSocket 实例
   let wsInstance: ReturnType<typeof useWebSocket> | null = null
+  let lastWsAccountSeq = 0
   // 消息队列，用于批量处理
   let messageQueue: any[] = []
   // 防抖定时器
@@ -53,15 +54,27 @@ export const useAccountStore = defineStore('account', () => {
     return changePercent <= DATA_CHANGE_THRESHOLD
   }
 
+  function isFiniteNumber(v: unknown): v is number {
+    return typeof v === 'number' && Number.isFinite(v)
+  }
+
   // 批量处理消息
   function processMessageQueue() {
     if (messageQueue.length === 0) return
     
+    const getLastMessageByType = (type: string) => {
+      for (let i = messageQueue.length - 1; i >= 0; i--) {
+        const msg = messageQueue[i]
+        if (msg?.type === type) return msg
+      }
+      return undefined
+    }
+
     // 合并消息
     const mergedMessage = {
-      account: messageQueue.find(msg => msg?.type === 'account'),
-      position: messageQueue.find(msg => msg?.type === 'position'),
-      status: messageQueue.find(msg => msg?.type === 'status')
+      account: getLastMessageByType('account'),
+      position: getLastMessageByType('position'),
+      status: getLastMessageByType('status')
     }
     
     // 使用requestAnimationFrame优化UI更新
@@ -75,42 +88,42 @@ export const useAccountStore = defineStore('account', () => {
       if (mergedMessage.account?.data) {
         const d = mergedMessage.account.data
         lastUpdateTs.value = now
+
+        if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
+
+        if (isFiniteNumber(d?.seq)) {
+          if (d.seq <= lastWsAccountSeq) {
+            return
+          }
+          lastWsAccountSeq = d.seq
+        }
         
         // 如果API数据已加载，忽略WebSocket的初始化数据（默认值10,000,000）
         if (hasApiData.value) {
           // 检查是否为初始化数据（默认值）
-          const isInitialData = d.total_asset === 10000000
+          const isInitialData = d.static_balance === 10000000
           if (isInitialData) {
             console.log('AccountStore: Ignoring initial WebSocket data after API data loaded')
           } else if (isInApiSilencePeriod) {
             console.log('AccountStore: Ignoring WebSocket update during API silence period')
             // 静默期内只更新交易时间状态
-            if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
           } else {
             // 检查数据是否有效
-            const isInvalidData = d.total_asset <= 0 || isNaN(d.total_asset)
+            const isInvalidData = d.static_balance <= 0 || isNaN(d.static_balance)
             if (isInvalidData) {
               console.log('AccountStore: Ignoring invalid WebSocket data')
-              return
-            }
-            
-            // 非交易时间忽略资产数据更新，只更新交易时间状态
-            if (!d.is_trading_time) {
-              console.log('AccountStore: Ignoring WebSocket data update during non-trading time')
-              // 只更新交易时间状态
-              if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
               return
             }
             
             // 检查数据是否稳定且在时间阈值内
             const isWithinTimeThreshold = now - dataCache.value.lastUpdate < DATA_UPDATE_THRESHOLD
             
-            // 更新总资产
-            if (typeof d.total_asset === 'number') {
-              if (!isWithinTimeThreshold || isDataStable(d.total_asset, dataCache.value.totalAsset)) {
-                totalAsset.value = d.total_asset
-                dataCache.value.totalAsset = d.total_asset
-                console.log('AccountStore: Updated totalAsset to:', d.total_asset)
+            // 更新总资产 - 使用 static_balance
+            if (typeof d.static_balance === 'number') {
+              if (!isWithinTimeThreshold || isDataStable(d.static_balance, dataCache.value.totalAsset)) {
+                totalAsset.value = d.static_balance
+                dataCache.value.totalAsset = d.static_balance
+                console.log('AccountStore: Updated totalAsset to:', d.static_balance)
               } else {
                 console.log('AccountStore: Ignoring unstable totalAsset update')
               }
@@ -133,9 +146,9 @@ export const useAccountStore = defineStore('account', () => {
           }
         } else {
           // 只有当数据有效时才更新
-          if (typeof d.total_asset === 'number' && d.total_asset > 0) {
-            totalAsset.value = d.total_asset
-            dataCache.value.totalAsset = d.total_asset
+          if (typeof d.static_balance === 'number' && d.static_balance > 0) {
+            totalAsset.value = d.static_balance
+            dataCache.value.totalAsset = d.static_balance
           }
           if (typeof d.today_pnl === 'number') {
             todayPnl.value = d.today_pnl
@@ -144,7 +157,6 @@ export const useAccountStore = defineStore('account', () => {
           }
           if (typeof d.realized_pnl === 'number') realizedPnl.value = d.realized_pnl
           if (typeof d.floating_pnl === 'number') floatingPnl.value = d.floating_pnl
-          if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
         }
         
         // 更新缓存时间
@@ -259,9 +271,9 @@ export const useAccountStore = defineStore('account', () => {
     
     // 总是使用API数据更新，确保页面刷新时能获取到最新数据
     // 不再依赖WebSocket连接状态，因为页面刷新时WebSocket会重新连接
-    if (typeof summary.total_asset === 'number') {
-      totalAsset.value = summary.total_asset
-      dataCache.value.totalAsset = summary.total_asset
+    if (typeof summary.static_balance === 'number') {
+      totalAsset.value = summary.static_balance
+      dataCache.value.totalAsset = summary.static_balance
       console.log('AccountStore: Updated asset from API')
     }
     if (typeof summary.today_pnl === 'number') {
