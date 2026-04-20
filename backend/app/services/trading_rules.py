@@ -285,7 +285,7 @@ class TradingRules:
         规则：
         1. 周六、周日全天收盘
         2. 期货日盘交易时间：09:00-10:15, 10:30-11:30, 13:30-15:00
-        3. 期货夜盘：周一到周四 21:00-23:00，周五 21:00 延续到周六 02:30
+        3. 期货夜盘：周一到周四 21:00-次日2:30，周五 21:00 延续到周六 02:30
         4. 节假日暂不处理（需外部API或维护列表）
         """
         from datetime import datetime, time
@@ -294,15 +294,17 @@ class TradingRules:
         weekday = now.weekday()
         current_time = now.time()
 
-        # 周一到周四夜盘 21:00 开始
-        if weekday in [0, 1, 2, 3]:  # 周一到周四
-            if time(21, 0, 0) <= current_time <= time(23, 0, 0):
-                return False  # 夜盘进行中
-
         # 周五夜盘 21:00 开始（延续到周六02:30）
         if weekday == 4:  # 周五
             if current_time >= time(21, 0, 0):
                 return False  # 周五夜盘进行中
+            # 周五日盘交易时间
+            if time(9, 0, 0) <= current_time < time(10, 15, 0):
+                return False
+            if time(10, 30, 0) <= current_time <= time(11, 30, 0):
+                return False
+            if time(13, 30, 0) <= current_time <= time(15, 0, 0):
+                return False
             return True  # 周五白天收盘
 
         # 周六凌晨（周五夜盘延续）
@@ -315,13 +317,18 @@ class TradingRules:
         if weekday == 6:
             return True
 
-        # 期货日盘交易时间
-        if time(9, 0, 0) <= current_time < time(10, 15, 0):
-            return False
-        if time(10, 30, 0) <= current_time <= time(11, 30, 0):
-            return False
-        if time(13, 30, 0) <= current_time <= time(15, 0, 0):
-            return False
+        # 周一到周四
+        if weekday in [0, 1, 2, 3]:
+            # 夜盘交易时间 21:00-次日2:30
+            if current_time >= time(21, 0, 0) or current_time <= time(2, 30, 0):
+                return False  # 夜盘进行中
+            # 日盘交易时间
+            if time(9, 0, 0) <= current_time < time(10, 15, 0):
+                return False
+            if time(10, 30, 0) <= current_time <= time(11, 30, 0):
+                return False
+            if time(13, 30, 0) <= current_time <= time(15, 0, 0):
+                return False
 
         return True
 

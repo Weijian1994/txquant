@@ -390,23 +390,38 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 尝试从数据库获取已实现盈亏
     from app.models.account import Account
     account = db.query(Account).filter(Account.user_id == user.id).first()
+    db_today_pnl = 0.0
     if account:
         static_balance = account.static_balance or static_balance
         today_realized_pnl = account.realized_pnl or 0.0
-    
+        db_today_pnl = account.today_pnl or 0.0
+
     # 计算当日总盈亏 = 已实现盈亏 + 浮动盈亏
-    # 优先使用 TQSDK 的已实现盈亏，否则使用数据库中的已实现盈亏
-    effective_realized_pnl = tq_close_profit if tq_close_profit != 0 else today_realized_pnl
+    # 优先使用 TQSDK 的已实现盈亏
+    # 如果 TQSDK 数据不可用，且数据库中有 today_pnl，则用 today_pnl - total_floating_pnl_today 倒推
+    if tq_close_profit != 0:
+        effective_realized_pnl = tq_close_profit
+    elif db_today_pnl != 0:
+        # 从数据库的 today_pnl 倒推已实现盈亏
+        effective_realized_pnl = db_today_pnl - total_floating_pnl_today
+    else:
+        # 都没有的话，使用数据库中的 realized_pnl
+        effective_realized_pnl = today_realized_pnl
+    
+    # 确保已实现盈亏不会出现不合理的值
+    effective_realized_pnl = max(effective_realized_pnl, 0.0) if effective_realized_pnl > 0 else effective_realized_pnl
+    
+    # 计算当日总盈亏
     total_today_pnl = effective_realized_pnl + total_floating_pnl_today
     
     # 计算总资产
-    # 注意：TQSDK的balance/static_balance字段已经包含了浮动盈亏
-    # 所以 total_asset = static_balance，不需要再加浮动盈亏
-    total_asset = static_balance
+    # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
+    # 总资产 = 静态余额 + 浮动盈亏
+    total_asset = static_balance + total_floating_pnl_today
     
     data = {
-        "total_asset": total_asset,  # 总资产 = TQSDK的balance（已包含浮动盈亏）
-        "static_balance": static_balance,  # 静态余额 = TQSDK的balance
+        "total_asset": total_asset,  # 总资产 = 静态余额 + 浮动盈亏
+        "static_balance": static_balance,  # 静态余额 = TQSDK的balance（不包含浮动盈亏）
         "today_pnl": total_today_pnl,  # 今日总盈亏 = 已实现 + 浮动
         "realized_pnl": effective_realized_pnl,  # 平仓盈亏
         "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏（持仓盈亏）

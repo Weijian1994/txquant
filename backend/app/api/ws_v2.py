@@ -59,8 +59,8 @@ def _normalize_account_data(account_data: dict, is_trading_time: bool) -> dict |
         floating_pnl = float(account_data.get("floating_pnl", 0.0) or 0.0)
         realized_pnl = float(account_data.get("realized_pnl", 0.0) or 0.0)
         today_pnl = float(account_data.get("today_pnl", 0.0) or 0.0)
-        # 注意：TQSDK的balance/static_balance已包含浮动盈亏，所以total_asset = static_balance
-        total_asset = float(account_data.get("total_asset", static_balance))
+        # 总资产已经由account.py计算好：total_asset = static_balance + floating_pnl
+        total_asset = float(account_data.get("total_asset", static_balance + floating_pnl))
         risk_degree_sim = float(account_data.get("risk_degree_sim", 0.0) or 0.0)
         risk_degree_real = float(account_data.get("risk_degree_real", 0.0) or 0.0)
 

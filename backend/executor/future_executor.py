@@ -1804,7 +1804,10 @@ class FutureExecutor:
                     # 更新现有账户
                     db_account.total_asset = getattr(account, 'equity', db_account.total_asset)
                     db_account.static_balance = getattr(account, 'balance', db_account.static_balance)
-                    db_account.realized_pnl = getattr(account, 'close_profit', db_account.realized_pnl)
+                    # 只有当 TQSDK 的 close_profit 不为 0 时才更新，避免覆盖正确值
+                    tq_close_profit = getattr(account, 'close_profit', None)
+                    if tq_close_profit is not None and tq_close_profit != 0:
+                        db_account.realized_pnl = tq_close_profit
                     db_account.updated_at = datetime.now()
             
             # 提交数据库事务
