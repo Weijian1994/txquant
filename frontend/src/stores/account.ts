@@ -190,11 +190,11 @@ export const useAccountStore = defineStore('account', () => {
           return
         }
         
-        // API静默期内也忽略持仓数据更新
-        if (isInApiSilencePeriod) {
-          console.log('AccountStore: Ignoring WebSocket position update during API silence period')
-          return
-        }
+        // 持仓数据不受API静默期限制，因为价格更新很重要
+        // if (isInApiSilencePeriod) {
+        //   console.log('AccountStore: Ignoring WebSocket position update during API silence period')
+        //   return
+        // }
         
         // 如果API数据已加载，忽略WebSocket的初始化持仓数据（空数组）
         if (hasApiData.value) {
