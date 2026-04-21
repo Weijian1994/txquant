@@ -897,6 +897,8 @@ class PriceServiceV2:
             'p': 'DCE', 'c': 'DCE', 'cs': 'DCE', 'l': 'DCE',
             'v': 'DCE', 'pp': 'DCE', 'j': 'DCE', 'jm': 'DCE',
             'i': 'DCE', 'eg': 'DCE', 'eb': 'DCE',
+            'fg': 'CZCE', 'ta': 'CZCE', 'ma': 'CZCE', 'sr': 'CZCE',
+            'cf': 'CZCE', 'oi': 'CZCE', 'rm': 'CZCE', 'zc': 'CZCE',
         }
         
         import re
