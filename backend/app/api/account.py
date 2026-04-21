@@ -416,11 +416,24 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     
     # 计算总资产
     # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
-    # 总资产 = 静态余额 + 浮动盈亏
-    total_asset = static_balance + total_floating_pnl_today
+    # 实盘：直接使用static_balance（期货公司计算好的）
+    # 模拟盘：总资产 = 静态余额 + 浮动盈亏
+    is_real = False
+    if EXECUTOR_AVAILABLE and get_executor:
+        try:
+            executor = get_executor()
+            if executor and executor.connected:
+                is_real = not executor.is_sim  # 实盘时is_sim为False
+        except Exception:
+            pass
+    
+    if is_real:
+        total_asset = static_balance  # 实盘直接使用static_balance
+    else:
+        total_asset = static_balance + total_floating_pnl_today  # 模拟盘使用计算值
     
     data = {
-        "total_asset": total_asset,  # 总资产 = 静态余额 + 浮动盈亏
+        "total_asset": total_asset,  # 实盘=static_balance，模拟盘=static_balance+浮动盈亏
         "static_balance": static_balance,  # 静态余额 = TQSDK的balance（不包含浮动盈亏）
         "today_pnl": total_today_pnl,  # 今日总盈亏 = 已实现 + 浮动
         "realized_pnl": effective_realized_pnl,  # 平仓盈亏
