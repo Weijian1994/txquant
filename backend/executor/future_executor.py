@@ -477,7 +477,12 @@ class FutureExecutor:
                     multiplier = TradingRules.get_multiplier(symbol)
                     entry_price = open_price_long
                     current_price = last_price if last_price > 0 else entry_price
+                    # 计算原始浮动盈亏
                     unrealized_pnl = (current_price - entry_price) * pos_long * multiplier if (entry_price > 0 and current_price > 0) else 0.0
+                    # 计算开仓手续费
+                    open_fee = TradingRules.calculate_fee(symbol, pos_long, entry_price, is_open=True)
+                    # 浮动盈亏扣除开仓手续费
+                    unrealized_pnl = unrealized_pnl - open_fee
                     position_data = {
                         "symbol": symbol_code,
                         "direction": "long",
@@ -497,7 +502,12 @@ class FutureExecutor:
                     multiplier = TradingRules.get_multiplier(symbol)
                     entry_price = open_price_short
                     current_price = last_price if last_price > 0 else entry_price
+                    # 计算原始浮动盈亏
                     unrealized_pnl = (entry_price - current_price) * pos_short * multiplier if (entry_price > 0 and current_price > 0) else 0.0
+                    # 计算开仓手续费
+                    open_fee = TradingRules.calculate_fee(symbol, pos_short, entry_price, is_open=True)
+                    # 浮动盈亏扣除开仓手续费
+                    unrealized_pnl = unrealized_pnl - open_fee
                     position_data = {
                         "symbol": symbol_code,
                         "direction": "short",
