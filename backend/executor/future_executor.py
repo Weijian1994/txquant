@@ -1789,12 +1789,28 @@ class FutureExecutor:
             if account:
                 # 检查数据库中是否已有该账户
                 db_account = db.query(Account).filter(Account.user_id == user_id).first()
+                
+                # 获取TQSDK账户数据
+                static_balance_value = getattr(account, 'balance', 0.0) or 0.0
+                floating_pnl_value = getattr(account, 'float_profit', 0.0) or 0.0
+                
+                # 计算总资产
+                # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
+                # 实盘：直接使用static_balance（期货公司计算好的）
+                # 模拟盘：总资产 = 静态余额 + 浮动盈亏
+                if self.is_sim:
+                    # 模拟盘
+                    total_asset_value = static_balance_value + floating_pnl_value
+                else:
+                    # 实盘直接使用static_balance
+                    total_asset_value = static_balance_value
+                
                 if not db_account:
                     # 创建新账户
                     db_account = Account(
                         user_id=user_id,
-                        total_asset=getattr(account, 'equity', 100000),
-                        static_balance=getattr(account, 'balance', 100000),
+                        total_asset=total_asset_value,
+                        static_balance=static_balance_value,
                         realized_pnl=getattr(account, 'close_profit', 0),
                         created_at=datetime.now(),
                         updated_at=datetime.now()
@@ -1802,8 +1818,8 @@ class FutureExecutor:
                     db.add(db_account)
                 else:
                     # 更新现有账户
-                    db_account.total_asset = getattr(account, 'equity', db_account.total_asset)
-                    db_account.static_balance = getattr(account, 'balance', db_account.static_balance)
+                    db_account.total_asset = total_asset_value
+                    db_account.static_balance = static_balance_value
                     # 只有当 TQSDK 的 close_profit 不为 0 时才更新，避免覆盖正确值
                     tq_close_profit = getattr(account, 'close_profit', None)
                     if tq_close_profit is not None and tq_close_profit != 0:
