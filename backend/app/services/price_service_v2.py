@@ -803,10 +803,26 @@ class PriceServiceV2:
                 if account:
                     from app.config import settings
                     static_balance = account.static_balance or settings.default_initial_balance
+                    
+                    # 判断是实盘还是模拟盘
+                    is_real = False
+                    try:
+                        from executor.future_executor import get_executor
+                        executor = get_executor()
+                        if executor and executor.connected:
+                            is_real = not executor.is_sim  # 实盘时is_sim为False
+                    except Exception:
+                        pass
+                    
                     # 计算总资产
-                    # 注意：TQSDK的balance/static_balance不包含浮动盈亏
-                    # 总资产 = 静态余额 + 浮动盈亏
-                    total_asset = static_balance + floating_pnl
+                    # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
+                    # 实盘：直接使用static_balance（期货公司计算好的）
+                    # 模拟盘：总资产 = 静态余额 + 浮动盈亏
+                    if is_real:
+                        total_asset = static_balance  # 实盘直接使用static_balance
+                    else:
+                        total_asset = static_balance + floating_pnl  # 模拟盘使用计算值
+                    
                     realized_pnl = account.realized_pnl or 0.0
                     account.today_pnl = realized_pnl + floating_pnl
                     account.total_asset = total_asset
