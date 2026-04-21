@@ -575,32 +575,19 @@ class PriceServiceV2:
                         logger.debug(f"从数据库获取价格失败 {symbol}: {e}")
 
                 # 7. 写入缓存并发布更新
-                logger.debug(f"处理品种 {symbol} 的价格: {price}, 来源: {source}")
+                logger.info(f"处理品种 {symbol} 的价格: {price}, 来源: {source}")
                 if price == price and price > 0:
                     try:
-                        # 检查价格变化阈值，只有当价格变化超过0.001时才更新，提高价格更新敏感度
-                        try:
-                            from app.core.cache_utils import get_cache
-                            cached_price = get_cache("price", symbol=symbol)
-                            if cached_price and "price" in cached_price:
-                                old_price = cached_price["price"]
-                                if abs(price - old_price) < 0.001:
-                                    logger.debug(f"价格变化小于阈值，跳过更新: {symbol} (当前: {price}, 缓存: {old_price})")
-                                    processed_count += 1
-                                    continue
-                        except Exception as e:
-                            logger.warning(f"获取缓存价格失败 {symbol}: {e}")
-                        
                         price_data = {"price": price, "open": open_price, "timestamp": time.time(), "source": source, "symbol": symbol, "market_open": market_open}
                         # 使用统一的缓存工具设置价格缓存
                         result1 = set_cache("price", price_data, symbol=symbol)
-                        logger.debug(f"设置缓存 {symbol} 结果: {result1}")
+                        logger.info(f"设置缓存 {symbol} 结果: {result1}, 缓存键: data:price:{symbol}")
                         
                         # 同时存一份简洁代码的 Key，确保兼容性
                         symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
                         if symbol_code != symbol:
                             result2 = set_cache("price", price_data, symbol=symbol_code)
-                            logger.debug(f"设置缓存 {symbol_code} 结果: {result2}")
+                            logger.info(f"设置缓存 {symbol_code} 结果: {result2}, 缓存键: data:price:{symbol_code}")
                             
                         # 使依赖于价格的缓存失效
                         delete_cache_with_dependencies("price", symbol=symbol)
@@ -609,7 +596,7 @@ class PriceServiceV2:
                             
                         cache.publish("price:updates", price_data)
                         success_count += 1
-                        logger.debug(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
+                        logger.info(f"成功处理品种 {symbol} 的价格更新: {price} (来源: {source})")
                     except Exception as e:
                         logger.error(f"写入缓存或发布更新失败 {symbol}: {e}")
                 else:
@@ -735,20 +722,16 @@ class PriceServiceV2:
                     
                     net_unrealized_pnl = new_unrealized_pnl - (fee or 0.0)
                     
-                    # 只有当价格或盈亏发生变化时才更新
-                    if abs(price - current_price) > 0.01 or abs(net_unrealized_pnl - (unrealized_pnl or 0.0)) > 0.01:
-                        user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
-                        # 使用字典格式，便于SQLAlchemy批量执行
-                        position_updates.append({
-                            "price": price, 
-                            "unrealized_pnl": net_unrealized_pnl, 
-                            "updated_at": now_dt,
-                            "id": id
-                        })
-                        updated_count += 1
-                    else:
-                        # 价格未变化，使用原有盈亏
-                        user_pnl[user_id] = user_pnl.get(user_id, 0.0) + (unrealized_pnl or 0.0)
+                    # 每次都更新价格和盈亏，确保数据同步
+                    user_pnl[user_id] = user_pnl.get(user_id, 0.0) + net_unrealized_pnl
+                    # 使用字典格式，便于SQLAlchemy批量执行
+                    position_updates.append({
+                        "price": price, 
+                        "unrealized_pnl": net_unrealized_pnl, 
+                        "updated_at": now_dt,
+                        "id": id
+                    })
+                    updated_count += 1
                     
                     # 格式化时间，处理 datetime 或 str 类型
                     formatted_created_at = None

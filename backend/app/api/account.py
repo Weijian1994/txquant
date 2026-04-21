@@ -299,11 +299,11 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 # 获取实时行情和乘数
                 multiplier = TradingRules.get_multiplier(tq_symbol)
                 price_data = get_cache("price", symbol=symbol) or get_cache("price", symbol=tq_symbol)
-                # 获取当前价格
-                if hasattr(pos, 'last_price'):
+                # 优先从价格服务获取最新价格
+                current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else 0.0
+                # 如果没有价格数据，使用TQSDK的last_price作为后备
+                if not current_price and hasattr(pos, 'last_price'):
                     current_price = pos.last_price
-                else:
-                    current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else 0.0
                 
                 # 使用实际成交价格
                 if hasattr(pos, 'open_price_long'):
@@ -348,11 +348,11 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                 if 'fg' in tq_symbol.lower():
                     logger.info(f"FG609 乘数: {multiplier}, 交易量: {pos_short}")
                 price_data = get_cache("price", symbol=symbol) or get_cache("price", symbol=tq_symbol)
-                # 获取当前价格
-                if hasattr(pos, 'last_price'):
+                # 优先从价格服务获取最新价格
+                current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else 0.0
+                # 如果没有价格数据，使用TQSDK的last_price作为后备
+                if not current_price and hasattr(pos, 'last_price'):
                     current_price = pos.last_price
-                else:
-                    current_price = price_data.get("price") if price_data and isinstance(price_data, dict) else 0.0
                 
                 # 使用实际成交价格
                 if hasattr(pos, 'open_price_short'):

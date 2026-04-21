@@ -309,14 +309,13 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     direction = "long"
                     # 获取实时行情和乘数
                     multiplier = TradingRules.get_multiplier(tq_symbol)
-                    # 获取当前价格
-                    if hasattr(pos, 'last_price'):
+                    # 优先从价格服务获取最新价格
+                    price_key = get_cache_key("price", symbol=symbol)
+                    price_data = cache.get(price_key) or cache.get(get_cache_key("price", symbol=tq_symbol))
+                    current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else 0.0
+                    # 如果没有价格数据，使用TQSDK的last_price作为后备
+                    if not current_price and hasattr(pos, 'last_price'):
                         current_price = pos.last_price
-                    else:
-                        # 尝试从缓存获取价格
-                        price_key = get_cache_key("price", symbol=symbol)
-                        price_data = cache.get(price_key) or cache.get(get_cache_key("price", symbol=tq_symbol))
-                        current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else 0.0
                     
                     # 使用实际成交价格
                     if hasattr(pos, 'open_price_long'):
@@ -337,6 +336,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         
                         # 计算开仓手续费 (基于名义价值)
                         open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                        logger.info(f"计算{symbol}手续费: 手数={volume}, 价格={cost_f}, 手续费={open_fee}")
                         
                         # 计算盈亏
                         pnl = (current_f - cost_f) * volume * multiplier
@@ -374,14 +374,13 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     direction = "short"
                     # 获取实时行情和乘数
                     multiplier = TradingRules.get_multiplier(tq_symbol)
-                    # 获取当前价格
-                    if hasattr(pos, 'last_price'):
+                    # 优先从价格服务获取最新价格
+                    price_key = get_cache_key("price", symbol=symbol)
+                    price_data = cache.get(price_key) or cache.get(get_cache_key("price", symbol=tq_symbol))
+                    current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else 0.0
+                    # 如果没有价格数据，使用TQSDK的last_price作为后备
+                    if not current_price and hasattr(pos, 'last_price'):
                         current_price = pos.last_price
-                    else:
-                        # 尝试从缓存获取价格
-                        price_key = get_cache_key("price", symbol=symbol)
-                        price_data = cache.get(price_key) or cache.get(get_cache_key("price", symbol=tq_symbol))
-                        current_price = price_data.get("price") if (price_data and isinstance(price_data, dict)) else 0.0
                     
                     # 使用实际成交价格
                     if hasattr(pos, 'open_price_short'):
@@ -402,6 +401,7 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                         
                         # 计算开仓手续费 (基于名义价值)
                         open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                        logger.info(f"计算{symbol}手续费: 手数={volume}, 价格={cost_f}, 手续费={open_fee}")
                         
                         # 计算盈亏
                         pnl = (cost_f - current_f) * volume * multiplier

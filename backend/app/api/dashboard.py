@@ -14,6 +14,7 @@ from app.api.strategies import get_strategies
 from app.api.positions import get_positions
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+logger = logging.getLogger(__name__)
 
 @router.get("", response_model=ApiResponse)
 async def get_dashboard_data(
@@ -55,7 +56,9 @@ async def get_dashboard_data(
         summary_res, future_res, stock_res, strategies_res = results
         
         # 尝试从 Redis 缓存获取持仓数据
+        logger.info(f"获取用户 {user.id} 的持仓数据，Redis 缓存键: data:{user.id}:positions")
         positions_data = cache.hgetall(f"data:{user.id}:positions")
+        logger.info(f"从 Redis 获取到的持仓数据: {positions_data}")
         
         if positions_data:
             # 从 Redis 缓存获取持仓数据
@@ -71,6 +74,7 @@ async def get_dashboard_data(
             merged_map = {}
             
             for pos_id, pos_data in positions_data.items():
+                logger.info(f"处理持仓 {pos_id}: {pos_data}")
                 if isinstance(pos_data, dict):
                     symbol = pos_data.get("symbol", "")
                     entry_price = pos_data.get("entry_price", 0)
@@ -86,7 +90,11 @@ async def get_dashboard_data(
                     key = f"{symbol_code}_{direction}_{mode}"
                     
                     # 从PriceServiceV2获取最新价格，兼容多种格式
-                    current_price = price_service.get_price(symbol) or price_service.get_price(symbol_code) or pos_data.get("current_price")
+                    price1 = price_service.get_price(symbol)
+                    price2 = price_service.get_price(symbol_code)
+                    price3 = pos_data.get("current_price")
+                    current_price = price1 or price2 or price3
+                    logger.info(f"获取ag2608价格: symbol={symbol}, symbol_code={symbol_code}, price1={price1}, price2={price2}, price3={price3}, current_price={current_price}")
                     
                     # 判断资产类型
                     is_stock = False
@@ -225,7 +233,6 @@ async def get_dashboard_data(
         return ApiResponse(code=0, msg="success", data=dashboard_data)
     except Exception as e:
         import traceback
-        logger = logging.getLogger(__name__)
         logger.error(f"Dashboard data error: {e}")
         logger.error(traceback.format_exc())
         return ApiResponse(
