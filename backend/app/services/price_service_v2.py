@@ -148,6 +148,8 @@ class PriceServiceV2:
                     if self._tqapi:
                         logger.info("更新订阅品种")
                         self._update_subscriptions_sync()
+                        # 检查合约到期情况
+                        self._check_contract_expiry()
                         # 即使在休市期间，也调用 wait_update 以确保 TQSDK 内部状态同步
                         try:
                             logger.info("等待 TQSDK 更新")
@@ -191,6 +193,8 @@ class PriceServiceV2:
                 # 更新订阅品种
                 logger.info("更新订阅品种")
                 self._update_subscriptions_sync()
+                # 检查合约到期情况
+                self._check_contract_expiry()
                 
                 # 等待行情更新（阻塞模式）
                 try:
@@ -426,10 +430,34 @@ class PriceServiceV2:
                 positions = db.query(Position.symbol).all()
                 syms = [p.symbol for p in positions]
                 
-                # 如果没有持仓，只添加一个默认品种，减少资源占用
+                # 如果没有持仓，从策略配置获取品种
                 if not syms:
-                    syms = ["ag2608"]
-                    logger.info("无持仓，使用默认品种进行行情订阅")
+                    from app.models.strategy import Strategy
+                    strategy = db.query(Strategy).first()
+                    if strategy and strategy.config:
+                        config = strategy.config
+                        if isinstance(config, str):
+                            import json
+                            try:
+                                config = json.loads(config)
+                            except:
+                                config = {}
+                        if isinstance(config, dict):
+                            symbols_config = config.get("symbols", [])
+                            if symbols_config:
+                                # 从策略配置中提取品种代码
+                                configured_syms = []
+                                for s in symbols_config:
+                                    if isinstance(s, dict) and "code" in s:
+                                        configured_syms.append(s["code"])
+                                if configured_syms:
+                                    syms = configured_syms
+                                    logger.info(f"无持仓，使用策略配置的品种进行行情订阅: {syms}")
+                
+                # 如果仍然没有品种，使用一个默认品种
+                if not syms:
+                    syms = ["ag2612"]  # 使用更晚到期的合约
+                    logger.info("无持仓且无策略配置，使用默认品种进行行情订阅")
                 
                 set_cache("position_symbols", syms)
                 return set(syms)
@@ -438,12 +466,13 @@ class PriceServiceV2:
         except Exception as e:
             logger.error(f"获取订阅品种失败: {e}")
             # 异常时只返回一个默认品种，减少资源占用
-            return {"ag2608"}
+            return {"ag2612"}
 
     def _is_market_open(self) -> bool:
         """判断当前是否处于交易时间"""
         from datetime import datetime, time as Time
         now = datetime.now()
+        weekday = now.weekday()
         current_time = now.time()
         
         # 定义交易时间范围
@@ -454,14 +483,140 @@ class PriceServiceV2:
         night_start = Time(21, 0, 0)
         night_end = Time(2, 30, 0)
         
-        # 日盘时间判断
+        # 周六、周日全天休市（周五夜盘延续到周六02:30）
+        if weekday == 5:  # 周六
+            if current_time <= night_end:
+                return True  # 周五夜盘延续
+            return False  # 周六白天休市
+        if weekday == 6:  # 周日
+            return False
+        
+        # 周五交易时间（日盘 + 夜盘跨越午夜）
+        if weekday == 4:  # 周五
+            # 周五夜盘：21:00-次日02:30
+            if current_time >= night_start or current_time <= night_end:
+                return True
+            # 周五日盘
+            if (day_start1 <= current_time <= day_end1) or (day_start2 <= current_time <= day_end2):
+                return True
+            return False
+        
+        # 周一到周四
+        # 日盘时间
         if (day_start1 <= current_time <= day_end1) or (day_start2 <= current_time <= day_end2):
             return True
-        # 夜盘时间判断（跨越午夜）
-        elif night_start <= current_time or current_time <= night_end:
+        # 夜盘时间（跨越午夜）
+        if current_time >= night_start or current_time <= night_end:
             return True
         
         return False
+    
+    def _parse_contract_expiry(self, symbol: str) -> datetime:
+        """解析合约到期日期
+        
+        Args:
+            symbol: 合约代码，如 ag2608
+            
+        Returns:
+            datetime: 到期日期
+        """
+        import re
+        from datetime import datetime
+        
+        # 提取合约月份，格式为 YYMM
+        match = re.search(r'\d{4}$', symbol)
+        if not match:
+            # 如果无法解析，返回一个未来的日期
+            return datetime(datetime.now().year + 2, 12, 31)
+        
+        expiry_str = match.group(0)
+        year = 2000 + int(expiry_str[:2])  # 26 -> 2026
+        month = int(expiry_str[2:])  # 08 -> 8
+        
+        # 假设合约在月份的最后一个交易日到期
+        # 这里简化处理，使用月份的最后一天
+        from calendar import monthrange
+        last_day = monthrange(year, month)[1]
+        
+        return datetime(year, month, last_day)
+    
+    def _is_contract_expiring_soon(self, symbol: str, days_threshold: int = 30) -> bool:
+        """检测合约是否即将到期
+        
+        Args:
+            symbol: 合约代码
+            days_threshold: 到期阈值（天数）
+            
+        Returns:
+            bool: 是否即将到期
+        """
+        from datetime import datetime, timedelta
+        
+        try:
+            expiry_date = self._parse_contract_expiry(symbol)
+            current_date = datetime.now()
+            days_until_expiry = (expiry_date - current_date).days
+            
+            return days_until_expiry <= days_threshold
+        except Exception as e:
+            logger.error(f"检测合约到期失败 {symbol}: {e}")
+            return False
+    
+    def _get_next_contract(self, symbol: str) -> str:
+        """获取下一个合约
+        
+        Args:
+            symbol: 当前合约代码
+            
+        Returns:
+            str: 下一个合约代码
+        """
+        import re
+        
+        # 提取合约基础代码和到期月份
+        match = re.search(r'([a-zA-Z]+)(\d{4})$', symbol)
+        if not match:
+            return symbol
+        
+        base_code = match.group(1)
+        expiry_str = match.group(2)
+        year = int(expiry_str[:2])
+        month = int(expiry_str[2:])
+        
+        # 计算下一个月份
+        month += 1
+        if month > 12:
+            month = 1
+            year += 1
+        
+        # 生成新的合约代码
+        new_expiry = f"{year:02d}{month:02d}"
+        return f"{base_code}{new_expiry}"
+    
+    def _check_contract_expiry(self):
+        """检查所有订阅合约的到期情况"""
+        try:
+            expiring_symbols = []
+            for symbol in self._subscribed_symbols:
+                if self._is_contract_expiring_soon(symbol):
+                    expiring_symbols.append(symbol)
+            
+            for symbol in expiring_symbols:
+                logger.warning(f"合约即将到期: {symbol}")
+                # 自动切换到下一个合约
+                new_symbol = self._get_next_contract(symbol)
+                logger.info(f"自动切换合约: {symbol} -> {new_symbol}")
+                
+                # 移除旧合约，添加新合约
+                self.remove_subscription(symbol)
+                self.add_subscription(new_symbol)
+                
+                # 更新缓存
+                from app.core.cache_utils import set_cache
+                current_symbols = list(self._subscribed_symbols)
+                set_cache("position_symbols", current_symbols)
+        except Exception as e:
+            logger.error(f"检查合约到期失败: {e}")
     
     def _process_price_updates_sync(self):
         """同步版处理价格更新"""

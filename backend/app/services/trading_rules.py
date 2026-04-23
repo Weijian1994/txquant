@@ -15,6 +15,70 @@ class TradingRules:
     DEFAULT_MARGIN_RATE = 0.15  # 默认保证金率 15%
     DEFAULT_MULTIPLIER = 10  # 默认乘数 10
 
+    # 夜盘交易时间配置（基于2026年各交易所标准）
+    # 格式: (夜盘开始时间, 夜盘结束时间) - 时间以小时为单位
+    # 结束时间 > 开始时间 表示跨午夜
+    NIGHT_TRADING_HOURS = {
+        # 上期所品种 - 黄金、白银夜盘到02:30
+        'au': (21, 2.5),  # 21:00 - 次日02:30
+        'ag': (21, 2.5),  # 21:00 - 次日02:30
+        
+        # 上期所品种 - 铜、铝、锌、镍、锡夜盘到01:00
+        'cu': (21, 1),    # 21:00 - 次日01:00
+        'al': (21, 1),    # 21:00 - 次日01:00
+        'zn': (21, 1),    # 21:00 - 次日01:00
+        'ni': (21, 1),    # 21:00 - 次日01:00
+        'sn': (21, 1),    # 21:00 - 次日01:00
+        'pb': (21, 1),    # 21:00 - 次日01:00
+        
+        # 上期所品种 - 螺纹钢、热轧卷板夜盘到23:00
+        'rb': (21, 23),   # 21:00 - 23:00
+        'hc': (21, 23),   # 21:00 - 23:00
+        
+        # 能源中心品种 - 20号胶、低硫燃料油、国际铜夜盘到23:00
+        'sc': (20.92, 23),  # 20:55 - 23:00 (20.92 = 20+55/60)
+        'lu': (20.92, 23),  # 20:55 - 23:00
+        'bc': (20.92, 23),  # 20:55 - 23:00
+        
+        # 大商所品种 - 大部分品种夜盘到23:00
+        'i': (21, 23),    # 铁矿石 21:00 - 23:00
+        'm': (21, 23),    # 豆粕 21:00 - 23:00
+        'y': (21, 23),    # 豆油 21:00 - 23:00
+        'p': (21, 23),    # 棕榈油 21:00 - 23:00
+        'c': (21, 23),    # 玉米 21:00 - 23:00
+        'a': (21, 23),    # 大豆 21:00 - 23:00
+        'b': (21, 23),    # 豆二 21:00 - 23:00
+        'l': (21, 23),    # 塑料 21:00 - 23:00
+        'v': (21, 23),    # PVC 21:00 - 23:00
+        'pp': (21, 23),   # PP 21:00 - 23:00
+        'eg': (21, 23),   # 乙二醇 21:00 - 23:00
+        'jm': (21, 23),   # 焦煤 21:00 - 23:00
+        'j': (21, 23),    # 焦炭 21:00 - 23:00
+        
+        # 郑商所品种 - 大部分品种夜盘到23:00
+        'TA': (21, 23),   # PTA 21:00 - 23:00
+        'MA': (21, 23),   # 甲醇 21:00 - 23:00
+        'RM': (21, 23),   # 菜粕 21:00 - 23:00
+        'CF': (21, 23),   # 棉花 21:00 - 23:00
+        'SR': (21, 23),   # 白糖 21:00 - 23:00
+        'OI': (21, 23),   # 菜油 21:00 - 23:00
+        'FG': (21, 23),   # 玻璃 21:00 - 23:00
+        'SA': (21, 23),   # 纯碱 21:00 - 23:00
+        'RM': (21, 23),   # 菜粕 21:00 - 23:00
+        
+        # 中金所品种 - 股指期货无夜盘
+        'IF': None,       # 无夜盘
+        'IC': None,       # 无夜盘
+        'IH': None,       # 无夜盘
+        'IM': None,       # 无夜盘
+        'T': None,        # 无夜盘
+        'TF': None,       # 无夜盘
+        'TS': None,       # 无夜盘
+    }
+    
+    # 通用夜盘时间（日盘统一的品种）
+    DEFAULT_NIGHT_HOURS = (21, 23)  # 默认21:00-23:00
+
     # 股票交易费率 (以国金证券 2026 示例)
     STOCK_CONFIG = {
         'commission_rate': 0.0001,  # 券商全佣 (万1，含规费)
@@ -331,7 +395,61 @@ class TradingRules:
         return cls.get_rules(clean_symbol)['multiplier']
 
     @classmethod
-    def is_market_closed(cls) -> bool:
+    def get_night_trading_hours(cls, symbol: str = None) -> tuple:
+        """获取品种的夜盘交易时间配置
+        
+        Args:
+            symbol: 品种代码，如 'ag', 'cu', 'rb' 等
+            
+        Returns:
+            tuple: (夜盘开始小时, 夜盘结束小时) 或 None（无夜盘）
+        """
+        if symbol:
+            clean_symbol = symbol.split('.')[-1].lower() if '.' in symbol else symbol.lower()
+            prefix = clean_symbol[:2] if len(clean_symbol) >= 2 else clean_symbol
+            if prefix in cls.NIGHT_TRADING_HOURS:
+                return cls.NIGHT_TRADING_HOURS[prefix]
+        return cls.DEFAULT_NIGHT_HOURS
+
+    @classmethod
+    def is_night_time_for_symbol(cls, symbol: str) -> bool:
+        """判断当前是否处于指定品种的夜盘交易时间
+        
+        Args:
+            symbol: 品种代码，如 'ag', 'cu', 'rb' 等
+        """
+        from datetime import datetime
+        now = datetime.now()
+        weekday = now.weekday()
+        current_hour = now.hour + now.minute / 60.0
+        
+        # 周日全天不是夜盘
+        if weekday == 6:
+            return False
+        
+        # 周六只有02:30之前是夜盘延续
+        if weekday == 5:
+            if current_hour <= 2.5:
+                return True
+            return False
+        
+        night_hours = cls.get_night_trading_hours(symbol)
+        if night_hours is None:
+            return False
+        
+        start_hour, end_hour = night_hours
+        
+        if end_hour <= start_hour:
+            if current_hour >= start_hour or current_hour <= end_hour:
+                return True
+        else:
+            if start_hour <= current_hour <= end_hour:
+                return True
+        
+        return False
+
+    @classmethod
+    def is_market_closed(cls, symbol: str = None) -> bool:
         """判断当前是否处于收盘时间（针对中国期货市场优化）
 
         规则：
@@ -345,66 +463,85 @@ class TradingRules:
         now = datetime.now()
         weekday = now.weekday()
         current_time = now.time()
+        
+        # 记录调试信息
+        logger.debug(f"判断交易时间: 时间={now}, 星期={weekday}, 当前时间={current_time}")
 
         # 周五夜盘 21:00 开始（延续到周六02:30）
         if weekday == 4:  # 周五
-            if current_time >= time(21, 0, 0):
+            # 周五夜盘时间：21:00-次日2:30
+            if current_time >= time(21, 0, 0) or current_time <= time(2, 30, 0):
+                logger.debug("周五夜盘进行中")
                 return False  # 周五夜盘进行中
             # 周五日盘交易时间
             if time(9, 0, 0) <= current_time < time(10, 15, 0):
+                logger.debug("周五日盘进行中")
                 return False
             if time(10, 30, 0) <= current_time <= time(11, 30, 0):
+                logger.debug("周五日盘进行中")
                 return False
             if time(13, 30, 0) <= current_time <= time(15, 0, 0):
+                logger.debug("周五日盘进行中")
                 return False
+            logger.debug("周五非交易时间")
             return True  # 周五白天收盘
 
         # 周六凌晨（周五夜盘延续）
         if weekday == 5:  # 周六
             if current_time <= time(2, 30, 0):
+                logger.debug("周五夜盘延续中")
                 return False  # 周五夜盘还没结束
+            logger.debug("周六非交易时间")
             return True  # 周六白天收盘
 
         # 周日全天收盘
         if weekday == 6:
+            logger.debug("周日非交易时间")
             return True
 
         # 周一到周四
         if weekday in [0, 1, 2, 3]:
-            # 夜盘交易时间 21:00-次日2:30
-            if current_time >= time(21, 0, 0) or current_time <= time(2, 30, 0):
-                return False  # 夜盘进行中
-            # 日盘交易时间
+            # 日盘交易时间（所有品种统一）
             if time(9, 0, 0) <= current_time < time(10, 15, 0):
+                logger.debug("周一到周四日盘进行中")
                 return False
             if time(10, 30, 0) <= current_time <= time(11, 30, 0):
+                logger.debug("周一到周四日盘进行中")
                 return False
             if time(13, 30, 0) <= current_time <= time(15, 0, 0):
+                logger.debug("周一到周四日盘进行中")
+                return False
+            
+            # 夜盘交易时间（按品种判断）
+            if cls.is_night_time_for_symbol(symbol):
+                logger.debug(f"周一到周四{symbol}夜盘进行中")
                 return False
 
+        logger.debug("非交易时间")
         return True
 
     @classmethod
-    def is_trading_time(cls, symbol: str) -> bool:
+    def is_trading_time(cls, symbol: str = None) -> bool:
         """判断是否处于交易时间
 
         标准中国期货交易时间:
         - 日盘: 09:00 - 10:15, 10:30 - 11:30, 13:30 - 15:00
-        - 夜盘: 周五 21:00 延续到周六 02:30
+        - 夜盘: 不同品种时间不同
         """
         from datetime import datetime, time
         now = datetime.now()
         current_time = now.time()
         weekday = now.weekday()
 
-        # 周五交易时间（日盘 + 夜盘）
+        # 周五交易时间（日盘 + 夜盘，跨越午夜）
         if weekday == 4:  # 周五
+            # 周五夜盘时间：21:00-次日02:30
+            if current_time >= time(21, 0, 0) or current_time <= time(2, 30, 0):
+                return True
             # 周五日盘交易时间
             if time(9, 0) <= current_time < time(10, 15): return True  # 09:00 - 10:15
             if time(10, 30) <= current_time <= time(11, 30): return True  # 10:30 - 11:30
             if time(13, 30) <= current_time <= time(15, 0): return True  # 13:30 - 15:00
-            # 周五夜盘 21:00 开始
-            if current_time >= time(21, 0, 0): return True
             return False
 
         # 周六凌晨（周五夜盘延续）
@@ -417,38 +554,50 @@ class TradingRules:
         if weekday == 6:  # 周日
             return False
 
-        # 周一到周四日盘交易时间
+        # 周一到周四
+        # 日盘交易时间（所有品种统一）
         if time(9, 0) <= current_time < time(10, 15): return True  # 09:00 - 10:15
         if time(10, 30) <= current_time <= time(11, 30): return True  # 10:30 - 11:30
         if time(13, 30) <= current_time <= time(15, 0): return True  # 13:30 - 15:00
+        
+        # 夜盘交易时间（按品种判断）
+        if cls.is_night_time_for_symbol(symbol):
+            return True
 
         return False
     
     @classmethod
-    def is_night_trading(cls) -> bool:
+    def is_night_trading(cls, symbol: str = None) -> bool:
         """判断是否处于夜盘交易时间
 
         中国期货夜盘交易时间:
-        - 周五 21:00 开始，延续到周六 02:30
+        - 周五夜盘：21:00开盘，各品种按不同时间收盘
+        - 周一到周四：各品种按配置的时间收盘
         """
         from datetime import datetime, time
         now = datetime.now()
         current_time = now.time()
         weekday = now.weekday()
 
-        # 周五夜盘 21:00 开始
+        # 周五夜盘：21:00开盘，各品种按不同时间收盘
         if weekday == 4:  # 周五
+            # 周五21:00开盘
             if current_time >= time(21, 0, 0):
-                return True
+                # 周五各品种夜盘收盘时间不同，按品种判断
+                return cls.is_night_time_for_symbol(symbol)
             return False
 
-        # 周六凌晨（周五夜盘延续）
+        # 周六凌晨（周五夜盘延续到02:30）
         if weekday == 5:  # 周六
             if current_time <= time(2, 30, 0):
                 return True  # 周五夜盘还没结束
             return False  # 周六白天
 
-        # 其他时间无夜盘
+        # 周一到周四夜盘交易时间（按品种判断）
+        if weekday in [0, 1, 2, 3]:
+            return cls.is_night_time_for_symbol(symbol)
+
+        # 周日无夜盘
         return False
     
     @classmethod

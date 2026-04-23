@@ -183,51 +183,51 @@ export const useAccountStore = defineStore('account', () => {
       }
       
       // 处理持仓消息
-      if (mergedMessage.position?.data && Array.isArray(mergedMessage.position.data)) {
-        // 非交易时间忽略持仓数据更新
-        if (!isTradingTime.value) {
-          console.log('AccountStore: Ignoring WebSocket position data update during non-trading time')
-          return
-        }
-        
-        // 持仓数据不受API静默期限制，因为价格更新很重要
-        // if (isInApiSilencePeriod) {
-        //   console.log('AccountStore: Ignoring WebSocket position update during API silence period')
-        //   return
-        // }
-        
-        // 如果API数据已加载，忽略WebSocket的初始化持仓数据（空数组）
-        if (hasApiData.value) {
-          // 检查是否为初始化数据（空数组）
-          const isInitialData = mergedMessage.position.data.length === 0
-          if (isInitialData) {
-            console.log('AccountStore: Ignoring initial WebSocket position data after API data loaded')
-          } else {
-            // 当API数据已加载时，保留API数据中的delivery_info字段
-            // 避免WebSocket数据覆盖导致交割月提示闪烁
-            const updatedPositions = mergedMessage.position.data.map((wsPos: any) => {
-              // 查找对应API数据中的持仓
-              const apiPos = positions.value.find((p: any) => 
-                p.symbol === wsPos.symbol && p.direction === wsPos.direction
-              )
-              
-              // 如果找到对应API数据，保留其delivery_info字段
-              if (apiPos && apiPos.delivery_info) {
-                return {
-                  ...wsPos,
-                  delivery_info: apiPos.delivery_info
-                }
-              }
-              return wsPos
-            })
+        if (mergedMessage.position?.data && Array.isArray(mergedMessage.position.data)) {
+            // 非交易时间也更新持仓数据，因为夜盘也需要更新
+            // if (!isTradingTime.value) {
+            //   console.log('AccountStore: Ignoring WebSocket position data update during non-trading time')
+            //   return
+            // }
             
-            positions.value = updatedPositions
-          }
-        } else {
-          // API数据未加载时，直接更新
-          positions.value = mergedMessage.position.data
+            // 持仓数据不受API静默期限制，因为价格更新很重要
+            // if (isInApiSilencePeriod) {
+            //   console.log('AccountStore: Ignoring WebSocket position update during API silence period')
+            //   return
+            // }
+            
+            // 如果API数据已加载，忽略WebSocket的初始化持仓数据（空数组）
+            if (hasApiData.value) {
+                // 检查是否为初始化数据（空数组）
+                const isInitialData = mergedMessage.position.data.length === 0
+                if (isInitialData) {
+                    console.log('AccountStore: Ignoring initial WebSocket position data after API data loaded')
+                } else {
+                    // 当API数据已加载时，保留API数据中的delivery_info字段
+                    // 避免WebSocket数据覆盖导致交割月提示闪烁
+                    const updatedPositions = mergedMessage.position.data.map((wsPos: any) => {
+                        // 查找对应API数据中的持仓
+                        const apiPos = positions.value.find((p: any) => 
+                            p.symbol === wsPos.symbol && p.direction === wsPos.direction
+                        )
+                        
+                        // 如果找到对应API数据，保留其delivery_info字段
+                        if (apiPos && apiPos.delivery_info) {
+                            return {
+                                ...wsPos,
+                                delivery_info: apiPos.delivery_info
+                            }
+                        }
+                        return wsPos
+                    })
+                    
+                    positions.value = updatedPositions
+                }
+            } else {
+                // API数据未加载时，直接更新
+                positions.value = mergedMessage.position.data
+            }
         }
-      }
     })
     
     // 清空消息队列
