@@ -134,10 +134,18 @@ def delete_cache_with_dependencies(key_type: str, **kwargs) -> bool:
     
     Returns:
         是否删除成功
+    
+    注意：
+    - 当 key_type 为 'price' 时，不删除价格缓存本身（因为可能是刚设置的）
+    - 但仍然会删除依赖于价格缓存的其他缓存
     """
     try:
-        # 删除当前缓存
-        delete_cache(key_type, **kwargs)
+        # 判断是否需要删除当前缓存
+        # 当更新价格缓存时，不删除价格缓存本身，避免删除刚刚设置的价格缓存
+        should_delete_current = key_type != "price"
+        
+        if should_delete_current:
+            delete_cache(key_type, **kwargs)
         
         # 删除依赖于当前缓存的其他缓存
         for dependent_key, dependencies in CACHE_DEPENDENCIES.items():

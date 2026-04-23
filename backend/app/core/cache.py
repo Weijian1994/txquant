@@ -304,7 +304,34 @@ class RedisCache:
         return deleted
     
     def clear_pattern(self, pattern: str) -> bool:
-        """清除匹配模式的所有缓存"""
+        """清除匹配模式的所有缓存
+        
+        Args:
+            pattern: 缓存键的模式，支持通配符*和?
+        
+        Returns:
+            是否成功清除缓存
+        
+        安全措施：
+        1. 验证pattern不能为空
+        2. 限制单次删除的最大键数量，防止误删大量缓存
+        3. 限制pattern中通配符的数量，防止过度匹配
+        """
+        # 验证pattern不能为空
+        if not pattern or not pattern.strip():
+            logger.warning("Attempted to clear cache with empty pattern")
+            return False
+        
+        # 限制通配符数量，最多允许3个通配符（防止过度匹配）
+        import re
+        wildcard_count = len(re.findall(r'[*?]', pattern))
+        if wildcard_count > 3:
+            logger.warning(f"Pattern {pattern} has too many wildcards ({wildcard_count}), refused to execute")
+            return False
+        
+        # 限制删除数量
+        MAX_DELETE_COUNT = 1000
+        
         if not self._initialized:
             self.init()
             
@@ -314,6 +341,10 @@ class RedisCache:
             try:
                 keys = self.redis.keys(pattern)
                 if keys:
+                    # 限制删除数量
+                    if len(keys) > MAX_DELETE_COUNT:
+                        logger.warning(f"Pattern {pattern} matches {len(keys)} keys, limiting to {MAX_DELETE_COUNT}")
+                        keys = keys[:MAX_DELETE_COUNT]
                     self.redis.delete(*keys)
                 cleared = True
             except Exception as e:
@@ -326,6 +357,11 @@ class RedisCache:
             key for key in self._memory_cache.keys()
             if fnmatch.fnmatch(key, pattern)
         ]
+        # 限制删除数量
+        if len(keys_to_delete) > MAX_DELETE_COUNT:
+            logger.warning(f"Pattern {pattern} matches {len(keys_to_delete)} memory keys, limiting to {MAX_DELETE_COUNT}")
+            keys_to_delete = keys_to_delete[:MAX_DELETE_COUNT]
+        
         for key in keys_to_delete:
             del self._memory_cache[key]
             if key in self._memory_cache_expiry:

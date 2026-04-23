@@ -169,6 +169,39 @@ class SystemMonitor:
                     cache.set("monitor:memory_trend", memory_trend, expire=3600)
                 except Exception as e:
                     logger.debug(f"缓存系统指标失败: {e}")
+            
+            # 收集服务状态
+            try:
+                service_status = {
+                    "tqsdk": "unknown",
+                    "price_service": "unknown",
+                    "websocket_service": "unknown"
+                }
+                
+                # 检查TQSDK状态
+                tqsdk_status = cache.get("service:status:tqsdk")
+                if tqsdk_status:
+                    service_status["tqsdk"] = tqsdk_status
+                
+                # 检查价格服务状态
+                price_service_status = cache.get("service:status:price_service")
+                if price_service_status:
+                    service_status["price_service"] = price_service_status
+                
+                # 检查WebSocket服务状态
+                websocket_status = cache.get("service:status:websocket")
+                if websocket_status:
+                    service_status["websocket_service"] = websocket_status
+                
+                self.metrics["service_status"] = service_status
+                
+                if cache:
+                    try:
+                        cache.set("monitor:service_status", service_status, expire=3600)
+                    except Exception as e:
+                        logger.debug(f"缓存服务状态失败: {e}")
+            except Exception as e:
+                logger.debug(f"收集服务状态失败: {e}")
         except Exception as e:
             logger.error(f"收集系统指标失败: {e}")
             # 确保metrics有默认值

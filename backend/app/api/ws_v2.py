@@ -28,8 +28,8 @@ router = APIRouter(tags=["websocket"])
 
 # 连接管理
 connections: Dict[int, Set[WebSocket]] = {}
-MAX_CONNECTIONS_PER_USER = 5  # 默认每用户最大连接数
-MAX_TOTAL_CONNECTIONS = 100  # 默认总最大连接数
+MAX_CONNECTIONS_PER_USER = 10  # 每用户最大连接数，从5增加到10
+MAX_TOTAL_CONNECTIONS = 200  # 总最大连接数，从100增加到200
 DATA_UPDATE_INTERVAL = 1.0  # 优化频率：每1秒更新一次，接近专业期货软件水平
 DATA_UPDATE_INTERVAL_AFTER_MARKET = 30  # 收盘后更新频率：30秒更新一次
 
@@ -40,6 +40,19 @@ MEMORY_LOAD_THRESHOLD = 85.0  # 内存负载阈值（百分比）
 # 动态连接数调整
 MIN_CONNECTIONS_PER_USER = 2  # 每用户最小连接数
 MIN_TOTAL_CONNECTIONS = 50  # 总最小连接数
+
+# 网络连接超时设置
+WEBSOCKET_TIMEOUT = 30.0  # WebSocket连接超时时间（秒）
+HEARTBEAT_INTERVAL = 10.0  # 心跳间隔（秒）
+MAX_HEARTBEAT_FAILURES = 3  # 最大心跳失败次数
+
+# 数据同步重试设置
+MAX_DATA_SYNC_RETRIES = 3  # 数据同步最大重试次数
+DATA_SYNC_RETRY_DELAY = 0.5  # 数据同步重试延迟（秒）
+
+# 并发处理设置
+MAX_CONCURRENT_DATA_FETCH = 50  # 最大并发数据获取数
+MAX_CONCURRENT_BROADCAST = 100  # 最大并发广播数
 
 # 全局更新任务
 _update_task: Optional[asyncio.Task] = None
@@ -177,20 +190,37 @@ async def broadcast_to_user(user_id: int, messages: List[dict]):
     if not user_connections:
         return
     
-    # 并发发送
+    # 并发发送，使用Semaphore限制并发数
     async def send_to_connection(ws: WebSocket):
         try:
+            # 检查连接状态
+            if ws.client_state != 1:  # 1 = CONNECTED
+                return ws
+            
+            # 发送消息，添加超时处理
             for message in messages:
-                await ws.send_json(message)
+                try:
+                    # 30秒超时
+                    await asyncio.wait_for(ws.send_json(message), timeout=30.0)
+                except asyncio.TimeoutError:
+                    logger.error(f"发送消息超时: {message}")
+                    return ws
         except Exception as e:
             logger.debug(f"发送消息失败: {e}")
             # 标记为待移除
             return ws
         return None
     
+    # 使用Semaphore限制并发数
+    broadcast_semaphore = asyncio.Semaphore(MAX_CONCURRENT_BROADCAST)
+    
+    async def limited_send(ws: WebSocket):
+        async with broadcast_semaphore:
+            return await send_to_connection(ws)
+    
     # 并发执行所有发送
     results = await asyncio.gather(
-        *[send_to_connection(ws) for ws in user_connections],
+        *[limited_send(ws) for ws in user_connections],
         return_exceptions=True
     )
     
@@ -692,7 +722,7 @@ async def periodic_data_update():
             # 获取所有连接的用户
             user_ids = list(connections.keys())
             
-            # 并发获取所有用户的数据
+            # 并发获取所有用户的数据，使用Semaphore限制并发数
             async def update_user(user_id: int):
                 try:
                     account_data, position_data = await get_user_data_from_cache(user_id)
@@ -708,9 +738,16 @@ async def periodic_data_update():
                 except Exception as e:
                     logger.error(f"更新用户 {user_id} 数据失败: {e}")
             
+            # 使用Semaphore限制并发数
+            data_fetch_semaphore = asyncio.Semaphore(MAX_CONCURRENT_DATA_FETCH)
+            
+            async def limited_update_user(user_id: int):
+                async with data_fetch_semaphore:
+                    await update_user(user_id)
+            
             # 并发更新所有用户
             await asyncio.gather(
-                *[update_user(uid) for uid in user_ids],
+                *[limited_update_user(uid) for uid in user_ids],
                 return_exceptions=True
             )
             

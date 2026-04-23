@@ -61,8 +61,8 @@ class TradingRules:
         'al': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 5, 'margin_rate': 0.12, 'tick_size': 5, 'slippage_ticks': 1},
         # 玉米 (m)：10吨/手，交易所1.2元/手
         'm': {'fee_type': 'fixed', 'fee': 1.2, 'fee_rate': 0.000001, 'close_today_fee': 1.2, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.10, 'tick_size': 1, 'slippage_ticks': 1},
-        # 豆粕 (m)：10吨/手，交易所1.5元/手
-        'm': {'fee_type': 'fixed', 'fee': 1.5, 'fee_rate': 0.000001, 'close_today_fee': 1.5, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.10, 'tick_size': 1, 'slippage_ticks': 1},
+        # 豆粕 (RM)：10吨/手，交易所1.5元/手
+        'RM': {'fee_type': 'fixed', 'fee': 1.5, 'fee_rate': 0.000001, 'close_today_fee': 1.5, 'close_today_fee_rate': 0.000001, 'multiplier': 10, 'margin_rate': 0.10, 'tick_size': 1, 'slippage_ticks': 1},
         # 棉花 (CF)：5吨/手，交易所4.3元/手（开仓，平仓免费）
         'CF': {'fee_type': 'fixed', 'fee': 4.3, 'fee_rate': 0.000001, 'close_today_fee': 0.0, 'close_today_fee_rate': 0.000001, 'multiplier': 5, 'margin_rate': 0.12, 'tick_size': 5, 'slippage_ticks': 1},
         # 白糖 (SR)：10吨/手，交易所3元/手
@@ -183,11 +183,12 @@ class TradingRules:
                 month_str = month_match.group(0)
                 # 根据合约月份返回不同的手续费率
                 if month_str in ['2605', '2607', '2608', '2609', '2610', '2611', '2701']:
-                    # 这些合约的手续费率为万分之一
+                    # 这些合约的手续费率为万分之0.5（交易所标准）
+                    # 期货公司加收部分在calculate_fee中单独计算
                     return {
                         'fee_type': 'percent', 
-                        'fee_rate': 0.0001, 
-                        'close_today_fee_rate': 0.0001, 
+                        'fee_rate': 0.00005,  # 交易所标准手续费率：万分之0.5
+                        'close_today_fee_rate': 0.00005, 
                         'multiplier': 15, 
                         'margin_rate': 0.12, 
                         'tick_size': 1, 
@@ -277,7 +278,7 @@ class TradingRules:
                 fee = rules.get('close_today_fee', fee) if rules.get('close_today_fee') is not None else fee
             fixed_fee = fee * volume
         
-        # 百分比手续费（包含交易所基础手续费和期货公司加收）
+        # 百分比手续费（包含交易所基础手续费）
         percent_fee = 0.0
         fee_rate = rules.get('fee_rate')
         if fee_rate:
@@ -285,8 +286,12 @@ class TradingRules:
                 fee_rate = rules.get('close_today_fee_rate', fee_rate) if rules.get('close_today_fee_rate') is not None else fee_rate
             percent_fee = notional * fee_rate
         
-        total_fee = fixed_fee + percent_fee
-        logger.info(f"计算手续费: symbol={symbol}, volume={volume}, price={price}, is_open={is_open}, is_today={is_today}, fixed_fee={fixed_fee}, percent_fee={percent_fee}, total_fee={total_fee}")
+        # 期货公司加收部分：成交额 × 万分之0.1（万分之0.01 = 0.000001）
+        broker_addon_rate = 0.000001  # 期货公司加收万分之0.1
+        broker_addon_fee = notional * broker_addon_rate if fee_rate else 0.0
+        
+        total_fee = fixed_fee + percent_fee + broker_addon_fee
+        logger.info(f"计算手续费: symbol={symbol}, volume={volume}, price={price}, is_open={is_open}, is_today={is_today}, fixed_fee={fixed_fee}, percent_fee={percent_fee}, broker_addon_fee={broker_addon_fee}, total_fee={total_fee}")
         return round(total_fee, 2)
 
     @classmethod

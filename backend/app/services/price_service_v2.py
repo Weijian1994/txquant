@@ -202,6 +202,15 @@ class PriceServiceV2:
                         self._process_price_updates_sync()
                 except Exception as e:
                     logger.error(f"TQSDK 等待更新失败: {e}")
+                    # 尝试重新连接 TQSDK
+                    logger.info("尝试重新连接 TQSDK...")
+                    try:
+                        if self._tqapi:
+                            self._tqapi.close()
+                        self._tqapi = None
+                        self._init_tqsdk_sync()
+                    except Exception as re_e:
+                        logger.error(f"TQSDK 重新连接失败: {re_e}")
                     time.sleep(1)
                 
                 # 执行数据一致性检查
@@ -417,9 +426,9 @@ class PriceServiceV2:
                 positions = db.query(Position.symbol).all()
                 syms = [p.symbol for p in positions]
                 
-                # 如果没有持仓，添加一些默认品种
+                # 如果没有持仓，只添加一个默认品种，减少资源占用
                 if not syms:
-                    syms = ["ag2608", "rb2605", "cu2608"]
+                    syms = ["ag2608"]
                     logger.info("无持仓，使用默认品种进行行情订阅")
                 
                 set_cache("position_symbols", syms)
@@ -428,8 +437,8 @@ class PriceServiceV2:
                 db.close()
         except Exception as e:
             logger.error(f"获取订阅品种失败: {e}")
-            # 异常时返回默认品种
-            return {"ag2608", "rb2605", "cu2608"}
+            # 异常时只返回一个默认品种，减少资源占用
+            return {"ag2608"}
 
     def _is_market_open(self) -> bool:
         """判断当前是否处于交易时间"""

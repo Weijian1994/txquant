@@ -91,10 +91,10 @@ export const useAccountStore = defineStore('account', () => {
 
         if (typeof d.is_trading_time === 'boolean') isTradingTime.value = d.is_trading_time
 
-        // 非交易时间忽略账户数据更新
+        // 非交易时间也需要更新数据，只是更新频率可以降低
         if (!d.is_trading_time) {
-          console.log('AccountStore: Ignoring WebSocket account data update during non-trading time')
-          return
+          console.log('AccountStore: Updating account data during non-trading time')
+          // 非交易时间仍然更新数据，只是记录日志
         }
 
         if (isFiniteNumber(d?.seq)) {

@@ -22,7 +22,8 @@ class DataConsistencyService:
     
     def __init__(self):
         self.last_check_time = 0
-        self.check_interval = 300  # 检查间隔（秒）
+        self.check_interval = 60  # 检查间隔（秒），从300秒改为60秒，提高数据同步的实时性
+        self.sync_retries = 3  # 同步重试次数
         
     def check_data_consistency(self):
         """检查数据一致性"""
@@ -65,14 +66,26 @@ class DataConsistencyService:
                         if 'current_price' in redis_position:
                             redis_price = redis_position['current_price']
                             db_price = position.current_price
-                            if redis_price != db_price:
+                            if abs(redis_price - db_price) > 0.01:  # 允许0.01的误差
                                 logger.warning(f"持仓价格不一致: ID={position.id}, Redis={redis_price}, DB={db_price}")
-                                # 尝试同步
-                                self._sync_position_price(position, redis_price)
+                                # 尝试同步，增加重试机制
+                                for retry in range(self.sync_retries):
+                                    try:
+                                        self._sync_position_price(position, redis_price)
+                                        break
+                                    except Exception as e:
+                                        logger.error(f"同步持仓价格失败 (重试 {retry+1}/{self.sync_retries}): {e}")
+                                        time.sleep(0.5)
                 else:
                     logger.warning(f"Redis中缺少持仓数据: ID={position.id}")
-                    # 尝试从数据库同步到Redis
-                    self._sync_position_to_redis(position)
+                    # 尝试从数据库同步到Redis，增加重试机制
+                    for retry in range(self.sync_retries):
+                        try:
+                            self._sync_position_to_redis(position)
+                            break
+                        except Exception as e:
+                            logger.error(f"同步持仓到Redis失败 (重试 {retry+1}/{self.sync_retries}): {e}")
+                            time.sleep(0.5)
         except Exception as e:
             logger.error(f"检查持仓数据一致性失败: {e}")
         finally:
@@ -98,12 +111,24 @@ class DataConsistencyService:
                             db_asset = account.total_asset
                             if abs(redis_asset - db_asset) > 0.01:  # 允许0.01的误差
                                 logger.warning(f"账户总资产不一致: UserID={account.user_id}, Redis={redis_asset}, DB={db_asset}")
-                                # 尝试同步
-                                self._sync_account_asset(account, redis_asset)
+                                # 尝试同步，增加重试机制
+                                for retry in range(self.sync_retries):
+                                    try:
+                                        self._sync_account_asset(account, redis_asset)
+                                        break
+                                    except Exception as e:
+                                        logger.error(f"同步账户资产失败 (重试 {retry+1}/{self.sync_retries}): {e}")
+                                        time.sleep(0.5)
                 else:
                     logger.warning(f"Redis中缺少账户数据: UserID={account.user_id}")
-                    # 尝试从数据库同步到Redis
-                    self._sync_account_to_redis(account)
+                    # 尝试从数据库同步到Redis，增加重试机制
+                    for retry in range(self.sync_retries):
+                        try:
+                            self._sync_account_to_redis(account)
+                            break
+                        except Exception as e:
+                            logger.error(f"同步账户到Redis失败 (重试 {retry+1}/{self.sync_retries}): {e}")
+                            time.sleep(0.5)
         except Exception as e:
             logger.error(f"检查账户数据一致性失败: {e}")
         finally:
@@ -135,8 +160,25 @@ class DataConsistencyService:
                         redis_price_value = redis_price["price"]
                         if abs(redis_price_value - db_price) > 0.01:  # 允许0.01的误差
                             logger.warning(f"价格数据不一致: Symbol={symbol}, Redis={redis_price_value}, DB={db_price}")
-                            # 尝试同步
-                            self._sync_price_to_db(symbol_code, redis_price_value)
+                            # 尝试同步，增加重试机制
+                            for retry in range(self.sync_retries):
+                                try:
+                                    self._sync_price_to_db(symbol_code, redis_price_value)
+                                    break
+                                except Exception as e:
+                                    logger.error(f"同步价格到数据库失败 (重试 {retry+1}/{self.sync_retries}): {e}")
+                                    time.sleep(0.5)
+                    else:
+                        # 数据库中没有该品种的价格数据，尝试从Redis同步
+                        logger.debug(f"数据库中缺少价格数据: Symbol={symbol}")
+                        symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                        for retry in range(self.sync_retries):
+                            try:
+                                self._sync_price_to_db(symbol_code, redis_price["price"])
+                                break
+                            except Exception as e:
+                                logger.error(f"同步价格到数据库失败 (重试 {retry+1}/{self.sync_retries}): {e}")
+                                time.sleep(0.5)
                 else:
                     logger.warning(f"Redis中缺少价格数据: Symbol={symbol}")
         except Exception as e:
