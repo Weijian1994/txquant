@@ -22,7 +22,7 @@ class DataConsistencyService:
     
     def __init__(self):
         self.last_check_time = 0
-        self.check_interval = 60  # 检查间隔（秒），从300秒改为60秒，提高数据同步的实时性
+        self.check_interval = 30  # 检查间隔（秒），从60秒改为30秒，提高数据同步的实时性
         self.sync_retries = 3  # 同步重试次数
         
     def check_data_consistency(self):
