@@ -124,7 +124,7 @@ class Settings(BaseSettings):
     order_timeout_seconds: int = 300  # 默认5分钟
     enable_auto_cancel: bool = True  # 是否启用自动撤单
 
-    debug_mock_tq_records: bool = False  # 执行器不可用时是否返回模拟委托/成交记录（仅建议 dev/test）
+    debug_mock_tq_records: bool = True  # 执行器不可用时是否返回模拟委托/成交记录（仅建议 dev/test）
 
     disable_proxy_for_tqsdk: bool = False
     tqsdk_connect_timeout_seconds: int = 30

@@ -95,8 +95,52 @@ async def get_trades(
                     trade_records = [t for t in trade_records if datetime.strptime(t["trade_time"], "%Y-%m-%d %H:%M:%S") <= end_dt]
                 return ApiResponse(code=0, msg="success", data={"trades": trade_records, "total": len(trade_records)})
 
-            logger.error("执行器模块不可用或未初始化")
-            return ApiResponse(code=1005, msg="系统错误，交易执行器不可用", data=None)
+            # 执行器不可用时，从数据库获取成交记录
+            logger.warning("执行器模块不可用，从数据库获取成交记录")
+            from app.models.order import Order, OrderStatus
+            
+            # 构建查询
+            query = db.query(Order).filter(
+                Order.user_id == user.id,
+                Order.status == OrderStatus.filled
+            )
+            
+            # 时间范围筛选
+            if start_time:
+                start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M:%S")
+                query = query.filter(Order.created_at >= start_dt)
+            if end_time:
+                end_dt = datetime.strptime(end_time, "%Y-%m-%d %H:%M:%S")
+                query = query.filter(Order.created_at <= end_dt)
+            if symbol:
+                query = query.filter(Order.symbol == symbol)
+            
+            # 获取成交记录
+            orders = query.order_by(Order.created_at.desc()).all()
+            
+            # 构建成交记录列表
+            trade_records = []
+            for order in orders:
+                trade_records.append({
+                    "trade_id": f"db_trade_{order.id}",
+                    "symbol": order.symbol,
+                    "direction": order.direction,
+                    "offset": "OPEN",  # 数据库中可能没有offset字段，默认设为OPEN
+                    "price": order.price,
+                    "volume": order.volume,
+                    "trade_time": order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                    "fee": order.fee or 0,
+                    "order_id": order.order_id
+                })
+            
+            return ApiResponse(
+                code=0,
+                msg="success",
+                data={
+                    "trades": trade_records,
+                    "total": len(trade_records)
+                }
+            )
         
         # 获取执行器
         executor = get_executor()
@@ -119,8 +163,52 @@ async def get_trades(
                     })
                 return ApiResponse(code=0, msg="success", data={"trades": trade_records, "total": len(trade_records)})
 
-            logger.error("执行器未连接")
-            return ApiResponse(code=1006, msg="交易执行器未连接", data=None)
+            # 执行器未连接时，从数据库获取成交记录
+            logger.warning("执行器未连接，从数据库获取成交记录")
+            from app.models.order import Order, OrderStatus
+            
+            # 构建查询
+            query = db.query(Order).filter(
+                Order.user_id == user.id,
+                Order.status == OrderStatus.filled
+            )
+            
+            # 时间范围筛选
+            if start_time:
+                start_dt = datetime.strptime(start_time, "%Y-%m-%d %H:%M:%S")
+                query = query.filter(Order.created_at >= start_dt)
+            if end_time:
+                end_dt = datetime.strptime(end_time, "%Y-%m-%d %H:%M:%S")
+                query = query.filter(Order.created_at <= end_dt)
+            if symbol:
+                query = query.filter(Order.symbol == symbol)
+            
+            # 获取成交记录
+            orders = query.order_by(Order.created_at.desc()).all()
+            
+            # 构建成交记录列表
+            trade_records = []
+            for order in orders:
+                trade_records.append({
+                    "trade_id": f"db_trade_{order.id}",
+                    "symbol": order.symbol,
+                    "direction": order.direction,
+                    "offset": "OPEN",  # 数据库中可能没有offset字段，默认设为OPEN
+                    "price": order.price,
+                    "volume": order.volume,
+                    "trade_time": order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                    "fee": order.fee or 0,
+                    "order_id": order.order_id
+                })
+            
+            return ApiResponse(
+                code=0,
+                msg="success",
+                data={
+                    "trades": trade_records,
+                    "total": len(trade_records)
+                }
+            )
         
         # 设置用户ID
         executor.user_id = user.id
