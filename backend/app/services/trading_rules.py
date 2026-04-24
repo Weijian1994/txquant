@@ -535,9 +535,12 @@ class TradingRules:
 
         # 周五交易时间（日盘 + 夜盘，跨越午夜）
         if weekday == 4:  # 周五
-            # 周五夜盘时间：21:00-次日02:30
-            if current_time >= time(21, 0, 0) or current_time <= time(2, 30, 0):
-                return True
+            # 周五凌晨00:00-02:30是周五夜盘的延续
+            if current_time <= time(2, 30, 0):
+                return cls.is_night_time_for_symbol(symbol)
+            # 周五晚上21:00之后开始夜盘
+            if current_time >= time(21, 0, 0):
+                return cls.is_night_time_for_symbol(symbol)
             # 周五日盘交易时间
             if time(9, 0) <= current_time < time(10, 15): return True  # 09:00 - 10:15
             if time(10, 30) <= current_time <= time(11, 30): return True  # 10:30 - 11:30
@@ -579,9 +582,12 @@ class TradingRules:
         current_time = now.time()
         weekday = now.weekday()
 
-        # 周五夜盘：21:00开盘，各品种按不同时间收盘
+        # 周五夜盘：21:00开盘，延续到周六凌晨02:30
         if weekday == 4:  # 周五
-            # 周五21:00开盘
+            # 周五凌晨00:00-02:30是周五夜盘的延续
+            if current_time <= time(2, 30, 0):
+                return cls.is_night_time_for_symbol(symbol)
+            # 周五晚上21:00之后开始夜盘
             if current_time >= time(21, 0, 0):
                 # 周五各品种夜盘收盘时间不同，按品种判断
                 return cls.is_night_time_for_symbol(symbol)
