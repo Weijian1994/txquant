@@ -5,6 +5,8 @@ const MAX_DELAY = 30000
 const MAX_RECONNECT_ATTEMPTS = 10
 const HEARTBEAT_INTERVAL = 30000 // 30秒心跳
 const NETWORK_CHECK_INTERVAL = 5000 // 网络状态检查间隔
+const RETRY_ATTEMPTS = 3 // 消息处理重试次数
+const RETRY_DELAY = 1000 // 消息处理重试延迟（毫秒）
 
 /**
  * WebSocket 连接状态
@@ -31,6 +33,7 @@ export function useWebSocket(
   let nextDelay = MIN_DELAY
   let reconnectAttempts = 0
   let isReconnecting = false
+  let networkQuality = 'good' // 网络质量：good, poor, bad
 
   // 发送心跳
   function sendHeartbeat() {
@@ -89,9 +92,32 @@ export function useWebSocket(
         console.log('网络恢复，尝试重新连接 WebSocket')
         // 无论当前状态如何，网络恢复时都尝试重新连接
         // 重置重连参数，避免之前的失败影响
+        networkQuality = 'good'
         nextDelay = MIN_DELAY
         reconnectAttempts = 0
         connect()
+      } else {
+        networkQuality = 'bad'
+        console.log('网络断开，提高重连间隔')
+        // 网络断开时，提高重连间隔
+        nextDelay = MAX_DELAY
+      }
+    }
+    
+    // 检测网络质量
+    if (online && (navigator as any).connection) {
+      const connection = (navigator as any).connection
+      if (connection.downlink < 1) {
+        networkQuality = 'bad'
+        console.log('网络质量差，提高重连间隔')
+        nextDelay = Math.min(nextDelay * 1.5, MAX_DELAY)
+      } else if (connection.downlink < 5) {
+        networkQuality = 'poor'
+        console.log('网络质量一般，保持重连间隔')
+      } else {
+        networkQuality = 'good'
+        console.log('网络质量良好，降低重连间隔')
+        nextDelay = Math.max(nextDelay / 1.5, MIN_DELAY)
       }
     }
   }
@@ -157,16 +183,33 @@ export function useWebSocket(
       }
       
       ws.onmessage = (ev) => {
-        try {
-          const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
-          // 忽略心跳响应
-          if (data?.type === 'pong') return
-          console.log('WebSocket 接收到数据:', data?.type)
-          onMessage?.(data)
-        } catch (error) {
-          console.error('WebSocket 消息解析失败:', error)
-          // 忽略解析错误，继续运行
+        let retryCount = 0
+        
+        function processMessage() {
+          try {
+            console.log('WebSocket 接收到原始消息:', ev.data)
+            const data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data
+            console.log('WebSocket 解析后数据:', data)
+            // 忽略心跳响应
+            if (data?.type === 'pong') {
+              console.log('WebSocket 忽略 pong 消息')
+              return
+            }
+            console.log('WebSocket 接收到数据类型:', data?.type)
+            onMessage?.(data as unknown)
+          } catch (error) {
+            console.error('WebSocket 消息解析失败:', error)
+            if (retryCount < RETRY_ATTEMPTS) {
+              retryCount++
+              console.log(`WebSocket 消息处理失败，尝试重试 ${retryCount}/${RETRY_ATTEMPTS}...`)
+              setTimeout(processMessage, RETRY_DELAY)
+            } else {
+              console.error('WebSocket 消息处理失败，已达到最大重试次数')
+            }
+          }
         }
+        
+        processMessage()
       }
       
       ws.onclose = (event) => {
@@ -189,12 +232,21 @@ export function useWebSocket(
         
         if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
           reconnectAttempts++
-          console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms`)
+          console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms, 网络质量: ${networkQuality}`)
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null
             connect()
-            // 指数退避，但不超过最大值
-            nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
+            // 根据网络质量调整重连间隔
+            if (networkQuality === 'bad') {
+              // 网络质量差，增加重连间隔
+              nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
+            } else if (networkQuality === 'good') {
+              // 网络质量好，减少重连间隔
+              nextDelay = Math.max(nextDelay / 1.5, MIN_DELAY)
+            } else {
+              // 网络质量一般，保持指数退避
+              nextDelay = Math.min(nextDelay * 1.5, MAX_DELAY)
+            }
           }, nextDelay)
         } else {
           console.error('WebSocket 重连失败，已达到最大尝试次数')

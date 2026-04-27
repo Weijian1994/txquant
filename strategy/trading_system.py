@@ -1807,7 +1807,7 @@ class TradeExecutor:
         
         return True
     
-    def monitor_and_close(self, current_price: float, symbol: str, current_date=None) -> List[Dict]:
+    def monitor_and_close(self, current_price: float, symbol: str, current_date=None, symbol_risk_config=None) -> List[Dict]:
         """监控并平仓"""
         max_retries = 3
         retry_count = 0
@@ -1826,6 +1826,16 @@ class TradeExecutor:
                         return closed_trades
                     
                     position = self.positions[formatted_symbol]
+                    
+                    # 使用最新的风险配置更新止盈止损参数
+                    if symbol_risk_config:
+                        # 更新止盈止损参数
+                        if symbol_risk_config.get('stop_loss'):
+                            stop_loss_percent = symbol_risk_config.get('stop_loss')
+                            position['stop_loss'] = position['entry_price'] * (1 - stop_loss_percent / 100)
+                        if symbol_risk_config.get('take_profit'):
+                            take_profit_percent = symbol_risk_config.get('take_profit')
+                            position['take_profit'] = position['entry_price'] * (1 + take_profit_percent / 100)
                 # 使用传入的日期或系统当前日期
                 if current_date is None:
                     current_date = datetime.now().date()

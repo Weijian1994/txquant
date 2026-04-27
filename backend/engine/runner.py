@@ -327,6 +327,28 @@ def execute_strategy_with_trading_system(
                 # 计算合适的仓位大小
                 volume = symbol_config.get('volume', 1)
                 
+                # 计算实际可开仓量
+                current_position = positions.get(tqsdk_symbol)
+                current_volume = 0
+                if current_position:
+                    current_volume = int(getattr(current_position, "pos_long", 0) or 0) + int(getattr(current_position, "pos_short", 0) or 0)
+                
+                # 获取最大持仓限制
+                max_position = 10  # 默认值
+                if symbol_risk_config and symbol_risk_config.get('max_position'):
+                    max_position = symbol_risk_config.get('max_position')
+                elif risk_config and risk_config.get('max_position_future'):
+                    max_position = risk_config.get('max_position_future')
+                
+                # 计算实际可开仓量
+                available_volume = max_position - current_volume
+                if available_volume <= 0:
+                    logger.warning(f"已达到最大持仓限制，跳过开仓: {symbol}")
+                    continue
+                if volume > available_volume:
+                    volume = available_volume
+                    logger.info(f"调整开仓量以符合最大持仓限制: {volume}手")
+                
                 # 检查风控
                 position = positions.get(tqsdk_symbol)
                 
@@ -409,8 +431,8 @@ def execute_strategy_with_trading_system(
                     if symbol_config.get('mode') == 'sim' and current_price == 0:
                         current_price = system.executor.positions[tqsdk_symbol]['entry_price'] # 兜底
                     
-                    # 监控止盈止损
-                    closed_trades = system.executor.monitor_and_close(current_price, tqsdk_symbol)
+                    # 监控止盈止损，传递最新的风险配置
+                    closed_trades = system.executor.monitor_and_close(current_price, tqsdk_symbol, symbol_risk_config=symbol_risk_config)
                     if closed_trades:
                         for trade in closed_trades:
                             logger.info(f"平仓: {symbol}, 原因: {trade['exit_reason']}, 盈亏: {trade['pnl']:.2f}")
@@ -590,6 +612,27 @@ def execute_strategy_ma_fallback(
                 if risk_degree > 80:
                     logger.warning(f"风控拦截: 当前风险度 {risk_degree}% 过高，禁止开新仓")
                     return None
+                
+                # 计算实际可开仓量
+                current_volume = 0
+                if position:
+                    current_volume = int(getattr(position, "pos_long", 0) or 0) + int(getattr(position, "pos_short", 0) or 0)
+                
+                # 获取最大持仓限制
+                max_position = 10  # 默认值
+                if symbol_risk_config and symbol_risk_config.get('max_position'):
+                    max_position = symbol_risk_config.get('max_position')
+                elif risk_config and risk_config.get('max_position_future'):
+                    max_position = risk_config.get('max_position_future')
+                
+                # 计算实际可开仓量
+                available_volume = max_position - current_volume
+                if available_volume <= 0:
+                    logger.warning(f"已达到最大持仓限制，跳过开仓: {symbol}")
+                    return None
+                if volume > available_volume:
+                    volume = available_volume
+                    logger.info(f"调整开仓量以符合最大持仓限制: {volume}手")
             
             # 2. 执行基础风控检查 (持仓限制、每日亏损等)
             if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):

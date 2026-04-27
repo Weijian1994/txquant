@@ -19,6 +19,7 @@ from app.core.websocket_monitor import websocket_monitor
 from app.core.cache_utils import get_cache_key, get_cache
 from app.api.account import get_account_summary
 from app.core.deps import get_db
+from app.db import SessionLocal
 from app.models.user import User
 from app.services.trading_rules import TradingRules
 
@@ -31,7 +32,7 @@ connections: Dict[int, Set[WebSocket]] = {}
 MAX_CONNECTIONS_PER_USER = 10  # 每用户最大连接数，从5增加到10
 MAX_TOTAL_CONNECTIONS = 200  # 总最大连接数，从100增加到200
 DATA_UPDATE_INTERVAL = 1.0  # 优化频率：每1秒更新一次，接近专业期货软件水平
-DATA_UPDATE_INTERVAL_AFTER_MARKET = 30  # 收盘后更新频率：30秒更新一次
+DATA_UPDATE_INTERVAL_AFTER_MARKET = 15  # 收盘后更新频率：15秒更新一次
 
 # 系统负载阈值
 CPU_LOAD_THRESHOLD = 80.0  # CPU负载阈值（百分比）
@@ -59,6 +60,18 @@ _update_task: Optional[asyncio.Task] = None
 _last_zero_pnl_log: Dict[int, float] = {}
 _user_seq: Dict[int, int] = {}
 _last_good_account: Dict[int, dict] = {}
+
+
+def _valid_price(v):
+    """验证价格是否有效"""
+    try:
+        fv = float(v)
+        if fv == fv and fv > 0:
+            return fv
+    except Exception:
+        pass
+    return None
+
 
 
 def _next_seq(user_id: int) -> int:
@@ -311,20 +324,55 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         except Exception as e:
             logger.warning(f"从TQSDK获取持仓失败: {e}")
         
+        # 如果TQSDK没有数据，从Redis缓存获取
+        if not tq_positions and not positions_data:
+            logger.debug("TQSDK和Redis都无持仓数据，尝试从数据库查询")
+            try:
+                from app.models.position import Position
+                db = SessionLocal()
+                try:
+                    db_positions = db.query(Position).filter(Position.user_id == user_id).all()
+                    if db_positions:
+                        logger.info(f"从数据库获取到 {len(db_positions)} 条持仓记录")
+                        from datetime import datetime
+                        now = datetime.now()
+                        for db_pos in db_positions:
+                            # 判断是否为今日开仓
+                            is_today = False
+                            if db_pos.created_at:
+                                is_today = db_pos.created_at.date() == now.date()
+                            pos_dict = {
+                                "id": db_pos.id,
+                                "symbol": db_pos.symbol,
+                                "volume": db_pos.volume,
+                                "direction": db_pos.direction,
+                                "entry_price": db_pos.entry_price or 0,
+                                "actual_entry_price": db_pos.actual_entry_price or db_pos.entry_price or 0,
+                                "current_price": db_pos.current_price or 0,
+                                "mode": db_pos.mode or "sim",
+                                "market": db_pos.market or ("stock" if len(db_pos.symbol or "") == 6 and (db_pos.symbol or "").isdigit() else "future"),
+                                "created_at": db_pos.created_at.isoformat() if db_pos.created_at else None,
+                                "updated_at": db_pos.updated_at.isoformat() if db_pos.updated_at else None,
+                                "is_today": is_today
+                            }
+                            # 存入Redis缓存，设置过期时间为10分钟
+                            pos_key = f"position:{db_pos.id}"
+                            cache.hset(positions_key, pos_key, pos_dict)
+                            # 设置整体缓存的过期时间
+                            cache.expire(positions_key, 600)
+                        # 重新获取Redis缓存
+                        positions_data = cache.hgetall(positions_key)
+                        logger.debug(f"从数据库同步后，Redis持仓数据: {positions_data}")
+                finally:
+                    db.close()
+            except Exception as db_e:
+                logger.error(f"从数据库获取持仓失败: {db_e}")
+        
         # 合并同品种持仓逻辑
         merged_map = {}
         from datetime import datetime
         import json
         now = datetime.now()
-        
-        def _valid_price(v):
-            try:
-                fv = float(v)
-                if fv == fv and fv > 0:
-                    return fv
-            except Exception:
-                pass
-            return None
         
         # 优先使用TQSDK的实际持仓数据
         if tq_positions:
@@ -746,10 +794,21 @@ async def periodic_data_update():
                     await update_user(user_id)
             
             # 并发更新所有用户
+            start_time = time.time()
             await asyncio.gather(
                 *[limited_update_user(uid) for uid in user_ids],
                 return_exceptions=True
             )
+            total_time = time.time() - start_time
+            logger.info(f"更新所有用户数据完成，耗时: {total_time:.2f}秒, 用户数: {len(user_ids)}")
+            
+            # 记录系统资源监控
+            if total_time > 1.0:  # 当更新时间超过1秒时记录资源使用情况
+                load = get_system_load()
+                logger.warning(f"更新时间较长: {total_time:.2f}秒, 系统负载: CPU={load['cpu_percent']:.1f}%, 内存={load['memory_percent']:.1f}%")
+            
+            # 记录消息处理时间
+            websocket_monitor.record_message_time(total_time)
             
             # 等待下一次更新
             await asyncio.sleep(update_interval)

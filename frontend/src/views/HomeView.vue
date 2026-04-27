@@ -122,6 +122,7 @@ async function refreshPositions() {
     const r = await getPositions()
     // 检查响应结构
     if (r.data?.code === 0 && Array.isArray(r.data?.data)) {
+      console.log("🚀 ~ refreshPositions ~ r.data.data:", r.data.data)
       accountStore.positions = r.data.data
       } else {
         showToast('获取持仓数据失败，请稍后重试')
@@ -574,14 +575,14 @@ function startAutoRefresh() {
     clearInterval(refreshTimer)
   }
   
-  // 每30秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
+  // 每5秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
   refreshTimer = setInterval(() => {
     // 只有在WebSocket连接失败且交易时间时才刷新，避免非交易时间的数据波动
     if (wsStatus.value !== 'connected' && accountStore.isTradingTime) {
       console.log('WebSocket连接失败，自动刷新数据')
       initData()
     }
-  }, 30000)
+  }, 5000)
 }
 
 function stopAutoRefresh() {
