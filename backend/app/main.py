@@ -6,6 +6,11 @@ import asyncio
 from contextlib import asynccontextmanager
 import uvicorn
 
+if sys.platform.startswith("win"):
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
+
 # 初始化日志
 from app.core.logging import setup_logging
 setup_logging()
@@ -34,98 +39,98 @@ push_service = None
 price_service = None
 
 # 导入API模块
-print("开始导入API模块...")
+logger.info("开始导入API模块...")
 try:
     from app.api import auth
-    print("Success: auth module imported")
+    logger.info("Success: auth module imported")
 except Exception as e:
-    print(f"Error: auth module import failed: {e}")
+    logger.error(f"Error: auth module import failed: {e}")
 
 try:
     from app.api import dashboard
-    print("Success: dashboard module imported")
+    logger.info("Success: dashboard module imported")
 except Exception as e:
-    print(f"Error: dashboard module import failed: {e}")
+    logger.error(f"Error: dashboard module import failed: {e}")
 
 try:
     from app.api import strategies
-    print("Success: strategies module imported")
+    logger.info("Success: strategies module imported")
 except Exception as e:
-    print(f"Error: strategies module import failed: {e}")
+    logger.error(f"Error: strategies module import failed: {e}")
 
 try:
     from app.api import account
-    print("Success: account module imported")
+    logger.info("Success: account module imported")
 except Exception as e:
-    print(f"Error: account module import failed: {e}")
+    logger.error(f"Error: account module import failed: {e}")
 
 
 
 try:
     from app.api import backtest
-    print("Success: backtest module imported")
+    logger.info("Success: backtest module imported")
 except Exception as e:
-    print(f"Error: backtest module import failed: {e}")
+    logger.error(f"Error: backtest module import failed: {e}")
 
 try:
     from app.api import user
-    print("Success: user module imported")
+    logger.info("Success: user module imported")
 except Exception as e:
-    print(f"Error: user module import failed: {e}")
+    logger.error(f"Error: user module import failed: {e}")
 
 try:
     from app.api import positions
-    print("Success: positions module imported")
+    logger.info("Success: positions module imported")
 except Exception as e:
-    print(f"Error: positions module import failed: {e}")
+    logger.error(f"Error: positions module import failed: {e}")
 
 try:
     from app.api import orders
-    print("Success: orders module imported")
+    logger.info("Success: orders module imported")
 except Exception as e:
-    print(f"Error: orders module import failed: {e}")
+    logger.error(f"Error: orders module import failed: {e}")
 
 try:
     from app.api import ws_v2 as ws
-    print("Success: ws_v2 module imported")
+    logger.info("Success: ws_v2 module imported")
 except Exception as e:
-    print(f"Error: ws_v2 module import failed: {e}")
+    logger.error(f"Error: ws_v2 module import failed: {e}")
 
 try:
     from app.api import monitor
-    print("Success: monitor module imported")
+    logger.info("Success: monitor module imported")
 except Exception as e:
-    print(f"Error: monitor module import failed: {e}")
+    logger.error(f"Error: monitor module import failed: {e}")
 
 try:
     from app.api import push_simple as push
-    print("Success: push module imported")
+    logger.info("Success: push module imported")
 except Exception as e:
-    print(f"Error: push module import failed: {e}")
+    logger.error(f"Error: push module import failed: {e}")
 
 try:
     from app.api import trading_record
-    print("Success: trading_record module imported")
+    logger.info("Success: trading_record module imported")
 except Exception as e:
-    print(f"Error: trading_record module import failed: {e}")
+    logger.error(f"Error: trading_record module import failed: {e}")
 
 try:
     from app.api import trades
-    print("Success: trades module imported")
+    logger.info("Success: trades module imported")
 except Exception as e:
-    print(f"Error: trades module import failed: {e}")
+    logger.error(f"Error: trades module import failed: {e}")
 
 try:
     from app.api import orders_v2
-    print("Success: orders_v2 module imported")
+    logger.info("Success: orders_v2 module imported")
 except Exception as e:
-    print(f"Error: orders_v2 module import failed: {e}")
+    logger.error(f"Error: orders_v2 module import failed: {e}")
 
 try:
     from app.api import engine_control
-    print("Success: engine_control module imported")
+    logger.info("Success: engine_control module imported")
 except Exception as e:
-    print(f"Error: engine_control module import failed: {e}")
+    logger.error(f"Error: engine_control module import failed: {e}")
 
 
 

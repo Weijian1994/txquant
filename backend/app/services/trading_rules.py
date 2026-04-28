@@ -175,7 +175,7 @@ class TradingRules:
             return 'SHFE'  # 上海期货交易所
         elif code_prefix in ['m', 'y', 'p', 'c', 'a', 'b']:
             return 'DCE'  # 大连商品交易所
-        elif code_prefix in ['CF', 'SR', 'OI', 'RM', 'TA']:
+        elif code_prefix in ['cf', 'sr', 'oi', 'rm', 'ta']:
             return 'CZCE'  # 郑州商品交易所
         else:
             return 'SHFE'  # 默认返回上海期货交易所

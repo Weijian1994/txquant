@@ -539,14 +539,14 @@ def close_positions(
                 close_volume = min(close_volume, volume)
                 
                 # 执行平仓订单
-                logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={close_volume}, price={current_price}, order_id={body.order_id}")
+                logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={close_volume}, price={adjusted_price}, order_id={body.order_id}")
                 try:
                     if body.order_id:
                         # 基于订单ID平仓
                         order = future_executor.close_order(
                             order_id=body.order_id,
                             volume=close_volume,
-                            price=current_price,
+                            price=adjusted_price,
                             timeout=30
                         )
                     else:
@@ -556,7 +556,7 @@ def close_positions(
                             direction=direction,
                             offset="CLOSE",
                             volume=close_volume,
-                            price=current_price
+                            price=adjusted_price
                         )
                     
                     if order:

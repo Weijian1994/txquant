@@ -52,80 +52,8 @@ except ImportError:
 
 def get_exchange_prefix(symbol: str) -> str:
     """获取期货品种对应的交易所前缀"""
-    # 常见期货品种的交易所映射
-    exchange_map = {
-        # 上海期货交易所
-        'cu': 'SHFE',  # 铜
-        'al': 'SHFE',  # 铝
-        'zn': 'SHFE',  # 锌
-        'pb': 'SHFE',  # 铅
-        'ni': 'SHFE',  # 镍
-        'sn': 'SHFE',  # 锡
-        'au': 'SHFE',  # 黄金
-        'ag': 'SHFE',  # 白银
-        'rb': 'SHFE',  # 螺纹钢
-        'wr': 'SHFE',  # 线材
-        'hc': 'SHFE',  # 热轧卷板
-        'fu': 'SHFE',  # 燃料油
-        'sc': 'INE',   # 原油
-        'lu': 'INE',   # 低硫燃料油
-        'pg': 'INE',   # 液化石油气
-        'br': 'INE',   # 20号胶
-        # 大连商品交易所
-        'm': 'DCE',    # 豆粕
-        'y': 'DCE',    # 豆油
-        'a': 'DCE',    # 豆一
-        'b': 'DCE',    # 豆二
-        'p': 'DCE',    # 棕榈油
-        'c': 'DCE',    # 玉米
-        'cs': 'DCE',   # 玉米淀粉
-        'l': 'DCE',    # 塑料
-        'v': 'DCE',    # PVC
-        'pp': 'DCE',   # PP
-        'j': 'DCE',    # 焦炭
-        'jm': 'DCE',   # 焦煤
-        'i': 'DCE',    # 铁矿石
-        'eg': 'DCE',   # 乙二醇
-        'eb': 'DCE',   # 苯乙烯
-        'st': 'DCE',   # 粳米
-        'rr': 'DCE',   # 粳米
-        # 郑州商品交易所
-        'czce': 'CZCE',  # 郑州商品交易所前缀
-        'sr': 'CZCE',  # 白糖
-        'cf': 'CZCE',  # 棉花
-        'pm': 'CZCE',  # 普麦
-        'rm': 'CZCE',  # 菜粕
-        'rs': 'CZCE',  # 菜籽
-        'oi': 'CZCE',  # 菜油
-        'fg': 'CZCE',  # 玻璃
-        'ma': 'CZCE',  # 甲醇
-        'ta': 'CZCE',  # PTA
-        'zc': 'CZCE',  # 动力煤
-        'sp': 'CZCE',  # 棉纱
-        'ri': 'CZCE',  # 早籼稻
-        'lr': 'CZCE',  # 晚籼稻
-        'wh': 'CZCE',  # 小麦
-        # 中金所
-        'if': 'CFFEX', # 沪深300股指
-        'ih': 'CFFEX', # 上证50股指
-        'ic': 'CFFEX', # 中证500股指
-        'tf': 'CFFEX', # 10年期国债
-        't': 'CFFEX',  # 5年期国债
-        'ts': 'CFFEX', # 2年期国债
-        # 广州期货交易所
-        'ss': 'GFEX',  # 工业硅
-        'pb2': 'GFEX', # 铅
-        'al2': 'GFEX', # 铝
-    }
-    
-    # 提取品种代码前缀（1-2个字母）
-    import re
-    match = re.match(r'^([a-zA-Z]{1,2})', symbol)
-    if match:
-        product_code = match.group(1).lower()
-        return exchange_map.get(product_code, 'SHFE')  # 默认返回上海期货交易所
-    
-    return 'SHFE'  # 默认返回上海期货交易所
+    from app.services.trading_rules import TradingRules
+    return TradingRules.get_exchange_prefix(symbol)
 
 
 def get_main_contract_code(symbol: str) -> str:

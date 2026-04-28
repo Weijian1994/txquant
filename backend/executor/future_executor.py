@@ -950,7 +950,7 @@ class FutureExecutor:
     def _is_trading_time(self, symbol):
         """检查是否是交易时间"""
         from app.services.trading_rules import TradingRules
-        return not TradingRules.is_market_closed()
+        return not TradingRules.is_market_closed(symbol)
 
     def _normalize_symbol(self, symbol: str) -> str:
         if not symbol:
@@ -986,9 +986,9 @@ class FutureExecutor:
             pass
         return "CLOSE"
     
-    def is_trading_hours(self):
+    def is_trading_hours(self, symbol: str = None):
         """检查是否是交易时间（与股票执行器保持一致的接口）"""
-        return self._is_trading_time(None)
+        return self._is_trading_time(symbol)
     
     def place_order(self, symbol: str, direction: str, offset: str, volume: int, price: float = None, timeout: int = 30, max_retries: int = 3):
         """下单

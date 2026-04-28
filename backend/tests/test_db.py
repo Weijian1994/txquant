@@ -1,43 +1,28 @@
 import os
-import sys
+import tempfile
+import unittest
 
-# 添加backend目录到Python搜索路径
-sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
+os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(tempfile.gettempdir(), f'test_txquant_{os.getpid()}.db')}"
 
-# 强制使用测试数据库
-os.environ["DATABASE_URL"] = "sqlite:///./test_txquant.db"
+from sqlalchemy import inspect
 
-from app.db import engine, Base, get_db
+from app.db import engine, Base
 from app.models import user, compliance, strategy, account, backtest, order, position, operation_log
 
-# 创建所有表
-Base.metadata.create_all(bind=engine)
-print("数据库表创建成功")
 
-# 检查用户表是否存在
-from sqlalchemy import inspect
-inspector = inspect(engine)
-tables = inspector.get_table_names()
-print(f"存在的表: {tables}")
+class TestDbSchema(unittest.TestCase):
+    def test_tables_created(self):
+        Base.metadata.create_all(bind=engine)
+        inspector = inspect(engine)
+        tables = inspector.get_table_names()
+        self.assertIn("users", tables)
+        self.assertIn("strategies", tables)
+        self.assertIn("positions", tables)
 
-# 检查用户表结构
-if 'users' in tables:
-    columns = inspector.get_columns('users')
-    print("users表结构:")
-    for column in columns:
-        print(f"  {column['name']}: {column['type']}")
-
-# 检查合规相关表
-if 'compliance_future' in tables:
-    columns = inspector.get_columns('compliance_future')
-    print("compliance_future表结构:")
-    for column in columns:
-        print(f"  {column['name']}: {column['type']}")
-
-if 'compliance_stock' in tables:
-    columns = inspector.get_columns('compliance_stock')
-    print("compliance_stock表结构:")
-    for column in columns:
-        print(f"  {column['name']}: {column['type']}")
-
-print("数据库测试完成")
+    def test_users_table_has_expected_columns(self):
+        Base.metadata.create_all(bind=engine)
+        inspector = inspect(engine)
+        cols = {c["name"] for c in inspector.get_columns("users")}
+        self.assertIn("id", cols)
+        self.assertIn("username", cols)
+        self.assertIn("password_hash", cols)
