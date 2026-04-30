@@ -50,7 +50,7 @@ def get_positions(
     user: User = Depends(get_current_user),
 ):
     # 从数据库获取持仓
-    db_positions = db.query(Position).filter(Position.user_id == user.id).order_by(Position.updated_at.desc()).all()
+    db_positions = db.query(Position).filter(Position.user_id == user.id, Position.volume > 0).order_by(Position.updated_at.desc()).all()
     
     # 尝试从TQSDK获取持仓
     tq_positions = {}

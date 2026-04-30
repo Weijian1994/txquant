@@ -43,8 +43,8 @@ class FutureExecutor:
         self._global_operation_count = 0  # 全局操作计数器（用于 symbol=None 的情况）
         self._global_operation_count_by_type = {'trade': 0, 'query': 0}  # 全局操作计数器（按类型）
         # 基础速率限制参数
-        self._base_max_operations_per_second = 5  # 每秒最大操作次数（下单+撤单+查询）
-        self._base_max_trading_operations_per_second = 2  # 每秒最大交易操作次数（下单+撤单）
+        self._base_max_operations_per_second = 10  # 每秒最大操作次数（下单+撤单+查询）
+        self._base_max_trading_operations_per_second = 5  # 每秒最大交易操作次数（下单+撤单）
         self._max_operations_per_day_per_contract = 4000  # 每日每合约最大操作次数
         self._max_trading_operations_per_day_per_contract = 2000  # 每日每合约最大交易操作次数
         self._warning_threshold = 3000  # 警告阈值
@@ -74,6 +74,26 @@ class FutureExecutor:
         self._market_condition_callback = None  # 市场条件回调函数
         # 线程安全
         self._rate_limit_lock = threading.Lock()  # 速率限制锁
+        self._wait_update_disabled = False
+
+    def _safe_wait_update(self, deadline: float = None) -> bool:
+        if not self.api or self._wait_update_disabled:
+            return False
+        try:
+            if deadline is not None:
+                try:
+                    self.api.wait_update(deadline=deadline)
+                except TypeError:
+                    self.api.wait_update()
+            else:
+                self.api.wait_update()
+            return True
+        except Exception as e:
+            msg = str(e)
+            if "不能在协程中调用 wait_update" in msg:
+                self._wait_update_disabled = True
+                return False
+            raise
     
     def is_healthy(self):
         """检查连接是否健康"""
@@ -133,6 +153,12 @@ class FutureExecutor:
             # 禁用TQSDK日志，减少资源消耗
             import os
             os.environ['TQSDK_LOG_LEVEL'] = 'ERROR'
+            try:
+                user_profile = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+                logs_dir = os.path.join(user_profile, ".tqsdk", "logs")
+                os.makedirs(logs_dir, exist_ok=True)
+            except Exception:
+                pass
             
             if getattr(settings, "disable_proxy_for_tqsdk", False):
                 os.environ['HTTP_PROXY'] = ''
@@ -146,11 +172,11 @@ class FutureExecutor:
             # 根据交易模式选择连接方式
             if is_sim:
                 # 模拟盘：使用 TqAuth
-                logger.info(f"开始建立 TQSDK 模拟盘连接 (账号: {final_account_id})...")
-                self.api = TqApi(auth=TqAuth(final_account_id, final_password))
+                logger.info(f"开始建立 TQSDK 模拟盘连接 (账号: {masked})...")
+                self.api = TqApi(auth=TqAuth(final_account_id, final_password), web_gui=False, debug=False, disable_print=True)
             else:
                 # 实盘：使用 TqAccount
-                logger.info(f"开始建立 TQSDK 实盘连接 (账号: {final_account_id})...")
+                logger.info(f"开始建立 TQSDK 实盘连接 (账号: {masked})...")
                 # 优先使用传入的期货公司名称，否则使用配置文件的
                 tq_future_company = future_company or settings.tq_future_company
                 tq_auth_username = settings.effective_tq_auth_username
@@ -182,14 +208,14 @@ class FutureExecutor:
                     final_account_id, 
                     final_password
                 )
-                logger.info(f"使用 TQSDK 自动选择服务器: {tq_future_company} {final_account_id}")
+                logger.info(f"使用 TQSDK 自动选择服务器: {tq_future_company} {masked}")
                 tq_auth = TqAuth(tq_auth_username, tq_auth_password)
                 
                 # 添加重试机制，最多尝试3次
                 max_retries = 3
                 for retry in range(max_retries):
                     try:
-                        kwargs = {"auth": tq_auth, "web_gui": False}
+                        kwargs = {"auth": tq_auth, "web_gui": False, "debug": False, "disable_print": True}
                         try:
                             import inspect
                             sig = inspect.signature(TqApi.__init__)
@@ -237,7 +263,12 @@ class FutureExecutor:
                 logger.warning(f"警告：连接耗时过长，可能存在网络阻塞。")
             
             self._last_connect_time = current_time
-            logger.info(f"期货执行器连接成功, 账号: {final_account_id}, 模式: {'模拟盘' if is_sim else '实盘'}")
+            try:
+                masked = str(final_account_id)
+                masked = masked if len(masked) <= 4 else ("*" * (len(masked) - 4) + masked[-4:])
+            except Exception:
+                masked = "****"
+            logger.info(f"期货执行器连接成功, 账号: {masked}, 模式: {'模拟盘' if is_sim else '实盘'}")
             self._start_update_loop()
             return True
         except Exception as e:
@@ -958,8 +989,7 @@ class FutureExecutor:
         if "." in symbol:
             return symbol
         from app.services.trading_rules import TradingRules
-        exchange = TradingRules.get_exchange_prefix(symbol)
-        return f"{exchange}.{symbol}"
+        return TradingRules.format_tqsdk_symbol(symbol)
 
     def _normalize_offset(self, symbol: str, offset: str, direction: str, volume: int) -> str:
         if not offset:
@@ -1029,9 +1059,62 @@ class FutureExecutor:
         if (not self.is_sim) and (not getattr(settings, "trading_enabled", False)):
             logger.error("trading_enabled=false，禁止实盘下单")
             return None
+        if (not self.is_sim) and self._is_trading_time(symbol) is False:
+            try:
+                from app.core.cache import cache
+                uid = int(getattr(self, "user_id", 0) or 0)
+                if uid:
+                    cache.set(f"engine:cooldown:market_closed:{uid}:{symbol}", {"reason": "market_closed"}, expire=300)
+            except Exception:
+                pass
+            logger.error("当前不在交易时间内")
+            return None
         if settings.enable_trading_day_check and not self._is_trading_time(symbol):
             logger.error("当前不在交易时间内")
             return None
+
+        quote = None
+        try:
+            quote = self.api.get_quote(symbol)
+            self._safe_wait_update(deadline=time.time() + 1)
+        except Exception:
+            quote = None
+
+        if (not self.is_sim) and offset == "OPEN":
+            try:
+                account = self.get_account()
+                available = float(getattr(account, "available", 0.0) or 0.0) if account else 0.0
+                est_price = price
+                if est_price is None and quote is not None:
+                    try:
+                        est_price = float(getattr(quote, "last_price", 0.0) or 0.0)
+                    except Exception:
+                        est_price = None
+                if est_price is None or float(est_price) <= 0:
+                    logger.error("无法获取有效价格，跳过开仓")
+                    return None
+                from app.services.trading_rules import TradingRules
+                required_margin = float(TradingRules.calculate_margin(symbol, volume, float(est_price)) or 0.0)
+                required_fee = float(TradingRules.calculate_fee(symbol, volume, float(est_price), is_open=True, is_today=False) or 0.0)
+                safety = float(getattr(settings, "real_trading_margin_safety_factor", 1.05) or 1.05)
+                buffer = float(getattr(settings, "real_trading_min_available_buffer", 0.0) or 0.0)
+                required_total = (required_margin + required_fee) * safety + buffer
+                if available > 0 and required_total > 0 and available < required_total:
+                    try:
+                        from app.core.cache import cache
+                        uid = int(getattr(self, "user_id", 0) or 0)
+                        if uid:
+                            cache.set(
+                                f"engine:cooldown:insufficient_funds:{uid}:{symbol}",
+                                {"reason": "insufficient_funds", "required": required_total, "available": available},
+                                expire=600,
+                            )
+                    except Exception:
+                        pass
+                    logger.error(f"资金不足，跳过开仓: available={available:.2f}, required~={required_total:.2f}")
+                    return None
+            except Exception as e:
+                logger.error(f"资金检查失败: {e}")
         
         # 检查操作频率限制
         if not self._check_operation_rate_limit(symbol, operation_type='trade'):
@@ -1047,15 +1130,12 @@ class FutureExecutor:
             try:
                 logger.info(f"下单: {direction} {offset} {symbol} {volume}手，价格: {price or '市价'}")
 
-                quote = None
-                try:
-                    quote = self.api.get_quote(symbol)
+                if quote is None:
                     try:
-                        self.api.wait_update(deadline=time.time() + 1)
-                    except TypeError:
-                        self.api.wait_update()
-                except Exception:
-                    quote = None
+                        quote = self.api.get_quote(symbol)
+                        self._safe_wait_update(deadline=time.time() + 1)
+                    except Exception:
+                        quote = None
 
                 if quote and price:
                     upper = getattr(quote, "upper_limit", None)
@@ -1090,7 +1170,14 @@ class FutureExecutor:
 
                 start_time = time.time()
                 while time.time() - start_time < min(timeout, 2):
-                    self.api.wait_update()
+                    updated = False
+                    try:
+                        updated = self._safe_wait_update()
+                    except Exception as e:
+                        logger.error(f"等待订单更新失败: {e}")
+                        break
+                    if not updated:
+                        time.sleep(0.1)
                     if getattr(order, "status", ""):
                         break
 
@@ -1165,7 +1252,14 @@ class FutureExecutor:
             start_time = time.time()
             timeout = 10
             while time.time() - start_time < timeout:
-                self.api.wait_update()
+                updated = False
+                try:
+                    updated = self._safe_wait_update()
+                except Exception as e:
+                    logger.error(f"等待撤单更新失败: {e}")
+                    break
+                if not updated:
+                    time.sleep(0.1)
                 status = getattr(order, "status", "")
                 volume_left = getattr(order, "volume_left", None)
                 if status == "FINISHED":
@@ -1480,6 +1574,7 @@ class FutureExecutor:
             
             # 获取用户ID
             user_id = getattr(self, 'user_id', 1)  # 默认用户ID为1
+            mode = "sim" if getattr(self, "is_sim", True) else "real"
             
             # 获取持仓信息
             positions = self.get_positions()
@@ -1487,6 +1582,48 @@ class FutureExecutor:
             # 获取订单信息
             orders = self.get_orders()
             # 同步持仓数据
+            try:
+                active_pairs = set()
+                if positions:
+                    for sym, pos in positions.items():
+                        try:
+                            pos_long = float(getattr(pos, "pos_long", 0) or 0)
+                        except Exception:
+                            pos_long = 0
+                        try:
+                            pos_short = float(getattr(pos, "pos_short", 0) or 0)
+                        except Exception:
+                            pos_short = 0
+                        if pos_long > 0:
+                            active_pairs.add((str(sym), "long"))
+                        if pos_short > 0:
+                            active_pairs.add((str(sym), "short"))
+
+                db_rows = db.query(Position).filter(
+                    Position.user_id == user_id,
+                    Position.market == PositionMarket.future,
+                    Position.mode == mode,
+                ).all()
+
+                active_symbols = {s for (s, _) in active_pairs}
+                active_base = {s.split(".")[-1] for s in active_symbols if isinstance(s, str)}
+
+                for r in db_rows:
+                    r_sym = str(getattr(r, "symbol", "") or "")
+                    r_dir = str(getattr(r, "direction", "") or "")
+                    if r_dir not in {"long", "short"}:
+                        continue
+                    if (r_sym, r_dir) in active_pairs:
+                        continue
+                    if r_sym in active_base and (r_sym, r_dir) not in active_pairs:
+                        continue
+                    base = r_sym.split(".")[-1] if r_sym else ""
+                    if base and base in active_base:
+                        continue
+                    db.delete(r)
+            except Exception as e:
+                logger.error(f"清理已平仓持仓失败: {e}")
+
             if positions:
                 for symbol, pos in positions.items():
                     # 获取持仓信息
@@ -1535,6 +1672,7 @@ class FutureExecutor:
                             # 更新现有持仓
                             db_position.volume = volume
                             db_position.direction = direction
+                            db_position.mode = mode
                             db_position.entry_price = entry_price
                             db_position.actual_entry_price = entry_price
                             db_position.current_price = current_price
@@ -1550,6 +1688,7 @@ class FutureExecutor:
                                 market=PositionMarket.future,
                                 direction=direction,
                                 volume=volume,
+                                mode=mode,
                                 entry_price=entry_price,
                                 actual_entry_price=entry_price,
                                 current_price=current_price,
@@ -1602,6 +1741,7 @@ class FutureExecutor:
                             # 更新现有持仓
                             db_position.volume = volume
                             db_position.direction = direction
+                            db_position.mode = mode
                             db_position.entry_price = entry_price
                             db_position.actual_entry_price = entry_price
                             db_position.current_price = current_price
@@ -1617,6 +1757,7 @@ class FutureExecutor:
                                 market=PositionMarket.future,
                                 direction=direction,
                                 volume=volume,
+                                mode=mode,
                                 entry_price=entry_price,
                                 actual_entry_price=entry_price,
                                 current_price=current_price,

@@ -77,7 +77,7 @@ class TradingRules:
     }
     
     # 通用夜盘时间（日盘统一的品种）
-    DEFAULT_NIGHT_HOURS = (21, 23)  # 默认21:00-23:00
+    DEFAULT_NIGHT_HOURS = (21, 2.5)  # 默认21:00-2:30
 
     # 股票交易费率 (以国金证券 2026 示例)
     STOCK_CONFIG = {
@@ -107,6 +107,7 @@ class TradingRules:
         'sn': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 60.0, 'close_today_fee_rate': 0.000001, 'multiplier': 1, 'margin_rate': 0.14, 'tick_size': 10, 'slippage_ticks': 1},
         # 玻璃 (FG)：20吨/手，最小变动 1，交易所6元/手
         'fg': {'fee_type': 'fixed', 'fee': 6.0, 'fee_rate': 0.000001, 'close_today_fee': 6.0, 'close_today_fee_rate': 0.000001, 'multiplier': 20, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
+        'ur': {'fee_type': 'fixed', 'fee': 5.0, 'fee_rate': 0.000001, 'close_today_fee': 5.0, 'close_today_fee_rate': 0.000001, 'multiplier': 20, 'margin_rate': 0.12, 'tick_size': 1, 'slippage_ticks': 1},
         # PTA：5吨/手，交易所固定3元/手
         'TA': {'fee_type': 'fixed', 'fee': 3.0, 'fee_rate': 0.000001, 'close_today_fee': 3.0, 'close_today_fee_rate': 0.000001, 'multiplier': 5, 'margin_rate': 0.10, 'tick_size': 2, 'slippage_ticks': 1},
         # 甲醇 (MA)：10吨/手，交易所万分之1
@@ -155,30 +156,59 @@ class TradingRules:
     def get_exchange_prefix(cls, symbol: str) -> str:
         """根据合约代码返回对应的交易所前缀"""
         clean_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        import re
+        match = re.match(r'^([a-zA-Z]+)', clean_symbol or "")
+        code_prefix = match.group(1).lower() if match else (clean_symbol or "").lower()
         
-        # 提取品种代码的前2个字符
-        if len(clean_symbol) >= 2:
-            code_prefix = clean_symbol[:2].lower()
-        else:
-            code_prefix = clean_symbol.lower()
-        
-        # 根据品种代码返回对应的交易所前缀
-        if code_prefix in ['au', 'ag', 'rb', 'cu', 'sn']:
+        if code_prefix in ['au', 'ag', 'cu', 'al', 'zn', 'pb', 'ni', 'sn', 'rb', 'wr', 'hc', 'ss', 'bu', 'ru', 'sp', 'fu']:
             return 'SHFE'  # 上海期货交易所
-        elif code_prefix in ['if', 'ic', 'ih']:
+        elif code_prefix in ['if', 'ic', 'ih', 'im', 'tf', 'ts', 't']:
             return 'CFFEX'  # 中国金融期货交易所
-        elif code_prefix in ['sc', 'fu']:
+        elif code_prefix in ['sc', 'lu', 'bc', 'nr']:
             return 'INE'  # 上海国际能源交易中心
-        elif code_prefix in ['zn', 'pb', 'al']:
-            return 'SHFE'  # 上海期货交易所
-        elif code_prefix in ['ru', 'sp']:
-            return 'SHFE'  # 上海期货交易所
-        elif code_prefix in ['m', 'y', 'p', 'c', 'a', 'b']:
+        elif code_prefix in ['a', 'b', 'c', 'cs', 'i', 'j', 'jd', 'jm', 'l', 'lh', 'm', 'p', 'pp', 'v', 'y', 'eg', 'eb', 'pg', 'rr', 'fb', 'bb']:
             return 'DCE'  # 大连商品交易所
-        elif code_prefix in ['cf', 'sr', 'oi', 'rm', 'ta']:
+        elif code_prefix in ['ap', 'cf', 'cy', 'fg', 'jr', 'lr', 'ma', 'oi', 'pm', 'pk', 'ri', 'rm', 'rs', 'sa', 'sf', 'sm', 'sr', 'ta', 'ur', 'wh', 'zc']:
             return 'CZCE'  # 郑州商品交易所
+        elif code_prefix in ['lc', 'si']:
+            return 'GFEX'  # 广州期货交易所
         else:
             return 'SHFE'  # 默认返回上海期货交易所
+
+    @classmethod
+    def format_tqsdk_symbol(cls, symbol: str) -> str:
+        if not symbol:
+            return symbol
+
+        def _normalize_code(code: str, upper_alpha: bool) -> str:
+            import re
+            m = re.match(r'^([a-zA-Z]+)(\d+.*)?$', code or "")
+            if not m:
+                return code
+            a, b = m.group(1), (m.group(2) or "")
+            a = a.upper() if upper_alpha else a.lower()
+            return f"{a}{b}"
+
+        if "." in symbol:
+            ex, code = symbol.split(".", 1)
+            ex = (ex or "").upper()
+            code = code.strip()
+        else:
+            ex = cls.get_exchange_prefix(symbol)
+            code = symbol.strip()
+
+        upper_alpha = ex in {"CZCE", "CFFEX", "GFEX"}
+        code = _normalize_code(code, upper_alpha=upper_alpha)
+
+        import re
+        m = re.match(r'^([a-zA-Z]+)(\d+)(.*)$', code or "")
+        if m and ex == "CZCE":
+            a, digits, rest = m.group(1), m.group(2), m.group(3)
+            if len(digits) == 4:
+                digits = digits[-3:]
+            code = f"{a}{digits}{rest}"
+
+        return f"{ex}.{code}"
 
     @classmethod
     def get_slippage(cls, symbol: str, price: float) -> float:

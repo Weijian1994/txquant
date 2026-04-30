@@ -7,9 +7,12 @@ from contextlib import asynccontextmanager
 import uvicorn
 
 if sys.platform.startswith("win"):
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+            sys.stderr.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
 
 # 初始化日志
 from app.core.logging import setup_logging

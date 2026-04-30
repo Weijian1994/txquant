@@ -17,8 +17,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/strategies", tags=["strategies"])
 
-# 期货合约：1+ 字母 + 4 数字，如 rb2605, abc2605
-FUTURE_CODE_RE = re.compile(r"^[a-zA-Z]+\d{4}$")
+# 期货合约：1+ 字母 + 3-4 数字
+FUTURE_CODE_RE = re.compile(r"^[a-zA-Z]+\d{3,4}$")
 # 股票：6 位数字，可带 .SH/.SZ 后缀
 STOCK_CODE_RE = re.compile(r"^\d{6}(?:\.(?:SH|SZ))?$")
 
@@ -47,7 +47,27 @@ def _validate_symbol_code(code: str, market: str) -> bool:
         bool: 代码格式是否正确
     """
     if market == "future":
-        return bool(FUTURE_CODE_RE.match(code.strip()))
+        c = code.strip()
+        if not FUTURE_CODE_RE.match(c):
+            return False
+        m = re.search(r"(\d{3,4})$", c)
+        if not m:
+            return False
+        digits = m.group(1)
+        try:
+            month = int(digits[-2:])
+        except Exception:
+            return False
+        if month < 1 or month > 12:
+            return False
+        if len(digits) == 3:
+            try:
+                from app.services.trading_rules import TradingRules
+                if TradingRules.get_exchange_prefix(c) != "CZCE":
+                    return False
+            except Exception:
+                return False
+        return True
     if market == "stock":
         return bool(STOCK_CODE_RE.match(code.strip()))
     return False

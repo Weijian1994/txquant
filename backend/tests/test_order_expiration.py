@@ -3,7 +3,7 @@
 """
 import pytest
 from datetime import datetime, timedelta
-import pytz
+from zoneinfo import ZoneInfo
 
 from app.api.orders import get_orders
 from app.api.orders_v2 import get_orders as get_orders_v2
@@ -12,7 +12,7 @@ from app.api.trading_record import get_trading_records
 
 def test_order_expiration_logic():
     """测试订单过期判断逻辑"""
-    beijing_timezone = pytz.timezone('Asia/Shanghai')
+    beijing_timezone = ZoneInfo("Asia/Shanghai")
     today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
     
     # 测试1: 今天创建的未成交订单不应被标记为过期
@@ -36,7 +36,7 @@ def test_order_expiration_logic():
     # 测试过期判断逻辑
     try:
         if today_order.created_at.tzinfo is None:
-            order_time = beijing_timezone.localize(today_order.created_at)
+            order_time = today_order.created_at.replace(tzinfo=beijing_timezone)
         else:
             order_time = today_order.created_at.astimezone(beijing_timezone)
         is_expired = order_time < today_start and today_order.status in ["pending", "submitted", "partial_filled"]
@@ -54,7 +54,7 @@ def test_order_expiration_logic():
     
     try:
         if yesterday_order.created_at.tzinfo is None:
-            order_time = beijing_timezone.localize(yesterday_order.created_at)
+            order_time = yesterday_order.created_at.replace(tzinfo=beijing_timezone)
         else:
             order_time = yesterday_order.created_at.astimezone(beijing_timezone)
         is_expired = order_time < today_start and yesterday_order.status in ["pending", "submitted", "partial_filled"]
@@ -71,7 +71,7 @@ def test_order_expiration_logic():
     
     try:
         if completed_order.created_at.tzinfo is None:
-            order_time = beijing_timezone.localize(completed_order.created_at)
+            order_time = completed_order.created_at.replace(tzinfo=beijing_timezone)
         else:
             order_time = completed_order.created_at.astimezone(beijing_timezone)
         is_expired = order_time < today_start and completed_order.status in ["pending", "submitted", "partial_filled"]

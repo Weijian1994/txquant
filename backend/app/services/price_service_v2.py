@@ -923,6 +923,12 @@ class PriceServiceV2:
                             formatted_created_at = str(created_at)
 
                     # 如果没有最新价，也要保留现有持仓到缓存，否则 WebSocket 会看到空列表
+                    try:
+                        volume = float(volume or 0.0)
+                    except Exception:
+                        volume = 0.0
+                    if volume <= 0:
+                        continue
                     if user_id not in user_positions: user_positions[user_id] = {}
                     user_positions[user_id][str(id)] = {
                         "symbol": symbol_code, "direction": direction if isinstance(direction, str) else ("long" if direction == 1 else "short"),
@@ -1031,31 +1037,8 @@ class PriceServiceV2:
             
     def _format_tqsdk_symbol(self, symbol: str) -> str:
         """格式化为 TQSDK 合约代码"""
-        if '.' in symbol:
-            return symbol
-            
-        # 品种到交易所的映射
-        exchange_map = {
-            'cu': 'SHFE', 'al': 'SHFE', 'zn': 'SHFE', 'pb': 'SHFE',
-            'ni': 'SHFE', 'sn': 'SHFE', 'au': 'SHFE', 'ag': 'SHFE',
-            'rb': 'SHFE', 'wr': 'SHFE', 'hc': 'SHFE', 'fu': 'SHFE',
-            'sc': 'INE', 'lu': 'INE', 'pg': 'INE', 'br': 'INE',
-            'm': 'DCE', 'y': 'DCE', 'a': 'DCE', 'b': 'DCE',
-            'p': 'DCE', 'c': 'DCE', 'cs': 'DCE', 'l': 'DCE',
-            'v': 'DCE', 'pp': 'DCE', 'j': 'DCE', 'jm': 'DCE',
-            'i': 'DCE', 'eg': 'DCE', 'eb': 'DCE',
-            'fg': 'CZCE', 'ta': 'CZCE', 'ma': 'CZCE', 'sr': 'CZCE',
-            'cf': 'CZCE', 'oi': 'CZCE', 'rm': 'CZCE', 'zc': 'CZCE',
-        }
-        
-        import re
-        match = re.match(r'^([a-zA-Z]{1,2})', symbol)
-        if match:
-            product_code = match.group(1).lower()
-            exchange = exchange_map.get(product_code, 'SHFE')
-            return f"{exchange}.{symbol.lower()}"
-        
-        return f"SHFE.{symbol.lower()}"
+        from app.services.trading_rules import TradingRules
+        return TradingRules.format_tqsdk_symbol(symbol)
         
     def get_price(self, symbol: str) -> Optional[float]:
         """获取品种价格（同步方法，供其他模块调用）"""

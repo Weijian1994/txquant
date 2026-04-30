@@ -1010,7 +1010,7 @@ async function exportToCSV() {
       <div class="dialog-content">
         <div class="dialog-title">确认撤单</div>
         <div class="dialog-message">
-          确定要撤销订单 <span class="order-id">{{ orderToCancel?.order_id }}</span> 吗？
+          确定要撤销该订单吗？
         </div>
         <div class="dialog-actions">
           <button class="btn-cancel" @click="cancelDialogVisible = false">取消</button>

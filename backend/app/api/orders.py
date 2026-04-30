@@ -8,6 +8,7 @@ from app.models.order import Order, OrderStatus
 from app.schemas.common import ApiResponse
 from app.core.deps import get_current_user
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ def get_orders(
     user: User = Depends(get_current_user),
 ):
     # 查询最近一周的订单记录
-    one_week_ago = datetime.utcnow() - timedelta(days=7)
+    one_week_ago = datetime.now() - timedelta(days=7)
     rows = db.query(Order).filter(Order.user_id == user.id, Order.created_at >= one_week_ago).order_by(Order.created_at.desc()).limit(100).all()
     
     # 尝试从TQSDK同步订单信息
@@ -49,9 +50,7 @@ def get_orders(
     # 检查订单是否过期（超过当日的未成交订单视为过期）
     # 期货交易中委托订单通常是当日有效，非交易时段未成交的订单会自动失效
     # 考虑时区问题，使用本地时间（北京时间）进行判断
-    from datetime import timezone
-    import pytz
-    beijing_timezone = pytz.timezone('Asia/Shanghai')
+    beijing_timezone = ZoneInfo("Asia/Shanghai")
     today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
     data = []
     for r in rows:
@@ -60,7 +59,7 @@ def get_orders(
             # 处理时区，确保 r.created_at 是带时区的
             if r.created_at.tzinfo is None:
                 # 假设数据库中的时间是北京时区的本地时间
-                order_time = beijing_timezone.localize(r.created_at)
+                order_time = r.created_at.replace(tzinfo=beijing_timezone)
             else:
                 # 如果已经带有时区，转换为北京时区
                 order_time = r.created_at.astimezone(beijing_timezone)
@@ -97,12 +96,15 @@ def cancel_order(
     """撤单
     
     使用数据库事务确保数据一致性，使用行级锁防止并发修改。
+    如果数据库中找不到订单，尝试通过TQSDK直接撤单（订单可能通过其他渠道下单）。
     """
     try:
         # 检查执行器是否可用
         if not EXECUTOR_AVAILABLE or get_executor is None:
             logger.error("执行器模块不可用或未初始化")
             return ApiResponse(code=1005, msg="系统错误，交易执行器不可用", data=None)
+        
+        executor = get_executor()
         
         # 使用数据库事务和行级锁
         try:
@@ -113,8 +115,17 @@ def cancel_order(
             ).with_for_update().first()
             
             if not order:
-                db.rollback()
-                return ApiResponse(code=1001, msg="订单不存在", data=None)
+                # 数据库中找不到订单，尝试直接通过TQSDK撤单
+                # 订单可能通过其他渠道（如期货公司App）下单，存在于期货公司服务器上
+                logger.info(f"数据库中未找到订单 {order_id}，尝试通过TQSDK直接撤单")
+                cancel_result = executor.cancel_order(order_id)
+                
+                if cancel_result:
+                    logger.info(f"用户 {user.id} 通过TQSDK直接撤单成功: {order_id}")
+                    return ApiResponse(code=0, msg="撤单成功", data={"order_id": order_id})
+                else:
+                    logger.warning(f"用户 {user.id} 通过TQSDK撤单失败，订单可能不存在: {order_id}")
+                    return ApiResponse(code=1001, msg="订单不存在", data=None)
             
             # 检查订单状态 - 允许撤单的状态：pending, submitted, partial_filled
             if order.status not in [OrderStatus.pending, OrderStatus.submitted, OrderStatus.partial_filled]:
@@ -122,7 +133,6 @@ def cancel_order(
                 return ApiResponse(code=1002, msg="订单状态不允许撤单", data=None)
             
             # 调用执行器撤单
-            executor = get_executor()
             cancel_result = executor.cancel_order(order_id)
             
             if cancel_result:

@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional
 from datetime import datetime, timedelta
 import logging
-import pytz
+from zoneinfo import ZoneInfo
 
 from app.db import get_db
 from app.models.user import User
@@ -267,7 +267,7 @@ async def get_orders(
                 exchange_order_id = getattr(order, "exchange_order_id", getattr(order, "exchange_id", ""))
             
             # 检查订单是否过期（超过当日的未成交订单视为过期）
-            beijing_timezone = pytz.timezone('Asia/Shanghai')
+            beijing_timezone = ZoneInfo("Asia/Shanghai")
             today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
             
             try:
@@ -275,7 +275,7 @@ async def get_orders(
                 order_time = _parse_dt(insert_time)
                 if order_time.tzinfo is None:
                     # 假设订单时间是北京时区的本地时间
-                    order_time = beijing_timezone.localize(order_time)
+                    order_time = order_time.replace(tzinfo=beijing_timezone)
                 else:
                     # 如果已经带有时区，转换为北京时区
                     order_time = order_time.astimezone(beijing_timezone)

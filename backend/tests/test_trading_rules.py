@@ -4,6 +4,18 @@ from app.services.trading_rules import TradingRules
 class TestTradingRules:
     """交易规则测试"""
     
+    def test_get_exchange_prefix(self):
+        assert TradingRules.get_exchange_prefix("rb2605") == "SHFE"
+        assert TradingRules.get_exchange_prefix("i2609") == "DCE"
+        assert TradingRules.get_exchange_prefix("FG2609") == "CZCE"
+        assert TradingRules.get_exchange_prefix("UR2609") == "CZCE"
+        assert TradingRules.get_exchange_prefix("lc2605") == "GFEX"
+
+    def test_format_tqsdk_symbol(self):
+        assert TradingRules.format_tqsdk_symbol("rb2605") == "SHFE.rb2605"
+        assert TradingRules.format_tqsdk_symbol("FG2609") == "CZCE.FG609"
+        assert TradingRules.format_tqsdk_symbol("ur2609") == "CZCE.UR609"
+
     def test_get_multiplier(self):
         """测试获取乘数"""
         # 测试已知品种的乘数
@@ -48,3 +60,6 @@ class TestTradingRules:
         # 测试铜的保证金计算
         margin = TradingRules.calculate_margin("cu2608", 1, 60000)
         assert margin > 0
+
+        margin = TradingRules.calculate_margin("CZCE.UR609", 1, 2000)
+        assert margin == 2000 * 1 * 20 * 0.12

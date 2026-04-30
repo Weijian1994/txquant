@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     tq_auth_password: str = ""
     tq_auth_fallback_to_sim: bool = False
 
+    real_trading_mode: str = ""
+    real_trading_margin_safety_factor: float = 1.05
+    real_trading_min_available_buffer: float = 0.0
+
     @property
     def effective_tq_auth_username(self):
         if self.tq_auth_username:
@@ -60,6 +64,17 @@ class Settings(BaseSettings):
         if self.tq_auth_fallback_to_sim and self.future_sim_password:
             return self.future_sim_password
         return ""
+
+    @property
+    def effective_real_trading_mode(self):
+        mode = (self.real_trading_mode or "").strip().lower()
+        if mode in {"auto", "armed"}:
+            return mode
+        return "auto" if (self.app_env or "").lower() == "dev" else "armed"
+
+    @property
+    def real_trading_requires_arm(self) -> bool:
+        return self.effective_real_trading_mode != "auto"
     # Redis 配置
     redis_host: str = "localhost"
     redis_port: int = 6379

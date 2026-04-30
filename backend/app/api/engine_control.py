@@ -1,7 +1,7 @@
-from fastapi import APIRouter, HTTPException, Header, Depends
+from fastapi import APIRouter, HTTPException, Header, Depends, Body
 from sqlalchemy.orm import Session
 from app.db import get_db
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, verify_password
 import subprocess
 import psutil
 import os
@@ -9,6 +9,15 @@ from pathlib import Path
 import json
 
 router = APIRouter(prefix="/engine", tags=["engine"])
+
+_ARM_KEY_PREFIX = "engine:trade_arm_next_signal:"
+
+def _is_trade_arm_armed(value) -> bool:
+    if isinstance(value, dict):
+        return bool(value.get("armed"))
+    if isinstance(value, bool):
+        return value
+    return bool(value)
 
 
 def verify_token(authorization: str = Header(...)):
@@ -154,6 +163,11 @@ def get_engine_diagnostics(db: Session = Depends(get_db), authorization: str = H
 
     from app.config import settings
     sim_creds_configured = bool(settings.future_sim_account_id and settings.future_sim_password)
+    real_trading_mode = None
+    try:
+        real_trading_mode = getattr(settings, "effective_real_trading_mode", None)
+    except Exception:
+        real_trading_mode = None
 
     strategy_info = {"total": 0, "running": 0}
     symbols_info = {"total": 0, "enabled": 0}
@@ -205,6 +219,14 @@ def get_engine_diagnostics(db: Session = Depends(get_db), authorization: str = H
     if not sim_creds_configured and not future_account_info["exists"]:
         notes.append("sim_credentials_missing")
 
+    trade_arm_armed = None
+    try:
+        from app.core.cache import cache
+        if user_id is not None:
+            trade_arm_armed = _is_trade_arm_armed(cache.get(f"{_ARM_KEY_PREFIX}{user_id}"))
+    except Exception:
+        trade_arm_armed = None
+
     return {
         "engine_running": engine_running,
         "strategy": strategy_info,
@@ -213,5 +235,51 @@ def get_engine_diagnostics(db: Session = Depends(get_db), authorization: str = H
         "sim_credentials_configured": sim_creds_configured,
         "future_account": future_account_info,
         "executor_connected": executor_connected,
+        "real_trading_mode": real_trading_mode,
+        "trade_arm_next_signal_open": trade_arm_armed,
         "notes": notes,
     }
+
+
+@router.get("/trade-arm")
+def get_trade_arm_status(db: Session = Depends(get_db), authorization: str = Header(...)):
+    payload = verify_token(authorization)
+    try:
+        user_id = int(payload.get("sub"))
+    except Exception:
+        raise HTTPException(status_code=401, detail="无效的令牌")
+
+    from app.core.cache import cache
+    armed = _is_trade_arm_armed(cache.get(f"{_ARM_KEY_PREFIX}{user_id}"))
+    return {"armed": armed}
+
+
+@router.post("/trade-arm")
+def set_trade_arm_status(
+    body: dict = Body(...),
+    db: Session = Depends(get_db),
+    authorization: str = Header(...),
+):
+    payload = verify_token(authorization)
+    try:
+        user_id = int(payload.get("sub"))
+    except Exception:
+        raise HTTPException(status_code=401, detail="无效的令牌")
+
+    password = (body or {}).get("password") or ""
+    armed = bool((body or {}).get("armed"))
+    if not password:
+        raise HTTPException(status_code=400, detail="缺少密码")
+
+    from app.models.user import User
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=403, detail="密码错误")
+
+    from app.core.cache import cache
+    key = f"{_ARM_KEY_PREFIX}{user_id}"
+    if armed:
+        cache.set(key, {"armed": True, "ts": int(__import__('time').time())}, expire=3600)
+    else:
+        cache.delete(key)
+    return {"armed": armed}

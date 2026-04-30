@@ -12,9 +12,12 @@ import json
 
 # 强制设置系统输出编码为 UTF-8，防止在部分终端乱码
 if sys.platform.startswith('win'):
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+    if "PYTEST_CURRENT_TEST" not in os.environ:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+            sys.stderr.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
 
 # 添加项目根目录和 backend 目录到 Python 路径
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -77,15 +80,8 @@ def format_tqsdk_symbol(symbol: str) -> str:
     """格式化期货代码为TQSDK格式（添加交易所前缀）"""
     if not symbol:
         return symbol
-    
-    # 如果已经是TQSDK格式（包含.），直接返回
-    if '.' in symbol:
-        return symbol
-    
-    # 获取交易所前缀
-    exchange = get_exchange_prefix(symbol)
-    # 组合成TQSDK格式
-    return f"{exchange}.{symbol}"
+    from app.services.trading_rules import TradingRules
+    return TradingRules.format_tqsdk_symbol(symbol)
 
 
 # 导入风控管理器
@@ -129,6 +125,60 @@ def _normalize_strategy_config(raw: object) -> dict:
     if not isinstance(cfg.get("risk"), dict):
         cfg["risk"] = {}
     return cfg
+
+
+def _allow_real_open_order(
+    executor,
+    user_id: int,
+    symbol: str,
+    direction: str,
+    offset: str,
+    tqsdk_symbol: str,
+    volume: int,
+) -> bool:
+    if offset != "OPEN" or getattr(executor, "is_sim", True) is True:
+        return True
+
+    try:
+        requires_arm = bool(getattr(settings, "real_trading_requires_arm", True))
+    except Exception:
+        requires_arm = True
+
+    if requires_arm:
+        try:
+            from app.core.cache import cache
+            arm_key = f"engine:trade_arm_next_signal:{user_id}"
+            armed_data = cache.get(arm_key)
+            if isinstance(armed_data, dict):
+                armed = bool(armed_data.get("armed"))
+            else:
+                armed = bool(armed_data)
+        except Exception:
+            armed = False
+
+        if not armed:
+            logger.warning(f"实盘开仓信号已拦截(未放行): {symbol} {direction} {offset} {tqsdk_symbol} {volume}手")
+            return False
+
+        try:
+            from app.core.cache import cache
+            cache.delete(arm_key)
+        except Exception:
+            pass
+        logger.warning(f"实盘开仓信号已放行(一次性): {symbol} {direction} {offset} {tqsdk_symbol} {volume}手")
+
+    try:
+        from app.core.cache import cache
+        if cache.get(f"engine:cooldown:insufficient_funds:{user_id}:{tqsdk_symbol}"):
+            logger.warning(f"实盘开仓跳过(资金冷却): {symbol} {tqsdk_symbol}")
+            return False
+        if cache.get(f"engine:cooldown:market_closed:{user_id}:{tqsdk_symbol}"):
+            logger.warning(f"实盘开仓跳过(休市冷却): {symbol} {tqsdk_symbol}")
+            return False
+    except Exception:
+        pass
+
+    return True
 
 
 def execute_strategy_with_trading_system(
@@ -283,6 +333,9 @@ def execute_strategy_with_trading_system(
                 # 2. 执行基础风控检查 (持仓限制、每日亏损等)
                 # 无论开仓还是平仓，都执行风控检查
                 if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
+                    if not _allow_real_open_order(executor, user_id, symbol, direction, offset, tqsdk_symbol, volume):
+                        continue
+
                     # 量化监控：信号触发至订单提交耗时
                     signal_to_order_start = time.time()
                     
@@ -295,6 +348,26 @@ def execute_strategy_with_trading_system(
                     )
                     
                     if order:
+                        status = str(getattr(order, "status", "") or "")
+                        last_msg = str(getattr(order, "last_msg", "") or "")
+                        try:
+                            volume_traded = float(getattr(order, "volume_traded", 0.0) or 0.0)
+                        except Exception:
+                            volume_traded = 0.0
+                        if status == "FINISHED" and volume_traded <= 0 and last_msg:
+                            logger.error(f"下单被拒绝: {symbol}, {last_msg}")
+                            if "资金不足" in last_msg:
+                                try:
+                                    from app.core.cache import cache
+                                    cache.set(
+                                        f"engine:cooldown:insufficient_funds:{user_id}:{tqsdk_symbol}",
+                                        {"reason": "insufficient_funds", "msg": last_msg},
+                                        expire=600,
+                                    )
+                                except Exception:
+                                    pass
+                            continue
+
                         order_submit_duration = (time.time() - signal_to_order_start) * 1000
                         logger.info(f"下单成功: {symbol}, {order.order_id}, 耗时: {order_submit_duration:.2f}ms (目标 < 500ms)")
                         
@@ -564,6 +637,9 @@ def execute_strategy_ma_fallback(
             
             # 2. 执行基础风控检查 (持仓限制、每日亏损等)
             if check_risk(account, position, tqsdk_symbol, volume, risk_config, symbol_risk_config):
+                if not _allow_real_open_order(executor, user_id, symbol, direction, offset, tqsdk_symbol, volume):
+                    return None
+
                 # 量化监控：信号触发至订单提交耗时
                 signal_to_order_start = time.time()
                 
@@ -575,6 +651,25 @@ def execute_strategy_ma_fallback(
                     price=current_price
                 )
                 if order:
+                    status = str(getattr(order, "status", "") or "")
+                    last_msg = str(getattr(order, "last_msg", "") or "")
+                    try:
+                        volume_traded = float(getattr(order, "volume_traded", 0.0) or 0.0)
+                    except Exception:
+                        volume_traded = 0.0
+                    if status == "FINISHED" and volume_traded <= 0 and last_msg:
+                        logger.error(f"下单被拒绝: {symbol}, {last_msg}")
+                        if "资金不足" in last_msg:
+                            try:
+                                from app.core.cache import cache
+                                cache.set(
+                                    f"engine:cooldown:insufficient_funds:{user_id}:{tqsdk_symbol}",
+                                    {"reason": "insufficient_funds", "msg": last_msg},
+                                    expire=600,
+                                )
+                            except Exception:
+                                pass
+                        return None
                     order_submit_duration = (time.time() - signal_to_order_start) * 1000
                     logger.info(f"下单成功: {symbol}, {order.order_id}, 耗时: {order_submit_duration:.2f}ms (目标 < 500ms)")
                     

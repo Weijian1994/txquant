@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Request, Query
 from sqlalchemy.orm import Session
 from typing import Optional
 from datetime import datetime, timedelta, timezone
-import pytz
+from zoneinfo import ZoneInfo
 
 from app.db import get_db
 from app.models.user import User
@@ -71,7 +71,7 @@ async def get_trading_records(
         logger.debug(f"Fetched {len(orders)} orders")
         
         # 检查订单是否过期（超过当日的未成交订单视为过期）
-        beijing_timezone = pytz.timezone('Asia/Shanghai')
+        beijing_timezone = ZoneInfo("Asia/Shanghai")
         today_start = datetime.now(beijing_timezone).replace(hour=0, minute=0, second=0, microsecond=0)
         
         # 构建响应数据
@@ -88,7 +88,7 @@ async def get_trading_records(
                 # 处理时区，确保 order.created_at 是带时区的
                 if order.created_at.tzinfo is None:
                     # 假设数据库中的时间是北京时区的本地时间
-                    order_time = beijing_timezone.localize(order.created_at)
+                    order_time = order.created_at.replace(tzinfo=beijing_timezone)
                 else:
                     # 如果已经带有时区，转换为北京时区
                     order_time = order.created_at.astimezone(beijing_timezone)

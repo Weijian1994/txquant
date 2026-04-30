@@ -210,6 +210,14 @@ class DataConsistencyService:
     def _sync_position_to_redis(self, position: Position):
         """同步持仓到Redis"""
         try:
+            try:
+                volume = float(getattr(position, "volume", 0.0) or 0.0)
+            except Exception:
+                volume = 0.0
+            if volume <= 0:
+                cache.hdel(f"data:{position.user_id}:positions", str(position.id))
+                return
+
             # 格式化时间
             formatted_created_at = None
             if position.created_at:
@@ -221,7 +229,7 @@ class DataConsistencyService:
             position_data = {
                 "symbol": position.symbol.split('.')[-1] if '.' in position.symbol else position.symbol,
                 "direction": position.direction if isinstance(position.direction, str) else ("long" if position.direction == 1 else "short"),
-                "volume": position.volume,
+                "volume": volume,
                 "entry_price": position.entry_price,
                 "current_price": position.current_price,
                 "unrealized_pnl": position.unrealized_pnl,

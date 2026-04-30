@@ -49,7 +49,35 @@ def test_engine_diagnostics_endpoint(client, token):
     assert "engine_running" in data
     assert "strategy" in data
     assert "symbols" in data
+    assert "real_trading_mode" in data
+    assert "trade_arm_next_signal_open" in data
     assert "notes" in data
+
+
+def test_engine_trade_arm_toggle(client, token):
+    r0 = client.get("/api/engine/trade-arm", headers={"Authorization": f"Bearer {token}"})
+    assert r0.status_code == 200
+    assert "armed" in r0.json()
+
+    r1 = client.post(
+        "/api/engine/trade-arm",
+        json={"armed": True, "password": "Admin123456!"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r1.status_code == 200
+    assert r1.json().get("armed") is True
+
+    r2 = client.get("/api/engine/trade-arm", headers={"Authorization": f"Bearer {token}"})
+    assert r2.status_code == 200
+    assert r2.json().get("armed") is True
+
+    r3 = client.post(
+        "/api/engine/trade-arm",
+        json={"armed": False, "password": "Admin123456!"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r3.status_code == 200
+    assert r3.json().get("armed") is False
 
 
 def test_put_strategies(client, token):

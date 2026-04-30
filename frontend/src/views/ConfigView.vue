@@ -297,15 +297,17 @@ function confirmAdd() {
       return
     }
     
-    // 验证期货合约月份格式（4位数字，如2605）
-    const monthMatch = code.match(/\d{4}$/)
-    if (monthMatch) {
-      const monthStr = monthMatch[0]
-      const month = parseInt(monthStr.substring(2, 4))
-      if (month < 1 || month > 12) {
-        showToast('期货合约月份格式不正确，月份应为1-12')
-        return
-      }
+    // 验证期货合约月份格式（支持 3 位或 4 位年月；末尾 2 位为月份）
+    const digitsMatch = code.match(/\d{3,4}$/)
+    if (!digitsMatch) {
+      showToast('期货合约代码格式不正确，应以3-4位数字结尾')
+      return
+    }
+    const digits = digitsMatch[0]
+    const month = parseInt(digits.substring(digits.length - 2))
+    if (month < 1 || month > 12) {
+      showToast('期货合约月份格式不正确，月份应为1-12')
+      return
     }
   }
   
