@@ -1,0 +1,12 @@
+# 排除不需要的文件和目录
+ssl/
+.git/
+.tqsdk/
+logs/
+uploads/
+backups/
+file_cache/
+*.db
+*.pyc
+__pycache__/
+.deps/

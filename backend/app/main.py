@@ -144,22 +144,15 @@ async def lifespan(app: FastAPI):
     setup_logging()
     logger.info("System starting...")
     
-    # 在生产/正式开发环境建议使用 Alembic 迁移，而非 create_all
-    # Base.metadata.create_all(bind=engine)
+    try:
+        import app.models
+        Base.metadata.create_all(bind=engine)
+    except Exception as e:
+        logger.error(f"Database init failed: {e}")
+        raise
     db = SessionLocal()
     try:
-        try:
-            first_user = db.query(User).first()
-        except Exception as e:
-            try:
-                from sqlalchemy.exc import OperationalError
-            except Exception:
-                OperationalError = None
-            if OperationalError and isinstance(e, OperationalError) and "no such table" in str(e):
-                Base.metadata.create_all(bind=engine)
-                first_user = db.query(User).first()
-            else:
-                raise
+        first_user = db.query(User).first()
 
         if first_user is None:
             username = (settings.initial_username or "admin").strip()
@@ -168,6 +161,28 @@ async def lifespan(app: FastAPI):
                 db.add(User(username=username, password_hash=get_password_hash(password)))
                 db.commit()
                 logger.info(f"Created initial user: {username}")
+                first_user = db.query(User).first()
+
+        try:
+            if first_user is not None:
+                from app.models.account import FutureAccount, FutureMode
+                from app.core.encrypt import encrypt_account_password
+
+                fa = db.query(FutureAccount).filter(FutureAccount.user_id == first_user.id).first()
+                if fa is None and settings.future_real_account_id and settings.future_real_password:
+                    future_company = (settings.tq_future_company or "").strip() or None
+                    db.add(
+                        FutureAccount(
+                            user_id=first_user.id,
+                            account_id=str(settings.future_real_account_id),
+                            password_encrypted=encrypt_account_password(str(settings.future_real_password)),
+                            future_company=future_company,
+                            mode=FutureMode.real,
+                        )
+                    )
+                    db.commit()
+        except Exception:
+            pass
     finally:
         db.close()
     
@@ -274,15 +289,13 @@ async def lifespan(app: FastAPI):
     else:
         logger.info("Test env: skip price service v2 init")
     
-    logger.info(f"Trading engine auto-start configuration: auto_start_trading_engine={settings.auto_start_trading_engine}, trading_enabled={settings.trading_enabled}, is_testing={is_testing}")
-    if settings.auto_start_trading_engine and settings.trading_enabled and not is_testing:
+    def _auto_start_trading_engine_sync():
         try:
             from executor.future_executor import get_executor
             from app.models.account import FutureAccount
-            
+
             executor = get_executor()
-            
-            # 尝试查找用户绑定的实盘账户
+
             db = SessionLocal()
             try:
                 future_account = db.query(FutureAccount).filter(FutureAccount.mode == "real").first()
@@ -293,7 +306,7 @@ async def lifespan(app: FastAPI):
                     except Exception:
                         aid_masked = "****"
                     logger.info(f"发现用户绑定的实盘账户: {aid_masked}, 期货公司: {future_account.future_company}")
-                    # 优先使用数据库中存储的加密密码进行解密
+
                     password = None
                     if future_account.password_encrypted:
                         try:
@@ -302,8 +315,7 @@ async def lifespan(app: FastAPI):
                             logger.info("成功从数据库解密实盘账户密码")
                         except Exception as e:
                             logger.warning(f"无法解密实盘账户密码: {e}")
-                    
-                    # 如果解密失败或没有密码，使用配置中的密码
+
                     if not password:
                         if settings.future_real_password:
                             password = settings.future_real_password
@@ -311,6 +323,7 @@ async def lifespan(app: FastAPI):
                         else:
                             logger.error("实盘密码缺失，跳过自动连接")
                             password = None
+
                     if password:
                         connected = executor.connect(
                             future_account.account_id,
@@ -340,6 +353,11 @@ async def lifespan(app: FastAPI):
                 db.close()
         except Exception as e:
             logger.error(f"Trading engine auto-start exception: {e}")
+
+    logger.info(f"Trading engine auto-start configuration: auto_start_trading_engine={settings.auto_start_trading_engine}, trading_enabled={settings.trading_enabled}, is_testing={is_testing}")
+    if settings.auto_start_trading_engine and settings.trading_enabled and not is_testing:
+        asyncio.create_task(asyncio.to_thread(_auto_start_trading_engine_sync))
+        logger.info("Trading engine auto-start scheduled in background")
     else:
         logger.info("Trading engine auto-start disabled by configuration")
     

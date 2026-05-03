@@ -13,7 +13,7 @@
     <div class="asset-row">
       <span class="asset-label">总资产</span>
       <transition name="fade" mode="out-in">
-        <span key="total" class="asset-value total-value">{{ showAsset ? formatMoney(totalAsset) : '***' }}</span>
+        <span key="total" class="asset-value total-value">{{ showAsset ? (dataStatus === 'ok' ? formatMoney(totalAsset) : '--') : '***' }}</span>
       </transition>
     </div>
     <div class="asset-row">
@@ -21,13 +21,16 @@
       <div class="asset-value-container">
         <div class="pnl-with-info">
           <transition name="fade" mode="out-in">
-            <span key="pnl" class="asset-value" :class="todayPnlClass">{{ showAsset ? todayPnlText : '***' }}</span>
+            <span key="pnl" class="asset-value" :class="todayPnlClass">{{ showAsset ? (dataStatus === 'ok' ? todayPnlText : '--') : '***' }}</span>
           </transition>
         </div>
-        <button v-if="showAsset" class="pnl-detail-btn" @click="showPnlDetail()" title="查看盈亏详情">
+        <button v-if="showAsset && dataStatus === 'ok'" class="pnl-detail-btn" @click="showPnlDetail()" title="查看盈亏详情">
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
         </button>
       </div>
+    </div>
+    <div v-if="showAsset && dataStatus !== 'ok'" class="asset-note">
+      {{ dataNote || '数据不可用：未连接实盘数据源' }}
     </div>
   </div>
 </template>
@@ -44,12 +47,16 @@ interface Props {
   floatingPnl?: number
   isTradingTime: boolean
   showAsset: boolean
+  dataStatus?: 'ok' | 'unavailable' | 'local'
+  dataNote?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   todayPnl: 0,
   realizedPnl: 0,
-  floatingPnl: 0
+  floatingPnl: 0,
+  dataStatus: 'ok',
+  dataNote: ''
 })
 
 const emit = defineEmits<{
@@ -70,6 +77,7 @@ const todayPnlText = computed(() => {
 })
 
 const todayPnlClass = computed(() => {
+  if (props.dataStatus !== 'ok') return 'profit-neutral'
   const n = props.todayPnl ?? 0
   return getPnlDisplay(n).class
 })
@@ -125,6 +133,13 @@ function showPnlDetail() {
 
 .asset-row:last-child {
   margin-bottom: 0;
+}
+
+.asset-note {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
 }
 
 .asset-label {

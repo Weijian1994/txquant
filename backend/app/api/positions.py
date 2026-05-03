@@ -7,6 +7,7 @@ from sqlalchemy import text
 from app.db import get_db
 from app.models.user import User
 from app.models.position import Position
+from app.models.account import FutureAccount
 from app.schemas.common import ApiResponse
 from app.core.deps import get_current_user
 from app.core.security import verify_password
@@ -44,11 +45,42 @@ class PositionsCloseRequest(BaseModel):
     order_id: Optional[str] = None # 支持基于订单ID平仓
 
 
+class PositionsReconcileClearRequest(BaseModel):
+    password: str
+
+
 @router.get("", response_model=ApiResponse)
 def get_positions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    desired_mode = "sim"
+    try:
+        fa = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+        if fa and getattr(fa, "mode", None):
+            desired_mode = fa.mode.value if hasattr(fa.mode, "value") else str(fa.mode)
+    except Exception:
+        desired_mode = "sim"
+
+    executor_connected = False
+    executor_is_real = False
+    if EXECUTOR_AVAILABLE:
+        try:
+            executor = get_future_executor()
+            if executor and getattr(executor, "connected", False):
+                executor_connected = True
+                executor_is_real = not getattr(executor, "is_sim", True)
+        except Exception:
+            executor_connected = False
+            executor_is_real = False
+
+    if desired_mode == "real" and ((not executor_connected) or (not executor_is_real)):
+        return ApiResponse(
+            code=0,
+            msg="success",
+            data=[],
+        )
+
     # 从数据库获取持仓
     db_positions = db.query(Position).filter(Position.user_id == user.id, Position.volume > 0).order_by(Position.updated_at.desc()).all()
     
@@ -61,36 +93,7 @@ def get_positions(
                 # 检查执行器是否连接，如果没有连接，尝试连接
                 if not executor.connected:
                     logger.info("执行器未连接，尝试连接...")
-                    # 首先从数据库获取用户的期货账户配置
-                    from app.models.account import FutureAccount, FutureMode
-                    from app.core.encrypt import decrypt_account_password
-                    future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
-                    from app.config import settings
-                    
-                    if future_account and future_account.mode == FutureMode.real:
-                        # 连接实盘账户
-                        logger.info(f"连接实盘账户: {future_account.account_id}")
-                        # 解密密码
-                        password = decrypt_account_password(future_account.password_encrypted)
-                        connected = executor.connect(
-                            account_id=future_account.account_id,
-                            password=password,
-                            is_sim=False,
-                            future_company=future_account.future_company
-                        )
-                    else:
-                        # 连接模拟账户
-                        logger.info("连接模拟账户")
-                        connected = executor.connect(
-                            account_id=settings.future_sim_account_id,
-                            password=settings.future_sim_password,
-                            is_sim=True
-                        )
-                    
-                    if not connected:
-                        logger.error("执行器连接失败")
-                    else:
-                        logger.info("执行器连接成功")
+                    logger.info("执行器未连接：本接口不阻塞等待连接（避免卡死/超时），将仅返回数据库持仓")
                 
                 # 获取持仓
                 if executor.connected:
@@ -324,6 +327,68 @@ def get_positions(
         })
     
     return ApiResponse(code=0, msg="success", data=data)
+
+
+@router.post("/reconcile/clear", response_model=ApiResponse)
+def reconcile_clear_positions(
+    body: PositionsReconcileClearRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not verify_password(body.password, user.password_hash):
+        return ApiResponse(code=1003, msg="密码错误", data=None)
+
+    desired_mode = "sim"
+    try:
+        fa = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+        if fa and getattr(fa, "mode", None):
+            desired_mode = fa.mode.value if hasattr(fa.mode, "value") else str(fa.mode)
+    except Exception:
+        desired_mode = "sim"
+
+    executor_connected = False
+    executor_is_real = False
+    if EXECUTOR_AVAILABLE:
+        try:
+            executor = get_future_executor()
+            if executor and getattr(executor, "connected", False):
+                executor_connected = True
+                executor_is_real = not getattr(executor, "is_sim", True)
+        except Exception:
+            executor_connected = False
+            executor_is_real = False
+
+    if desired_mode == "real" and executor_connected and executor_is_real:
+        return ApiResponse(code=1010, msg="实盘已连接，禁止清理本地持仓", data=None)
+
+    from datetime import datetime
+    from app.core.cache_utils import invalidate_cache_for_user, delete_cache
+
+    now = datetime.now()
+    q = db.query(Position).filter(Position.user_id == user.id, Position.volume > 0)
+    rows = q.all()
+    affected = 0
+    for r in rows:
+        r.volume = 0.0
+        if hasattr(r, "target_volume"):
+            r.target_volume = 0.0
+        if hasattr(r, "filled_percentage"):
+            r.filled_percentage = 100.0
+        if hasattr(r, "updated_at"):
+            r.updated_at = now
+        affected += 1
+    db.commit()
+
+    try:
+        invalidate_cache_for_user(user.id)
+        delete_cache("has_positions")
+        cache.delete(f"dashboard:data:{user.id}")
+    except Exception:
+        pass
+
+    log_operation(db, user.id, "reconcile_clear_positions", {"affected": affected}, get_client_ip(request))
+    return ApiResponse(code=0, msg="success", data={"affected": affected})
 
 
 @router.post("/close", response_model=ApiResponse)

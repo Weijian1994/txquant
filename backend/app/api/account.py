@@ -14,8 +14,40 @@ from app.core.encrypt import encrypt_account_password, decrypt_account_password
 from app.core.operation_log import get_client_ip, log_operation
 from app.core.cache import cache
 import logging
+import asyncio
+import threading
+import time
 
 logger = logging.getLogger(__name__)
+
+_CONNECT_THROTTLE_SECONDS = 30.0
+_last_connect_trigger_ts = 0.0
+_connect_trigger_lock = threading.Lock()
+
+
+def _maybe_trigger_future_connect(executor, *, account_id: str, password: str, is_sim: bool, future_company: str | None = None) -> bool:
+    global _last_connect_trigger_ts
+    if not account_id:
+        return False
+    now = time.time()
+    with _connect_trigger_lock:
+        if now - _last_connect_trigger_ts < _CONNECT_THROTTLE_SECONDS:
+            return False
+        _last_connect_trigger_ts = now
+
+    def _run():
+        try:
+            executor.connect(
+                account_id=account_id,
+                password=password,
+                is_sim=is_sim,
+                future_company=future_company,
+            )
+        except Exception as e:
+            logger.warning(f"后台连接执行器失败: {e}")
+
+    threading.Thread(target=_run, daemon=True).start()
+    return True
 
 # 延迟导入，避免启动时失败
 EXECUTOR_AVAILABLE = False
@@ -56,6 +88,20 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     tq_float_profit = 0.0
     tq_close_profit = 0.0
     use_tq_pnl = False  # 标记是否使用TQSdk的持仓盈亏
+
+    desired_mode = "sim"
+    try:
+        fa = db.query(FutureAccount).filter(FutureAccount.user_id == user.id).first()
+        if fa and getattr(fa, "mode", None):
+            desired_mode = fa.mode.value if hasattr(fa.mode, "value") else str(fa.mode)
+    except Exception:
+        desired_mode = "sim"
+
+    tqsdk_status = None
+    try:
+        tqsdk_status = cache.get("service:status:tqsdk")
+    except Exception:
+        tqsdk_status = None
     
     # 尝试从TQSDK获取账户余额
     if EXECUTOR_AVAILABLE and get_executor:
@@ -73,11 +119,12 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                     if settings.trading_enabled and future_account_real and future_account_real.account_id:
                         logger.info(f"连接实盘账户: {future_account_real.account_id}")
                         password = decrypt_account_password(future_account_real.password_encrypted) if future_account_real.password_encrypted else ""
-                        connected = executor.connect(
+                        triggered = _maybe_trigger_future_connect(
+                            executor,
                             account_id=future_account_real.account_id,
                             password=password,
                             is_sim=False,
-                            future_company=future_account_real.future_company
+                            future_company=future_account_real.future_company,
                         )
                     else:
                         if future_account_sim and future_account_sim.account_id and future_account_sim.password_encrypted:
@@ -87,20 +134,21 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                             password = settings.future_sim_password
                             account_id = settings.future_sim_account_id
                         logger.info("连接模拟账户")
-                        connected = executor.connect(
+                        triggered = _maybe_trigger_future_connect(
+                            executor,
                             account_id=account_id,
                             password=password,
-                            is_sim=True
+                            is_sim=True,
+                            future_company=None,
                         )
-                    
-                    if not connected:
-                        logger.error("执行器连接失败")
+                    if triggered:
+                        logger.info("执行器未连接：已在后台触发连接，本次请求返回降级数据")
                     else:
-                        logger.info("执行器连接成功")
+                        logger.info("执行器未连接：跳过后台触发连接（触发频率受限），本次请求返回降级数据")
                 
                 # 获取账户信息
                 if executor.connected:
-                    account = executor.get_account()
+                    account = await asyncio.to_thread(executor.get_account)
                     if account:
                         # 从TQSDK账户对象中获取静态余额
                         # 注意：不同TQSDK版本或账户类型可能使用不同字段名
@@ -155,45 +203,9 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         try:
             executor = get_executor()
             if executor:
-                # 检查执行器是否连接，如果没有连接，尝试连接
-                if not executor.connected:
-                    logger.info("执行器未连接，尝试连接...")
-                    # 首先从数据库获取用户的期货账户配置
-                    from app.config import settings
-
-                    future_account_real = db.query(FutureAccount).filter(FutureAccount.user_id == user.id, FutureAccount.mode == FutureMode.real).first()
-                    future_account_sim = db.query(FutureAccount).filter(FutureAccount.user_id == user.id, FutureAccount.mode == FutureMode.sim).first()
-                    if settings.trading_enabled and future_account_real and future_account_real.account_id:
-                        logger.info(f"连接实盘账户: {future_account_real.account_id}")
-                        password = decrypt_account_password(future_account_real.password_encrypted) if future_account_real.password_encrypted else ""
-                        connected = executor.connect(
-                            account_id=future_account_real.account_id,
-                            password=password,
-                            is_sim=False,
-                            future_company=future_account_real.future_company
-                        )
-                    else:
-                        if future_account_sim and future_account_sim.account_id and future_account_sim.password_encrypted:
-                            password = decrypt_account_password(future_account_sim.password_encrypted)
-                            account_id = future_account_sim.account_id
-                        else:
-                            password = settings.future_sim_password
-                            account_id = settings.future_sim_account_id
-                        logger.info("连接模拟账户")
-                        connected = executor.connect(
-                            account_id=account_id,
-                            password=password,
-                            is_sim=True
-                        )
-                    
-                    if not connected:
-                        logger.error("执行器连接失败")
-                    else:
-                        logger.info("执行器连接成功")
-                
                 # 获取持仓
                 if executor.connected:
-                    tq_positions = executor.get_positions()
+                    tq_positions = await asyncio.to_thread(executor.get_positions)
         except Exception as e:
             logger.warning(f"从TQSDK获取持仓失败: {e}")
     
@@ -414,23 +426,51 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 计算当日总盈亏
     total_today_pnl = effective_realized_pnl + total_floating_pnl_today
     
-    # 计算总资产
-    # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
-    # 实盘：直接使用static_balance（期货公司计算好的）
-    # 模拟盘：总资产 = 静态余额 + 浮动盈亏
-    is_real = False
+    executor_connected = False
+    executor_is_real = False
     if EXECUTOR_AVAILABLE and get_executor:
         try:
             executor = get_executor()
             if executor and executor.connected:
-                is_real = not executor.is_sim  # 实盘时is_sim为False
+                executor_connected = True
+                executor_is_real = not executor.is_sim
         except Exception:
-            pass
-    
-    if is_real:
+            executor_connected = False
+            executor_is_real = False
+
+    # 计算总资产
+    # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
+    # 实盘：直接使用static_balance（期货公司计算好的）
+    # 模拟盘：总资产 = 静态余额 + 浮动盈亏
+    if executor_is_real:
         total_asset = static_balance  # 实盘直接使用static_balance
     else:
         total_asset = static_balance + total_floating_pnl_today  # 模拟盘使用计算值
+
+    data_source = "tqsdk" if executor_connected else "local"
+    authoritative = bool(executor_connected and ((desired_mode != "real") or executor_is_real))
+
+    if desired_mode == "real" and ((not executor_connected) or (not executor_is_real)):
+        data = {
+            "total_asset": None,
+            "static_balance": None,
+            "today_pnl": None,
+            "realized_pnl": None,
+            "floating_pnl": None,
+            "risk_degree_sim": risk_degree_sim,
+            "risk_degree_real": risk_degree_real,
+            "is_trading_time": is_trading_time,
+            "desired_mode": desired_mode,
+            "executor_connected": executor_connected,
+            "executor_is_real": executor_is_real,
+            "tqsdk_status": tqsdk_status,
+            "data_source": "unavailable",
+            "authoritative": False,
+            "note": "实盘未连接：无法获取券商口径资产与持仓盈亏" if not executor_connected else "当前仅连接到模拟盘：无法获取实盘券商口径数据",
+        }
+        from app.core.cache_utils import set_cache
+        set_cache("account", data, user_id=user.id)
+        return ApiResponse(code=0, msg="success", data=data)
     
     data = {
         "total_asset": total_asset,  # 实盘=static_balance，模拟盘=static_balance+浮动盈亏
@@ -440,7 +480,13 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         "floating_pnl": total_floating_pnl_today,  # 今日浮动盈亏（持仓盈亏）
         "risk_degree_sim": risk_degree_sim,
         "risk_degree_real": risk_degree_real,
-        "is_trading_time": is_trading_time
+        "is_trading_time": is_trading_time,
+        "desired_mode": desired_mode,
+        "executor_connected": executor_connected,
+        "executor_is_real": executor_is_real,
+        "tqsdk_status": tqsdk_status,
+        "data_source": data_source,
+        "authoritative": authoritative,
     }
     
     # 缓存实时计算结果

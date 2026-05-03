@@ -48,6 +48,8 @@ export const useAccountStore = defineStore('account', () => {
   const todayPnl = ref(0)
   const realizedPnl = ref(0)
   const floatingPnl = ref(0)
+  const dataStatus = ref<'ok' | 'unavailable' | 'local' >('ok')
+  const dataNote = ref('')
   const isTradingTime = ref(false)
   const lastUpdateTs = ref(0)
   const positions = ref<PositionData[]>([])
@@ -534,11 +536,23 @@ export const useAccountStore = defineStore('account', () => {
     
     // 记录API最后更新时间，进入静默期
     lastApiUpdateTs.value = now
+
+    const desiredMode = summary?.desired_mode
+    const executorConnected = summary?.executor_connected
+    const apiDataSource = summary?.data_source
+    const unavailable = apiDataSource === 'unavailable' || (desiredMode === 'real' && executorConnected === false)
+    dataStatus.value = unavailable ? 'unavailable' : 'ok'
+    dataNote.value = typeof summary?.note === 'string' ? summary.note : ''
     
     // 总是使用API数据更新，确保页面刷新时能获取到最新数据
     // 不再依赖WebSocket连接状态，因为页面刷新时WebSocket会重新连接
     // 注意：后端返回的 total_asset 已经是正确的总资产（TQSDK的balance已包含浮动盈亏）
-    if (typeof summary.total_asset === 'number') {
+    if (unavailable) {
+      totalAsset.value = 0
+      todayPnl.value = 0
+      realizedPnl.value = 0
+      floatingPnl.value = 0
+    } else if (typeof summary.total_asset === 'number') {
       totalAsset.value = summary.total_asset
       dataCache.value.totalAsset = summary.total_asset
       console.log('AccountStore: Updated asset from API, total_asset:', summary.total_asset)
@@ -548,15 +562,15 @@ export const useAccountStore = defineStore('account', () => {
       dataCache.value.totalAsset = summary.static_balance
       console.log('AccountStore: Updated asset from API, static_balance:', summary.static_balance)
     }
-    if (typeof summary.today_pnl === 'number') {
+    if (!unavailable && typeof summary.today_pnl === 'number') {
       todayPnl.value = summary.today_pnl
       dataCache.value.todayPnl = summary.today_pnl
       console.log('AccountStore: Updated todayPnl to:', summary.today_pnl)
     }
-    if (typeof summary.realized_pnl === 'number') {
+    if (!unavailable && typeof summary.realized_pnl === 'number') {
       realizedPnl.value = summary.realized_pnl
     }
-    if (typeof summary.floating_pnl === 'number') {
+    if (!unavailable && typeof summary.floating_pnl === 'number') {
       floatingPnl.value = summary.floating_pnl
     }
     
@@ -582,6 +596,8 @@ export const useAccountStore = defineStore('account', () => {
     todayPnl,
     realizedPnl,
     floatingPnl,
+    dataStatus,
+    dataNote,
     isTradingTime,
     positions,
     wsStatus,

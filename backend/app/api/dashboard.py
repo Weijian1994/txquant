@@ -213,14 +213,50 @@ async def get_dashboard_data(
             positions_res = {"data": position_list}
         else:
             # 如果 Redis 缓存中没有数据，从数据库获取
-            positions_res = get_positions(db, user)
+            positions_res = await asyncio.to_thread(get_positions, db, user)
         
+        summary_data = summary_res.data if hasattr(summary_res, 'data') else summary_res.get('data')
+        future_data = future_res.data if hasattr(future_res, 'data') else future_res.get('data')
+        stock_data = stock_res.data if hasattr(stock_res, 'data') else stock_res.get('data')
+        strategies_data = strategies_res.data if hasattr(strategies_res, 'data') else strategies_res.get('data')
+        positions_payload = positions_res.data if hasattr(positions_res, 'data') else positions_res.get('data')
+
+        desired_mode = None
+        try:
+            desired_mode = (future_data or {}).get("mode") or (summary_data or {}).get("desired_mode")
+        except Exception:
+            desired_mode = None
+        executor_connected = bool((summary_data or {}).get("executor_connected")) if isinstance(summary_data, dict) else False
+        executor_is_real = bool((summary_data or {}).get("executor_is_real")) if isinstance(summary_data, dict) else False
+        if desired_mode == "real" and (not executor_is_real):
+            executor_connected = False
+
+        positions_source = "db"
+        try:
+            positions_source = "redis" if positions_data else "db"
+        except Exception:
+            positions_source = "db"
+
+        if desired_mode == "real" and not executor_connected:
+            positions_payload = []
+            positions_source = "unavailable"
+
         dashboard_data = {
-            "summary": summary_res.data if hasattr(summary_res, 'data') else summary_res.get('data'),
-            "future": future_res.data if hasattr(future_res, 'data') else future_res.get('data'),
-            "stock": stock_res.data if hasattr(stock_res, 'data') else stock_res.get('data'),
-            "strategies": strategies_res.data if hasattr(strategies_res, 'data') else strategies_res.get('data'),
-            "positions": positions_res.data if hasattr(positions_res, 'data') else positions_res.get('data')
+            "summary": summary_data,
+            "future": future_data,
+            "stock": stock_data,
+            "strategies": strategies_data,
+            "positions": positions_payload,
+            "meta": {
+                "desired_mode": desired_mode,
+                "executor_connected": executor_connected,
+                "executor_is_real": executor_is_real,
+                "tqsdk_status": (summary_data or {}).get("tqsdk_status") if isinstance(summary_data, dict) else None,
+                "data_source": (summary_data or {}).get("data_source") if isinstance(summary_data, dict) else None,
+                "authoritative": (summary_data or {}).get("authoritative") if isinstance(summary_data, dict) else None,
+                "positions_source": positions_source,
+                "note": (summary_data or {}).get("note") if isinstance(summary_data, dict) else None,
+            }
         }
         
         # 写入缓存

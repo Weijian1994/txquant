@@ -71,6 +71,10 @@ backend/vapid_keys.txt
 .env.development.local
 .env.test.local
 .env.production.local
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
 
 # SSL Certificates
 ssl/
@@ -83,8 +87,6 @@ deploy/nginx-temp.conf
 uploads/
 
 # Docker
-.dockerignore
-Dockerfile
 
 # Backend
 backend/txquant.db

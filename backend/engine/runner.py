@@ -26,8 +26,9 @@ sys.path.append(project_root)
 sys.path.append(backend_dir)
 
 # 确保使用正确的数据库配置
-db_path = os.path.join(backend_dir, 'txquant.db')
-os.environ['DATABASE_URL'] = f'sqlite:///{db_path}'
+if "DATABASE_URL" not in os.environ or not str(os.environ.get("DATABASE_URL") or "").strip():
+    db_path = os.path.join(backend_dir, 'txquant.db')
+    os.environ['DATABASE_URL'] = f'sqlite:///{db_path}'
 
 from app.db import get_db
 from app.config import settings
@@ -140,7 +141,9 @@ def _allow_real_open_order(
         return True
 
     try:
-        requires_arm = bool(getattr(settings, "real_trading_requires_arm", True))
+        from app.core.runtime_settings import real_trading_requires_arm
+
+        requires_arm = bool(real_trading_requires_arm())
     except Exception:
         requires_arm = True
 
@@ -917,7 +920,9 @@ def main():
                 
                 # 连接实盘期货账户（只在有策略需要执行时检查）
                 try:
-                    if settings.trading_enabled and (not future_executor_real.connected or not future_executor_real.is_healthy()):
+                    from app.core.runtime_settings import get_trading_enabled
+
+                    if get_trading_enabled() and (not future_executor_real.connected or not future_executor_real.is_healthy()):
                         future_account = db.query(FutureAccount).filter(FutureAccount.user_id == user_id, FutureAccount.mode == "real").first()
                         if future_account and future_account.account_id and future_account.future_company and future_account.password_encrypted:
                             logger.info("检测到实盘连接断开，尝试自动重连...")
@@ -978,7 +983,7 @@ def main():
                                     except Exception as e:
                                         logger.error(f"解密期货账户密码失败: {e}")
                                     is_sim = desired_mode != "real"
-                                    if (not is_sim) and (not settings.trading_enabled):
+                                    if (not is_sim) and (not get_trading_enabled()):
                                         logger.error("trading_enabled=false，跳过实盘连接")
                                     else:
                                         executor.connect(

@@ -702,6 +702,8 @@ function formatTime(date: Date) {
       :floating-pnl="floatingPnl"
       :is-trading-time="isTradingTime"
       :show-asset="showAsset"
+      :data-status="accountStore.dataStatus"
+      :data-note="accountStore.dataNote"
       @toggle-asset="toggleAssetVisibility"
     />
     <div class="card switch-row">

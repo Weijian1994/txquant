@@ -144,6 +144,7 @@ class Settings(BaseSettings):
     disable_proxy_for_tqsdk: bool = False
     tqsdk_connect_timeout_seconds: int = 30
     tqsdk_update_deadline_seconds: float = 0.5
+    tqsdk_td_url_override: str = ""
     price_service_mode: str = "sim"
 
 

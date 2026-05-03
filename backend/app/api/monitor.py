@@ -139,7 +139,10 @@ async def get_tqsdk_status(
     try:
         from app.config import settings
         from app.core.cache import cache
+        from app.core.runtime_settings import snapshot as runtime_snapshot
         from app.services.price_service_v2 import get_price_service_v2
+        import socket
+        import time
 
         tqsdk_status = None
         try:
@@ -165,19 +168,67 @@ async def get_tqsdk_status(
 
         ps = get_price_service_v2()
 
+        def _tcp_check(host: str, port: int, timeout: float = 2.0):
+            started = time.time()
+            try:
+                sock = socket.create_connection((host, port), timeout=timeout)
+                sock.close()
+                return {"ok": True, "cost_ms": int((time.time() - started) * 1000)}
+            except Exception as e:
+                return {"ok": False, "cost_ms": int((time.time() - started) * 1000), "error": str(e)[:120]}
+
+        td_url_override = str(getattr(settings, "tqsdk_td_url_override", "") or "").strip() or None
+        td_url = None
+        broker_id = str(getattr(settings, "tq_future_company", "") or "").strip()
+        cfg_fetch = None
+        try:
+            import json
+            from urllib.parse import quote
+            from urllib.request import urlopen, Request
+
+            cfg_url = f"https://files.shinnytech.com/{quote(broker_id)}.json" if broker_id else None
+            if cfg_url:
+                with urlopen(Request(cfg_url, headers={"User-Agent": "curl/8"}), timeout=5) as r:
+                    broker_list = json.loads(r.read())
+                td_url = (broker_list.get(broker_id) or {}).get("url")
+                cfg_fetch = {"ok": True, "url": cfg_url}
+        except Exception as e:
+            cfg_fetch = {"ok": False, "error": str(e)[:120]}
+
+        trade_ws = None
+        effective_td_url = td_url_override or td_url
+        if isinstance(effective_td_url, str) and "://" in effective_td_url:
+            hp = effective_td_url.split("://", 1)[1].split("/", 1)[0]
+            host = hp.split(":", 1)[0]
+            port = int(hp.split(":", 1)[1]) if ":" in hp else 443
+            trade_ws = _tcp_check(host, port)
+            trade_ws["td_url"] = effective_td_url
+
+        net = {
+            "market_https": _tcp_check("free-api.shinnytech.com", 443),
+            "broker_id": broker_id,
+            "broker_cfg": cfg_fetch,
+            "td_url_from_cfg": td_url,
+            "td_url_override": td_url_override,
+            "td_url_effective": effective_td_url,
+            "trade_ws": trade_ws,
+        }
+
         return ApiResponse(
             code=0,
             msg="success",
             data={
                 "tqsdk_status": tqsdk_status,
+                "network": net,
                 "settings": {
-                    "trading_enabled": bool(getattr(settings, "trading_enabled", False)),
+                    "trading_enabled": bool(runtime_snapshot().get("trading_enabled", getattr(settings, "trading_enabled", False))),
                     "auto_start_trading_engine": bool(getattr(settings, "auto_start_trading_engine", False)),
-                    "price_service_mode": str(getattr(settings, "price_service_mode", "auto") or "auto"),
+                    "price_service_mode": str(runtime_snapshot().get("price_service_mode", getattr(settings, "price_service_mode", "auto")) or "auto"),
                     "disable_proxy_for_tqsdk": bool(getattr(settings, "disable_proxy_for_tqsdk", False)),
                     "tqsdk_connect_timeout_seconds": int(getattr(settings, "tqsdk_connect_timeout_seconds", 30) or 30),
                     "tqsdk_update_deadline_seconds": float(getattr(settings, "tqsdk_update_deadline_seconds", 0.5) or 0.5),
                 },
+                "runtime_settings": runtime_snapshot(),
                 "price_service": {
                     "is_running": bool(getattr(ps, "is_running", False)),
                     "subscribed_count": len(getattr(ps, "subscribed_symbols", set()) or []),

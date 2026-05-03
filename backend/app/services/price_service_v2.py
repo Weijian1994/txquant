@@ -44,6 +44,8 @@ class PriceServiceV2:
         self._last_db_sync = 0
         self._db_sync_interval = 1.0  # 极大提升实时性：从30秒改为1秒同步一次
         self._has_positions = False
+        self._tqsdk_fail_count = 0
+        self._tqsdk_next_retry_at = 0.0
 
     @property
     def is_running(self) -> bool:
@@ -157,7 +159,7 @@ class PriceServiceV2:
                             logger.info("处理价格更新")
                             self._process_price_updates_sync()
                         except Exception as e:
-                            logger.error(f"TQSDK 等待更新失败: {e}")
+                            logger.warning(f"TQSDK 等待更新失败: {e}")
                     
                     # 优化休市期间的睡眠时间
                     from datetime import datetime, time as Time
@@ -185,10 +187,24 @@ class PriceServiceV2:
                 if not self._tqapi:
                     # 注意：_init_tqsdk_sync 内部有超时和重试逻辑，但依然可能阻塞几秒
                     logger.info("初始化 TQSDK")
-                    if not self._init_tqsdk_sync():
-                        logger.info("TQSDK 初始化失败，睡眠 5 秒")
-                        time.sleep(5)
+                    now_ts = time.time()
+                    if now_ts < self._tqsdk_next_retry_at:
+                        time.sleep(min(5, max(0.0, self._tqsdk_next_retry_at - now_ts)))
                         continue
+                    if not self._init_tqsdk_sync():
+                        self._tqsdk_fail_count = int(self._tqsdk_fail_count) + 1
+                        backoff = min(300, 5 * (2 ** min(self._tqsdk_fail_count, 6)))
+                        try:
+                            import random
+                            backoff = backoff + random.uniform(0.0, 1.0)
+                        except Exception:
+                            pass
+                        self._tqsdk_next_retry_at = time.time() + backoff
+                        logger.warning(f"TQSDK 初始化失败，将在 {int(backoff)} 秒后重试")
+                        time.sleep(min(5, backoff))
+                        continue
+                    self._tqsdk_fail_count = 0
+                    self._tqsdk_next_retry_at = 0.0
                 
                 # 更新订阅品种
                 logger.info("更新订阅品种")
@@ -205,7 +221,7 @@ class PriceServiceV2:
                         logger.info("处理价格更新")
                         self._process_price_updates_sync()
                 except Exception as e:
-                    logger.error(f"TQSDK 等待更新失败: {e}")
+                    logger.warning(f"TQSDK 等待更新失败: {e}")
                     # 尝试重新连接 TQSDK
                     logger.info("尝试重新连接 TQSDK...")
                     try:
@@ -214,7 +230,7 @@ class PriceServiceV2:
                         self._tqapi = None
                         self._init_tqsdk_sync()
                     except Exception as re_e:
-                        logger.error(f"TQSDK 重新连接失败: {re_e}")
+                        logger.warning(f"TQSDK 重新连接失败: {re_e}")
                     time.sleep(1)
                 
                 # 执行数据一致性检查
@@ -224,7 +240,7 @@ class PriceServiceV2:
                     logger.info("执行数据一致性检查")
                     consistency_service.check_data_consistency()
                 except Exception as e:
-                    logger.error(f"执行数据一致性检查失败: {e}")
+                    logger.warning(f"执行数据一致性检查失败: {e}")
                 
                 logger.info("价格服务 V2 线程循环结束")
 
@@ -266,7 +282,9 @@ class PriceServiceV2:
         try:
             from app.config import settings
 
-            mode = str(getattr(settings, "price_service_mode", "auto") or "auto").lower()
+            from app.core.runtime_settings import get_price_service_mode, get_tqsdk_td_url_override
+
+            mode = str(get_price_service_mode() or "auto").lower()
             tq_future_company = settings.tq_future_company
             tq_auth_username = settings.effective_tq_auth_username
             tq_auth_password = settings.effective_tq_auth_password
@@ -322,7 +340,8 @@ class PriceServiceV2:
                     from tqsdk import TqAccount, TqAuth, TqApi
 
                     logger.debug("正在创建 TqAccount 和 TqAuth")
-                    tq_account = TqAccount(tq_future_company, future_account_id, future_password)
+                    td_url_override = str(get_tqsdk_td_url_override() or "").strip() or None
+                    tq_account = TqAccount(tq_future_company, future_account_id, future_password, td_url=td_url_override)
                     tq_auth = TqAuth(tq_auth_username, tq_auth_password)
 
                     logger.debug("正在初始化 TqApi")
@@ -342,7 +361,7 @@ class PriceServiceV2:
                     cache.set("service:status:tqsdk", "connected", expire=30)
                     logger.info(f"TQSDK 实盘价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
                 except Exception as e:
-                    logger.error(f"TQSDK 实盘认证初始化失败: {e}")
+                    logger.warning(f"TQSDK 实盘认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
                         try:
@@ -377,7 +396,7 @@ class PriceServiceV2:
                     cache.set("service:status:tqsdk", "connected", expire=30)
                     logger.info(f"TQSDK 模拟价格服务初始化成功！耗时: {time.time() - start_time:.2f}s")
                 except Exception as e:
-                    logger.error(f"TQSDK 模拟认证初始化失败: {e}")
+                    logger.warning(f"TQSDK 模拟认证初始化失败: {e}")
                     cache.set("service:status:tqsdk", f"error: {str(e)[:50]}", expire=30)
                     if self._tqapi:
                         try:

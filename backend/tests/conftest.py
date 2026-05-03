@@ -25,6 +25,7 @@ from app.core.security import get_password_hash
 def setup_test_database():
     """测试会话开始前创建所有数据库表"""
     # 创建所有表
+    import app.models
     Base.metadata.create_all(bind=engine)
     yield
     # 测试会话结束后清理
