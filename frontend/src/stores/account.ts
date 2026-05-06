@@ -540,7 +540,10 @@ export const useAccountStore = defineStore('account', () => {
     const desiredMode = summary?.desired_mode
     const executorConnected = summary?.executor_connected
     const apiDataSource = summary?.data_source
-    const unavailable = apiDataSource === 'unavailable' || (desiredMode === 'real' && executorConnected === false)
+    // 当数据不可用或实盘模式未连接时，标记为不可用
+    // 注意：executorConnected可能为null，需要处理
+    const isRealModeDisconnected = desiredMode === 'real' && !executorConnected // 处理false或null/undefined
+    const unavailable = apiDataSource === 'unavailable' || isRealModeDisconnected
     dataStatus.value = unavailable ? 'unavailable' : 'ok'
     dataNote.value = typeof summary?.note === 'string' ? summary.note : ''
     

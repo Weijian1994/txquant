@@ -988,26 +988,36 @@ class PriceServiceV2:
                     
                     # 计算总资产
                     # 注意：TQSDK的balance/static_balance字段不包含浮动盈亏
-                    # 实盘：直接使用static_balance（期货公司计算好的）
+                    # 实盘：直接使用static_balance（期货公司计算好的），today_pnl由get_account_summary从TQSDK获取
                     # 模拟盘：总资产 = 静态余额 + 浮动盈亏
                     if is_real:
                         total_asset = static_balance  # 实盘直接使用static_balance
+                        # 实盘时不更新today_pnl，由get_account_summary从TQSDK获取
+                        account.total_asset = total_asset
+                        account.updated_at = datetime.now()
+                        # 缓存账户汇总（不包含today_pnl，由API层补充）
+                        from app.core.cache_utils import set_cache
+                        set_cache("account", {
+                            "total_asset": total_asset, 
+                            "static_balance": static_balance, 
+                            "realized_pnl": 0.0, 
+                            "floating_pnl": floating_pnl
+                        }, user_id=user_id)
                     else:
                         total_asset = static_balance + floating_pnl  # 模拟盘使用计算值
-                    
-                    realized_pnl = account.realized_pnl or 0.0
-                    account.today_pnl = realized_pnl + floating_pnl
-                    account.total_asset = total_asset
-                    account.updated_at = datetime.now()
-                    # 缓存账户汇总
-                    from app.core.cache_utils import set_cache
-                    set_cache("account", {
-                        "total_asset": total_asset, 
-                        "static_balance": static_balance, 
-                        "today_pnl": account.today_pnl, 
-                        "realized_pnl": realized_pnl, 
-                        "floating_pnl": floating_pnl
-                    }, user_id=user_id)
+                        realized_pnl = account.realized_pnl or 0.0
+                        account.today_pnl = realized_pnl + floating_pnl
+                        account.total_asset = total_asset
+                        account.updated_at = datetime.now()
+                        # 缓存账户汇总
+                        from app.core.cache_utils import set_cache
+                        set_cache("account", {
+                            "total_asset": total_asset, 
+                            "static_balance": static_balance, 
+                            "today_pnl": account.today_pnl, 
+                            "realized_pnl": realized_pnl, 
+                            "floating_pnl": floating_pnl
+                        }, user_id=user_id)
             
             # 批量更新持仓缓存 (Hash Set)
             for user_id, positions_data in user_positions.items():
