@@ -441,9 +441,12 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 确保已实现盈亏不会出现不合理的值
     effective_realized_pnl = max(effective_realized_pnl, 0.0) if effective_realized_pnl > 0 else effective_realized_pnl
     
-    # 计算当日总盈亏 = 已实现盈亏 + 浮动盈亏 - 今日开仓手续费
-    # 注意：当使用TQSDK数据时，total_floating_pnl_today是未扣除手续费的，所以需要额外扣除
-    total_today_pnl = effective_realized_pnl + total_floating_pnl_today - total_open_fee_today
+    # 计算当日总盈亏 = 已实现盈亏 + 浮动盈亏
+    # 注意：浮动盈亏已经扣除了开仓手续费，所以今日盈亏不需要再扣除
+    # 当使用TQSDK数据时，需要手动扣除开仓手续费给浮动盈亏
+    if use_tq_pnl:
+        total_floating_pnl_today = total_floating_pnl_today - total_open_fee_today
+    total_today_pnl = effective_realized_pnl + total_floating_pnl_today
     
     executor_connected = False
     executor_is_real = False
