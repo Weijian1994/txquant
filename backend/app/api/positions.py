@@ -264,11 +264,11 @@ def get_positions(
         else:
             item = merged_map[key]
             item["volume"] += volume
-            item["target_volume"] += volume
-            item["entry_price_sum"] += actual_entry_price * volume
+            item["target_volume"] = (item.get("target_volume") or 0) + volume
+            item["entry_price_sum"] += (actual_entry_price or 0.0) * volume
             item["unrealized_pnl"] += net_unrealized_pnl
             item["fee"] += open_fee
-            item["margin_sum"] += TradingRules.calculate_margin(tq_symbol, volume, actual_entry_price)
+            item["margin_sum"] += TradingRules.calculate_margin(tq_symbol, volume, actual_entry_price or 0.0)
 
     data = []
     for key, item in merged_map.items():
