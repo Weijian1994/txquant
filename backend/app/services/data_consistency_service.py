@@ -240,7 +240,7 @@ class DataConsistencyService:
             }
             
             cache.hset(f"data:{position.user_id}:positions", str(position.id), position_data)
-            cache.expire(f"data:{position.user_id}:positions", 60)
+            cache.expire(f"data:{position.user_id}:positions", 86400)
             logger.info(f"同步持仓到Redis: ID={position.id}, UserID={position.user_id}")
         except Exception as e:
             logger.error(f"同步持仓到Redis失败: {e}")

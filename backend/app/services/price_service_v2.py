@@ -1017,7 +1017,7 @@ class PriceServiceV2:
                     # 批量设置缓存
                     for pos_id, pos_data in positions_data.items():
                         cache.hset(f"data:{user_id}:positions", pos_id, pos_data)
-                    cache.expire(f"data:{user_id}:positions", 60)
+                    cache.expire(f"data:{user_id}:positions", 86400)
                     logger.debug(f"更新Redis持仓缓存: user_id={user_id}, positions_count={len(positions_data)}")
             
             db.commit()
