@@ -166,10 +166,12 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                         logger.info(f"TQSdk持仓盈亏: {tq_position_profit}, 浮动盈亏: {tq_float_profit}, 平仓盈亏: {tq_close_profit}")
                         
                         # 如果有TQSdk持仓盈亏，使用它但仍需扣除手续费；否则才用自己计算的
+                        # 注意：TQSDK刚连接时可能返回0，需要检查是否有实际持仓
                         if tq_position_profit != 0.0:
                             total_floating_pnl_today = tq_position_profit
                             use_tq_pnl = True
                         else:
+                            # TQSDK返回0，但如果数据库有持仓，使用自己计算的值
                             use_tq_pnl = False
         except Exception as e:
             logger.warning(f"从TQSDK获取账户余额失败: {e}")
