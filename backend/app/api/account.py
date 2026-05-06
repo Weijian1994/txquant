@@ -247,7 +247,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         
         net_unrealized_pnl = raw_pnl - open_fee
         total_floating_pnl_asset += net_unrealized_pnl
-        total_floating_pnl_today += net_unrealized_pnl
+        if not use_tq_pnl:
+            total_floating_pnl_today += net_unrealized_pnl
 
     if (not db_positions) and (not tq_positions) and cached_positions:
         def _valid_price(v):
@@ -287,7 +288,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             open_fee = TradingRules.calculate_fee(base_symbol, volume, cost_f, is_open=True)
             net_unrealized_pnl = raw_pnl - open_fee
             total_floating_pnl_asset += net_unrealized_pnl
-            total_floating_pnl_today += net_unrealized_pnl
+            if not use_tq_pnl:
+                total_floating_pnl_today += net_unrealized_pnl
     
     # 处理TQSDK持仓数据（仅在没有使用TQSdk持仓盈亏时计算）
     if tq_positions and not use_tq_pnl:
