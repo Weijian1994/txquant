@@ -88,6 +88,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     tq_float_profit = 0.0
     tq_close_profit = 0.0
     use_tq_pnl = False  # 标记是否使用TQSdk的持仓盈亏
+    total_open_fee_today = 0.0  # 今日开仓手续费累计
 
     desired_mode = "sim"
     try:
@@ -242,6 +243,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         
         # 计算开仓手续费 (基于名义价值)
         open_fee = TradingRules.calculate_fee(symbol, r.volume, actual_entry_price or 0.0, is_open=True)
+        total_open_fee_today += open_fee  # 累计今日开仓手续费
         
         # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
         raw_pnl = 0.0
@@ -293,6 +295,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             multiplier = TradingRules.get_multiplier(base_symbol)
             raw_pnl = (current_f - cost_f) * volume * multiplier if direction == "long" else (cost_f - current_f) * volume * multiplier
             open_fee = TradingRules.calculate_fee(base_symbol, volume, cost_f, is_open=True)
+            total_open_fee_today += open_fee  # 累计今日开仓手续费
             net_unrealized_pnl = raw_pnl - open_fee
             total_floating_pnl_asset += net_unrealized_pnl
             if not use_tq_pnl:
@@ -350,6 +353,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                     
                     # 计算开仓手续费 (基于名义价值)
                     open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                    total_open_fee_today += open_fee  # 累计今日开仓手续费
                     
                     # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
                     floating_pnl_for_asset = pnl - open_fee
@@ -399,6 +403,7 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                     
                     # 计算开仓手续费 (基于名义价值)
                     open_fee = TradingRules.calculate_fee(tq_symbol, volume, cost_f, is_open=True)
+                    total_open_fee_today += open_fee  # 累计今日开仓手续费
                     
                     # 浮动盈亏只扣除开仓手续费，不扣除平仓手续费
                     floating_pnl_for_asset = pnl - open_fee
@@ -436,8 +441,9 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     # 确保已实现盈亏不会出现不合理的值
     effective_realized_pnl = max(effective_realized_pnl, 0.0) if effective_realized_pnl > 0 else effective_realized_pnl
     
-    # 计算当日总盈亏
-    total_today_pnl = effective_realized_pnl + total_floating_pnl_today
+    # 计算当日总盈亏 = 已实现盈亏 + 浮动盈亏 - 今日开仓手续费
+    # 注意：当使用TQSDK数据时，total_floating_pnl_today是未扣除手续费的，所以需要额外扣除
+    total_today_pnl = effective_realized_pnl + total_floating_pnl_today - total_open_fee_today
     
     executor_connected = False
     executor_is_real = False
