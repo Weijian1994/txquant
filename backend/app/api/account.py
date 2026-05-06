@@ -165,10 +165,12 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
                         tq_close_profit = float(getattr(account, "close_profit", 0.0) or 0.0)
                         logger.info(f"TQSdk持仓盈亏: {tq_position_profit}, 浮动盈亏: {tq_float_profit}, 平仓盈亏: {tq_close_profit}")
                         
-                        # 如果有TQSdk持仓盈亏，直接使用；否则才用自己计算的
+                        # 如果有TQSdk持仓盈亏，使用它但仍需扣除手续费；否则才用自己计算的
                         if tq_position_profit != 0.0:
                             total_floating_pnl_today = tq_position_profit
                             use_tq_pnl = True
+                        else:
+                            use_tq_pnl = False
         except Exception as e:
             logger.warning(f"从TQSDK获取账户余额失败: {e}")
     
@@ -249,6 +251,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
         total_floating_pnl_asset += net_unrealized_pnl
         if not use_tq_pnl:
             total_floating_pnl_today += net_unrealized_pnl
+        else:
+            total_floating_pnl_today -= open_fee
 
     if (not db_positions) and (not tq_positions) and cached_positions:
         def _valid_price(v):
@@ -290,6 +294,8 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             total_floating_pnl_asset += net_unrealized_pnl
             if not use_tq_pnl:
                 total_floating_pnl_today += net_unrealized_pnl
+            else:
+                total_floating_pnl_today -= open_fee
     
     # 处理TQSDK持仓数据（仅在没有使用TQSdk持仓盈亏时计算）
     if tq_positions and not use_tq_pnl:
