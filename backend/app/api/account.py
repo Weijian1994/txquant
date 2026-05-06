@@ -451,12 +451,15 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
     authoritative = bool(executor_connected and ((desired_mode != "real") or executor_is_real))
 
     if desired_mode == "real" and ((not executor_connected) or (not executor_is_real)):
+        note = "实盘未连接：无法获取券商口径资产与持仓盈亏" if not executor_connected else "当前仅连接到模拟盘：显示的是模拟账户数据"
+        data_source = "tqsdk" if executor_connected else "local"
+        
         data = {
-            "total_asset": None,
-            "static_balance": None,
-            "today_pnl": None,
-            "realized_pnl": None,
-            "floating_pnl": None,
+            "total_asset": total_asset if executor_connected else None,
+            "static_balance": static_balance if executor_connected else None,
+            "today_pnl": total_today_pnl if executor_connected else None,
+            "realized_pnl": effective_realized_pnl if executor_connected else None,
+            "floating_pnl": total_floating_pnl_today if executor_connected else None,
             "risk_degree_sim": risk_degree_sim,
             "risk_degree_real": risk_degree_real,
             "is_trading_time": is_trading_time,
@@ -464,9 +467,9 @@ async def get_account_summary(db: Session = Depends(get_db), user: User = Depend
             "executor_connected": executor_connected,
             "executor_is_real": executor_is_real,
             "tqsdk_status": tqsdk_status,
-            "data_source": "unavailable",
+            "data_source": data_source,
             "authoritative": False,
-            "note": "实盘未连接：无法获取券商口径资产与持仓盈亏" if not executor_connected else "当前仅连接到模拟盘：无法获取实盘券商口径数据",
+            "note": note,
         }
         from app.core.cache_utils import set_cache
         set_cache("account", data, user_id=user.id)
