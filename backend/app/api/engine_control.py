@@ -10,6 +10,9 @@ import json
 
 router = APIRouter(prefix="/engine", tags=["engine"])
 
+# 创建一个新的router用于兼容旧路径
+router_control = APIRouter(prefix="/engine-control", tags=["engine"])
+
 _ARM_KEY_PREFIX = "engine:trade_arm_next_signal:"
 
 def _is_trade_arm_armed(value) -> bool:
@@ -652,3 +655,18 @@ def apply_go_live(
         pass
 
     return {"ok": True, "effective": rt.snapshot(), "readiness": readiness}
+
+
+# 兼容旧路径 /engine-control 的路由
+@router_control.get("/go-live")
+def go_live_compat(db: Session = Depends(get_db), authorization: str = Header(...)):
+    return get_go_live_readiness(db=db, authorization=authorization)
+
+
+@router_control.post("/go-live/apply")
+def go_live_apply_compat(
+    body: dict = Body(...),
+    db: Session = Depends(get_db),
+    authorization: str = Header(...),
+):
+    return apply_go_live(body=body, db=db, authorization=authorization)

@@ -534,6 +534,7 @@ except NameError:
 # 条件导入engine_control模块
 try:
     app.include_router(engine_control.router, prefix="/api")
+    app.include_router(engine_control.router_control, prefix="/api")
 except NameError:
     print("⚠️ 引擎控制模块未加载，跳过注册")
 
