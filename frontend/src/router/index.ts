@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router'
 import type { RouteMeta } from '../types'
+import { useUserStore } from '../stores/user'
 
 // 路由配置
 const routes: RouteRecordRaw[] = [
@@ -102,35 +103,29 @@ const router = createRouter({
 
 // 路由守卫
 router.beforeEach((to, from, next) => {
-  // 设置页面标题
   const title = (to.meta as RouteMeta).title
   if (title) {
     document.title = `${title} - 量化交易系统`
   }
   
-  // 检查认证状态
-  const token = localStorage.getItem('token')
-  const isAuthenticated = !!token
+  const userStore = useUserStore()
+  const isAuthenticated = userStore.isLoggedIn()
   
-  // 开发环境下，跳过登录验证
   if (import.meta.env.DEV) {
     next()
     return
   }
   
-  // 未认证用户访问需要认证的页面，重定向到登录页
   if ((to.meta as RouteMeta).requiresAuth === true && !isAuthenticated) {
     next({ path: '/login' })
     return
   }
   
-  // 已认证用户访问登录页或欢迎页，重定向到首页
   if ((to.path === '/login' || to.path === '/welcome') && isAuthenticated) {
     next({ path: '/home' })
     return
   }
   
-  // 继续导航
   next()
 })
 

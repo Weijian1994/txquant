@@ -256,33 +256,49 @@ export function useWebSocket(
       }
       
       ws.onerror = (error) => {
-        console.error('WebSocket 错误:', error)
-        // 检查是否为Too many connections错误
-        if (isTooManyConnectionsError(error)) {
-          console.warn('WebSocket 连接被服务器拒绝（连接数过多），增加重连延迟')
-          // 增加延迟到最大值，避免频繁重连
-          nextDelay = MAX_DELAY
-          status.value = 'disconnected'
-          onStatusChange?.('disconnected')
-          ws = null
-          stopHeartbeat()
-          isReconnecting = false
-          
-          // 尝试重连
-          if (reconnectTimer != null) return
-          if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-            reconnectAttempts++
-            console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms`)
-            reconnectTimer = setTimeout(() => {
-              reconnectTimer = null
-              connect()
-              nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
-            }, nextDelay)
+          console.error('WebSocket 错误:', error)
+          // 检查是否为认证错误（token过期）
+          if (error?.message?.includes('4001') || error?.message?.includes('token') || error?.message?.includes('auth')) {
+            console.warn('WebSocket 连接被拒绝，可能是token过期')
+            status.value = 'error'
+            onStatusChange?.('error')
+            ws = null
+            stopHeartbeat()
+            isReconnecting = false
+            
+            // 触发登录过期提示
+            const event = new CustomEvent('token-expired', { detail: { source: 'websocket' } })
+            window.dispatchEvent(event)
+            
+            return
           }
-          return
+          
+          // 检查是否为Too many connections错误
+          if (isTooManyConnectionsError(error)) {
+            console.warn('WebSocket 连接被服务器拒绝（连接数过多），增加重连延迟')
+            // 增加延迟到最大值，避免频繁重连
+            nextDelay = MAX_DELAY
+            status.value = 'disconnected'
+            onStatusChange?.('disconnected')
+            ws = null
+            stopHeartbeat()
+            isReconnecting = false
+            
+            // 尝试重连
+            if (reconnectTimer != null) return
+            if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+              reconnectAttempts++
+              console.log(`WebSocket 尝试重连 (${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS}), 延迟: ${nextDelay}ms`)
+              reconnectTimer = setTimeout(() => {
+                reconnectTimer = null
+                connect()
+                nextDelay = Math.min(nextDelay * 2, MAX_DELAY)
+              }, nextDelay)
+            }
+            return
+          }
+          handleError()
         }
-        handleError()
-      }
     } catch (error) {
       console.error('WebSocket 连接失败:', error)
       // 检查是否为Too many connections错误

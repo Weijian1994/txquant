@@ -4,6 +4,27 @@ import { login as apiLogin } from '../api/auth'
 
 const TOKEN_KEY = 'token'
 
+function decodeJwtToken(token: string): { exp?: number } | null {
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return null
+    
+    const payload = parts[1]
+    const decoded = atob(payload.replace(/-/g, '+').replace(/_/g, '/'))
+    return JSON.parse(decoded)
+  } catch {
+    return null
+  }
+}
+
+function isTokenExpired(token: string): boolean {
+  const payload = decodeJwtToken(token)
+  if (!payload || typeof payload.exp !== 'number') return true
+  
+  const currentTime = Date.now() / 1000
+  return payload.exp < currentTime
+}
+
 export const useUserStore = defineStore('user', () => {
   const token = ref<string | null>(localStorage.getItem(TOKEN_KEY))
   let loginPromise: Promise<boolean> | null = null
@@ -39,7 +60,15 @@ export const useUserStore = defineStore('user', () => {
     setToken(null)
   }
 
-  const isLoggedIn = () => !!token.value
+  function isTokenValid(): boolean {
+    if (!token.value) return false
+    return !isTokenExpired(token.value)
+  }
 
-  return { token, setToken, login, logout, isLoggedIn }
+  const isLoggedIn = () => {
+    if (!token.value) return false
+    return !isTokenExpired(token.value)
+  }
+
+  return { token, setToken, login, logout, isLoggedIn, isTokenValid }
 })
