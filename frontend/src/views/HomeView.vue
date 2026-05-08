@@ -117,6 +117,18 @@ watch(() => userStore.token, (newToken) => {
   }
 })
 
+// 监听WebSocket连接状态变化，连接成功后停止自动刷新定时器
+watch(() => accountStore.wsStatus, (newStatus) => {
+  if (newStatus === 'connected') {
+    console.log('WebSocket连接成功，停止自动刷新定时器')
+    stopAutoRefresh()
+  } else if (newStatus === 'disconnected' && isInitialized.value) {
+    // WebSocket断开连接后，重启自动刷新定时器（延迟5秒启动）
+    console.log('WebSocket断开连接，重启自动刷新定时器')
+    startAutoRefresh()
+  }
+})
+
 async function refreshPositions() {
   try {
     const r = await getPositions()
@@ -583,14 +595,18 @@ function startAutoRefresh() {
     clearInterval(refreshTimer)
   }
   
-  // 每2秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
-  refreshTimer = setInterval(() => {
-    // 只有在WebSocket连接失败且交易时间时才刷新，避免非交易时间的数据波动
-    if (wsStatus.value !== 'connected' && accountStore.isTradingTime) {
-      console.log('WebSocket连接失败，自动刷新数据')
-      initData()
-    }
-  }, 2000)
+  // 页面初始化后延迟5秒再启动自动刷新定时器，避免手动刷新页面时多次触发刷新
+  // 这样可以给WebSocket足够的时间建立连接，减少不必要的API请求
+  setTimeout(() => {
+    // 每2秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
+    refreshTimer = setInterval(() => {
+      // 只有在WebSocket连接失败且交易时间时才刷新，避免非交易时间的数据波动
+      if (wsStatus.value !== 'connected' && accountStore.isTradingTime) {
+        console.log('WebSocket连接失败，自动刷新数据')
+        initData()
+      }
+    }, 2000)
+  }, 5000)
 }
 
 function stopAutoRefresh() {
