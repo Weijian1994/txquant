@@ -575,14 +575,14 @@ function startAutoRefresh() {
     clearInterval(refreshTimer)
   }
   
-  // 每5秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
+  // 每2秒刷新一次数据，确保即使WebSocket连接失败也能获取最新数据
   refreshTimer = setInterval(() => {
     // 只有在WebSocket连接失败且交易时间时才刷新，避免非交易时间的数据波动
     if (wsStatus.value !== 'connected' && accountStore.isTradingTime) {
       console.log('WebSocket连接失败，自动刷新数据')
       initData()
     }
-  }, 5000)
+  }, 2000)
 }
 
 function stopAutoRefresh() {
