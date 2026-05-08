@@ -244,17 +244,25 @@ const positionData = computed(() => {
     const pnl = pos.unrealized_pnl
     const pnlPercent = pos.pnl_percent
     
-    // 格式化百分比
+    // 格式化盈亏百分比（相对于保证金）
     let pnlPercentText = '0.00%'
     if (typeof pnlPercent === 'number') {
       pnlPercentText = pnlPercent >= 0 ? `+${pnlPercent.toFixed(2)}%` : `${pnlPercent.toFixed(2)}%`
+    }
+
+    // 计算价格跌幅（与止损比例一致的口径）
+    let priceChangeText = '0.00%'
+    if (typeof pos.entry_price === 'number' && typeof pos.current_price === 'number' && pos.entry_price > 0) {
+      const priceChange = ((pos.current_price - pos.entry_price) / pos.entry_price) * 100
+      priceChangeText = priceChange >= 0 ? `+${priceChange.toFixed(2)}%` : `${priceChange.toFixed(2)}%`
     }
 
     return {
       ...pos,
       pnlText: typeof pnl === 'number' ? formatPL(pnl) : '',
       pnlClass: typeof pnl === 'number' ? (pnl >= 0 ? 'profit-positive' : 'profit-negative') : '',
-      pnlPercentText
+      pnlPercentText,
+      priceChangeText
     }
   })
 
@@ -782,7 +790,10 @@ function formatTime(date: Date) {
                     <div class="pl-amount" :class="pos.pnlClass">{{ showAsset ? formatPL(pos.unrealized_pnl ?? 0) : '***' }}</div>
                   </div>
                   <div class="pl-percent" :class="pos.pnlClass">
-                    盈亏 {{ showAsset ? pos.pnlPercentText : '***' }}
+                    <div>盈亏 {{ showAsset ? pos.pnlPercentText : '***' }}</div>
+                    <div class="price-change-text" :class="pos.pnlClass" style="font-size: 12px; opacity: 0.8;">
+                      {{ showAsset ? pos.priceChangeText : '***' }}
+                    </div>
                   </div>
                 </div>
                 <!-- 交割月提醒 -->
