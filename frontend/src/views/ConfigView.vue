@@ -616,37 +616,59 @@ watch([showPassword, showAddModal], (values) => {
                   <div class="risk-param-item">
                     <span class="risk-param-label">最大持仓</span>
                     <input
-                      type="number"
+                      type="text"
+                      inputmode="numeric"
                       class="risk-param-input"
                       :value="sym.risk?.max_position || 10"
-                      @input="(e) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { risk: { ...sym.risk, max_position: Number(e.target.value) } })"
-                      min="1"
-                      max="100"
+                      @input="(e) => {
+                        const value = e.target.value.trim();
+                        if (value === '') return;
+                        const num = Number(value);
+                        if (!isNaN(num) && num >= 1 && num <= 100) {
+                          strategyStore.updateSymbol(i + pageIndex * itemsPerPage, {
+                            risk: { ...sym.risk, max_position: num }
+                          });
+                        }
+                      }"
                     />
                     <span class="risk-param-unit">{{ sym.market === 'stock' ? '股' : '手' }}</span>
                   </div>
                   <div class="risk-param-item">
                     <span class="risk-param-label">止损(%)</span>
                     <input
-                      type="number"
+                      type="text"
+                      inputmode="decimal"
                       class="risk-param-input"
                       :value="sym.risk?.stop_loss || 2"
-                      @input="(e) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { risk: { ...sym.risk, stop_loss: Number(e.target.value) } })"
-                      min="0.1"
-                      max="50"
-                      step="0.1"
+                      @input="(e) => {
+                        const value = e.target.value.trim();
+                        if (value === '') return;
+                        const num = Number(value);
+                        if (!isNaN(num) && num >= 0.1 && num <= 50) {
+                          strategyStore.updateSymbol(i + pageIndex * itemsPerPage, {
+                            risk: { ...sym.risk, stop_loss: num }
+                          });
+                        }
+                      }"
                     />
                   </div>
                   <div class="risk-param-item">
                     <span class="risk-param-label">止盈(%)</span>
                     <input
-                      type="number"
+                      type="text"
+                      inputmode="decimal"
                       class="risk-param-input"
                       :value="sym.risk?.take_profit || 5"
-                      @input="(e) => strategyStore.updateSymbol(i + pageIndex * itemsPerPage, { risk: { ...sym.risk, take_profit: Number(e.target.value) } })"
-                      min="0.1"
-                      max="100"
-                      step="0.1"
+                      @input="(e) => {
+                        const value = e.target.value.trim();
+                        if (value === '') return;
+                        const num = Number(value);
+                        if (!isNaN(num) && num >= 0.1 && num <= 100) {
+                          strategyStore.updateSymbol(i + pageIndex * itemsPerPage, {
+                            risk: { ...sym.risk, take_profit: num }
+                          });
+                        }
+                      }"
                     />
                   </div>
                 </div>
@@ -775,10 +797,16 @@ watch([showPassword, showAddModal], (values) => {
         <span class="risk-label">股票最大持仓(手)</span>
         <input
           :value="riskConfig.max_position_stock"
-          @input="(e) => strategyStore.updateRisk({ max_position_stock: Number(e.target.value) })"
-          type="number"
-          min="1"
-          max="100"
+          @input="(e) => {
+            const value = e.target.value.trim();
+            if (value === '') return;
+            const num = Number(value);
+            if (!isNaN(num) && num >= 1 && num <= 100) {
+              strategyStore.updateRisk({ max_position_stock: num });
+            }
+          }"
+          type="text"
+          inputmode="numeric"
           class="risk-input"
           @focus="scrollToVisible"
         />
@@ -790,10 +818,16 @@ watch([showPassword, showAddModal], (values) => {
         <span class="risk-label">期货最大持仓(手)</span>
         <input
           :value="riskConfig.max_position_future"
-          @input="(e) => strategyStore.updateRisk({ max_position_future: Number(e.target.value) })"
-          type="number"
-          min="1"
-          max="100"
+          @input="(e) => {
+            const value = e.target.value.trim();
+            if (value === '') return;
+            const num = Number(value);
+            if (!isNaN(num) && num >= 1 && num <= 100) {
+              strategyStore.updateRisk({ max_position_future: num });
+            }
+          }"
+          type="text"
+          inputmode="numeric"
           class="risk-input"
           @focus="scrollToVisible"
         />
@@ -805,10 +839,16 @@ watch([showPassword, showAddModal], (values) => {
         <span class="risk-label">每日亏损限额(元)</span>
         <input
           :value="riskConfig.daily_loss_limit"
-          @input="(e) => strategyStore.updateRisk({ daily_loss_limit: Number(e.target.value) })"
-          type="number"
-          min="0"
-          step="100"
+          @input="(e) => {
+            const value = e.target.value.trim();
+            if (value === '') return;
+            const num = Number(value);
+            if (!isNaN(num) && num >= 0) {
+              strategyStore.updateRisk({ daily_loss_limit: num });
+            }
+          }"
+          type="text"
+          inputmode="numeric"
           class="risk-input"
           @focus="scrollToVisible"
         />
