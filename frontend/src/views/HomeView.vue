@@ -791,9 +791,6 @@ function formatTime(date: Date) {
                   </div>
                   <div class="pl-percent" :class="pos.pnlClass">
                     <div>跌幅 {{ showAsset ? pos.priceChangeText : '***' }}</div>
-                    <div style="font-size: 12px; opacity: 0.8;">
-                      盈亏 {{ showAsset ? pos.pnlPercentText : '***' }}
-                    </div>
                   </div>
                 </div>
                 <!-- 交割月提醒 -->
