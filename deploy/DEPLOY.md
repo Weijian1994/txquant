@@ -71,6 +71,33 @@ curl -sk https://localhost/health
 - HTTP 自动重定向到 HTTPS
 - WebSocket 支持路径：`/ws`
 
+## 快速部署脚本（推荐）
+
+新增 `deploy/deploy.sh` 脚本，提供一键部署功能：
+
+```bash
+cd /home/ubuntu/txquant/deploy
+
+# 常规部署（保留缓存，快速构建）
+./deploy.sh
+
+# 清理旧镜像后部署
+./deploy.sh --clean
+
+# 清理构建缓存后部署（解决缓存问题）
+./deploy.sh --no-cache
+
+# 清理所有（彻底清理后重新构建）
+./deploy.sh --clean --no-cache
+```
+
+**脚本功能**：
+- 自动停止并删除旧容器
+- 可选清理旧镜像（`--clean`）
+- 可选清理构建缓存（`--no-cache`）
+- 自动构建并启动新容器
+- 等待容器启动后执行健康检查
+
 ## 日常运维
 
 ### 重启服务
@@ -147,6 +174,41 @@ docker-compose -f deploy/docker-compose.yml up -d --build --force-recreate
 - 前端：https://txquant.xyz
 - API 文档：https://txquant.xyz/docs
 - 健康检查：https://txquant.xyz/health
+
+## 维护指南
+
+### 定期清理 Docker 资源
+
+建议每月执行一次清理，释放磁盘空间：
+
+```bash
+# 清理所有未使用的资源（镜像、容器、网络、卷）
+docker system prune -a -f
+
+# 清理构建缓存
+docker builder prune -f
+```
+
+### 监控磁盘空间
+
+```bash
+# 查看 Docker 占用空间
+docker system df
+
+# 查看具体容器/镜像大小
+docker ps -s
+docker images
+```
+
+### 备份策略
+
+```bash
+# 备份数据库卷
+docker run --rm -v txquant-data:/data -v $(pwd):/backup alpine tar czf /backup/txquant-data-$(date +%Y%m%d).tar.gz /data
+
+# 备份 SSL 证书
+cp -r /home/ubuntu/txquant/ssl /home/ubuntu/txquant/ssl-backup-$(date +%Y%m%d)
+```
 
 ## 默认登录凭据
 
