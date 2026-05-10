@@ -15,6 +15,12 @@ class TestTradingRules:
         assert TradingRules.format_tqsdk_symbol("rb2605") == "SHFE.rb2605"
         assert TradingRules.format_tqsdk_symbol("FG2609") == "CZCE.FG609"
         assert TradingRules.format_tqsdk_symbol("ur2609") == "CZCE.UR609"
+        # 测试3位年份格式（TQSDK返回格式）
+        assert TradingRules.format_tqsdk_symbol("UR609") == "CZCE.UR609"
+        assert TradingRules.format_tqsdk_symbol("ur609") == "CZCE.UR609"
+        # 测试TQSDK完整格式
+        assert TradingRules.format_tqsdk_symbol("CZCE.UR609") == "CZCE.UR609"
+        assert TradingRules.format_tqsdk_symbol("SHFE.rb2605") == "SHFE.rb2605"
 
     def test_get_multiplier(self):
         """测试获取乘数"""
