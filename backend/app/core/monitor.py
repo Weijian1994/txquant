@@ -30,7 +30,7 @@ class SystemMonitor:
             "api_error_rate": 0.1,  # API错误率阈值
             "api_response_time": 1500,  # API响应时间阈值（毫秒）
             "cpu_usage": 85,  # CPU使用率阈值
-            "memory_usage": 85,  # 内存使用率阈值
+            "memory_usage": 95,  # 内存使用率阈值
             "disk_usage": 85,  # 磁盘使用率阈值
             "trade_execution_error": 0.1,  # 交易执行错误率阈值
             "websocket_connections": 100,  # WebSocket连接数阈值

@@ -113,7 +113,7 @@ class Settings(BaseSettings):
     alert_retention_days: int = 1  # 告警保留天数
     max_alert_count: int = 100  # 最大告警数量
     alert_cpu_usage: float = 80.0  # CPU使用率告警阈值
-    alert_memory_usage: float = 80.0  # 内存使用率告警阈值
+    alert_memory_usage: float = 95.0  # 内存使用率告警阈值
     alert_disk_usage: float = 80.0  # 磁盘使用率告警阈值
     alert_api_error_rate: float = 0.1  # API错误率告警阈值
     alert_api_response_time: int = 1000  # API响应时间告警阈值（毫秒）

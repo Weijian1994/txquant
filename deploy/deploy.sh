@@ -52,7 +52,8 @@ fi
 # 构建并启动新容器
 echo -e "\n${GREEN}4/5. 构建并启动容器...${NC}"
 if [ "$NO_CACHE" = true ]; then
-    docker compose up -d --build --no-cache
+    docker compose build --no-cache
+    docker compose up -d
 else
     docker compose up -d --build
 fi
