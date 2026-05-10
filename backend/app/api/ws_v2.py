@@ -36,7 +36,7 @@ DATA_UPDATE_INTERVAL_AFTER_MARKET = 15  # 收盘后更新频率：15秒更新一
 
 # 系统负载阈值
 CPU_LOAD_THRESHOLD = 80.0  # CPU负载阈值（百分比）
-MEMORY_LOAD_THRESHOLD = 95.0  # 内存负载阈值（百分比）
+MEMORY_LOAD_THRESHOLD = 85.0  # 内存负载阈值（百分比）
 
 # 动态连接数调整
 MIN_CONNECTIONS_PER_USER = 2  # 每用户最小连接数
