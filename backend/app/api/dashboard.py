@@ -76,7 +76,19 @@ async def get_dashboard_data(
             for pos_id, pos_data in positions_data.items():
                 logger.info(f"处理持仓 {pos_id}: {pos_data}")
                 if isinstance(pos_data, dict):
-                    symbol = pos_data.get("symbol", "")
+                    symbol = pos_data.get("symbol", "").lower()
+                    # 对于CZCE品种，将3位年份格式(如 ur609)转换为4位年份格式(如 ur2609)
+                    import re
+                    match = re.match(r'^([a-zA-Z]+)(\d{3})$', symbol.split('.')[-1])
+                    if match:
+                        prefix = match.group(1)
+                        year_digits = match.group(2)
+                        exchange = TradingRules.get_exchange_prefix(symbol)
+                        if exchange == 'CZCE':
+                            month = int(year_digits[-2:])
+                            if 1 <= month <= 12:
+                                year = '2' + year_digits[0]
+                                symbol = f"{prefix}{year}{year_digits[-2:]}"
                     entry_price = pos_data.get("entry_price", 0)
                     volume = pos_data.get("volume", 0)
                     direction_raw = pos_data.get("direction", "long")
@@ -85,8 +97,23 @@ async def get_dashboard_data(
                     created_at_str = pos_data.get("created_at")
                     
                     # 唯一键：品种 + 方向 + 模式
-                    # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
-                    symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                    # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)，统一转为小写以保持一致性
+                    # 对于CZCE品种，将3位年份格式(如 ur609)转换为4位年份格式(如 ur2609)
+                    symbol_code = (symbol.split('.')[-1] if '.' in symbol else symbol).lower()
+                    import re
+                    # 检测3位年份格式（如 ur609）并转换为4位年份格式（如 ur2609）
+                    match = re.match(r'^([a-zA-Z]+)(\d{3})$', symbol_code)
+                    if match:
+                        prefix = match.group(1)
+                        year_digits = match.group(2)
+                        # 判断交易所，CZCE品种需要转换
+                        exchange = TradingRules.get_exchange_prefix(symbol_code)
+                        if exchange == 'CZCE':
+                            # 将3位年份转换为4位（假设是20xx年）
+                            month = int(year_digits[-2:])
+                            if 1 <= month <= 12:
+                                year = '2' + year_digits[0]
+                                symbol_code = f"{prefix}{year}{year_digits[-2:]}"
                     key = f"{symbol_code}_{direction}_{mode}"
                     
                     # 从PriceServiceV2获取最新价格，兼容多种格式

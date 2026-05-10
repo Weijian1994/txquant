@@ -378,8 +378,20 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
         if tq_positions:
             logger.debug("使用TQSDK实际持仓数据")
             for symbol, pos in tq_positions.items():
-                # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
-                tq_symbol = symbol.split('.')[1] if '.' in symbol else symbol
+                # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)，统一转为小写以保持一致性
+                tq_symbol = (symbol.split('.')[1] if '.' in symbol else symbol).lower()
+                # 对于CZCE品种，将3位年份格式(如 ur609)转换为4位年份格式(如 ur2609)
+                import re
+                match = re.match(r'^([a-zA-Z]+)(\d{3})$', tq_symbol)
+                if match:
+                    prefix = match.group(1)
+                    year_digits = match.group(2)
+                    exchange = TradingRules.get_exchange_prefix(tq_symbol)
+                    if exchange == 'CZCE':
+                        month = int(year_digits[-2:])
+                        if 1 <= month <= 12:
+                            year = '2' + year_digits[0]
+                            tq_symbol = f"{prefix}{year}{year_digits[-2:]}"
                 
                 # 处理多头持仓
                 pos_long = getattr(pos, 'pos_long', 0)
@@ -578,7 +590,19 @@ async def get_user_data_from_cache(user_id: int) -> tuple:
                     
                     # 唯一键：品种 + 方向 + 模式
                     # 处理 symbol 格式 (SHFE.rb2605 -> rb2605)
-                    symbol_code = symbol.split('.')[-1] if '.' in symbol else symbol
+                    symbol_code = (symbol.split('.')[-1] if '.' in symbol else symbol).lower()
+                    # 对于CZCE品种，将3位年份格式(如 ur609)转换为4位年份格式(如 ur2609)
+                    import re
+                    match = re.match(r'^([a-zA-Z]+)(\d{3})$', symbol_code)
+                    if match:
+                        prefix = match.group(1)
+                        year_digits = match.group(2)
+                        exchange = TradingRules.get_exchange_prefix(symbol_code)
+                        if exchange == 'CZCE':
+                            month = int(year_digits[-2:])
+                            if 1 <= month <= 12:
+                                year = '2' + year_digits[0]
+                                symbol_code = f"{prefix}{year}{year_digits[-2:]}"
                     key = f"{symbol_code}_{direction}_{mode}"
                     
                     # 从预取的 price_map 获取最新价格

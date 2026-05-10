@@ -113,8 +113,20 @@ def get_positions(
 
     for r in rows:
         r_symbol = r.symbol or ""
-        # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
-        symbol = r_symbol.split('.')[-1] if '.' in r_symbol else r_symbol
+        # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)，统一转为小写以保持一致性
+        symbol = (r_symbol.split('.')[-1] if '.' in r_symbol else r_symbol).lower()
+        # 对于CZCE品种，将3位年份格式(如 ur609)转换为4位年份格式(如 ur2609)
+        import re
+        match = re.match(r'^([a-zA-Z]+)(\d{3})$', symbol)
+        if match:
+            prefix = match.group(1)
+            year_digits = match.group(2)
+            exchange = TradingRules.get_exchange_prefix(symbol)
+            if exchange == 'CZCE':
+                month = int(year_digits[-2:])
+                if 1 <= month <= 12:
+                    year = '2' + year_digits[0]
+                    symbol = f"{prefix}{year}{year_digits[-2:]}"
         # 统一方向字符串
         direction = r.direction.value if hasattr(r.direction, 'value') else str(r.direction)
         if direction not in ['long', 'short']:
@@ -180,8 +192,20 @@ def get_positions(
 
     # 处理TQSDK持仓
     for symbol, pos in tq_positions.items():
-        # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)
-        tq_symbol = symbol.split('.')[-1] if '.' in symbol else symbol
+        # 提取品种代码 (处理 SHFE.rb2605 -> rb2605)，统一转为小写以保持一致性
+        tq_symbol = (symbol.split('.')[-1] if '.' in symbol else symbol).lower()
+        # 对于CZCE品种，将3位年份格式(如 ur609)转换为4位年份格式(如 ur2609)
+        import re
+        match = re.match(r'^([a-zA-Z]+)(\d{3})$', tq_symbol)
+        if match:
+            prefix = match.group(1)
+            year_digits = match.group(2)
+            exchange = TradingRules.get_exchange_prefix(tq_symbol)
+            if exchange == 'CZCE':
+                month = int(year_digits[-2:])
+                if 1 <= month <= 12:
+                    year = '2' + year_digits[0]
+                    tq_symbol = f"{prefix}{year}{year_digits[-2:]}"
         # 统一方向字符串
         # 处理TQSDK的Entity对象
         if hasattr(pos, 'direction'):
