@@ -121,7 +121,7 @@ async def get_dashboard_data(
                     price2 = price_service.get_price(symbol_code)
                     price3 = pos_data.get("current_price")
                     current_price = price1 or price2 or price3
-                    logger.info(f"获取ag2608价格: symbol={symbol}, symbol_code={symbol_code}, price1={price1}, price2={price2}, price3={price3}, current_price={current_price}")
+                    logger.info(f"获取价格: symbol={symbol}, symbol_code={symbol_code}, price1={price1}, price2={price2}, price3={price3}, current_price={current_price}")
                     
                     # 判断资产类型
                     is_stock = False
@@ -189,17 +189,30 @@ async def get_dashboard_data(
                             "margin_sum": TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
                         }
                     else:
-                        item = merged_map[key]
-                        item["volume"] += volume
-                        item["entry_price_sum"] += entry_price * volume
-                        item["unrealized_pnl"] += net_unrealized_pnl
-                        item["fee"] += open_fee
-                        item["merged_ids"].append(pos_id)
-                        item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
-                        if is_today_open:
-                            item["is_today"] = True # 如果有多个持仓且其中一个是今天开的，整体标记为包含今日仓
-                        if created_at and (not item["created_at"] or created_at < item["created_at"]):
-                            item["created_at"] = created_at
+                        # 防止重复计算：如果已存在相同品种、方向、模式的持仓，检查是否是重复数据
+                        # 当发现重复（volume相同且entry_price相近），使用最新数据而不是累加
+                        existing_item = merged_map[key]
+                        if volume == existing_item["volume"] and abs(entry_price - (existing_item["entry_price_sum"] / existing_item["volume"]) if existing_item["volume"] > 0 else 0) < 1.0:
+                            # 这可能是重复数据，使用最新数据更新
+                            existing_item["current_price"] = current_price
+                            existing_item["unrealized_pnl"] = net_unrealized_pnl
+                            existing_item["fee"] = open_fee
+                            existing_item["created_at"] = created_at
+                            existing_item["is_today"] = is_today_open if is_today_open else existing_item.get("is_today", False)
+                            existing_item["merged_ids"].append(pos_id)
+                            existing_item["margin_sum"] = TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
+                        else:
+                            # 真正的不同持仓，进行累加合并
+                            existing_item["volume"] += volume
+                            existing_item["entry_price_sum"] += entry_price * volume
+                            existing_item["unrealized_pnl"] += net_unrealized_pnl
+                            existing_item["fee"] += open_fee
+                            existing_item["merged_ids"].append(pos_id)
+                            existing_item["margin_sum"] += TradingRules.calculate_margin(symbol_code, volume, cost_price or 0.0)
+                            if is_today_open:
+                                existing_item["is_today"] = True
+                            if created_at and (not existing_item["created_at"] or created_at < existing_item["created_at"]):
+                                existing_item["created_at"] = created_at
             
             position_list = []
             for key, item in merged_map.items():

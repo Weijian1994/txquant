@@ -606,7 +606,12 @@ def close_positions(
                     
                     # 考虑滑点，调整平仓价格
                     from app.services.trading_rules import TradingRules
-                    slippage = TradingRules.get_slippage(symbol, current_price)
+                    try:
+                        slippage = TradingRules.get_slippage(symbol, current_price)
+                    except Exception as e:
+                        # 如果获取滑点失败，使用默认值作为fallback
+                        logger.warning(f"获取滑点失败，使用默认值: {e}")
+                        slippage = 1.0  # 默认滑点1个tick
                     # 平多头用卖价（减滑点），平空头用买价（加滑点）
                     adjusted_price = current_price - slippage if direction == "SELL" else current_price + slippage
                     logger.info(f"原始价格: {current_price}, 滑点: {slippage}, 调整后价格: {adjusted_price}")

@@ -15,10 +15,11 @@ if "sqlite" in settings.database_url:
             "timeout": 30  # SQLite 等待锁释放的时间
         },
         poolclass=QueuePool,
-        pool_size=5,
-        max_overflow=10,
-        pool_timeout=30,
+        pool_size=10,
+        max_overflow=20,
+        pool_timeout=60,
         pool_pre_ping=True,  # 连接前检查连接是否有效
+        pool_recycle=3600,  # 1小时后回收连接，避免连接超时
         echo=False  # 生产环境关闭 SQL 日志
     )
 
