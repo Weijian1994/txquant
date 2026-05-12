@@ -12,14 +12,14 @@ if "sqlite" in settings.database_url:
         settings.database_url,
         connect_args={
             "check_same_thread": False,
-            "timeout": 30  # SQLite 等待锁释放的时间
+            "timeout": 60  # SQLite 等待锁释放的时间，增加到60秒
         },
         poolclass=QueuePool,
-        pool_size=10,
-        max_overflow=20,
-        pool_timeout=60,
+        pool_size=20,  # 增加连接池大小
+        max_overflow=50,  # 增加溢出连接数
+        pool_timeout=120,  # 增加超时时间
         pool_pre_ping=True,  # 连接前检查连接是否有效
-        pool_recycle=3600,  # 1小时后回收连接，避免连接超时
+        pool_recycle=600,  # 10分钟后回收连接，更频繁回收避免连接问题
         echo=False  # 生产环境关闭 SQL 日志
     )
 

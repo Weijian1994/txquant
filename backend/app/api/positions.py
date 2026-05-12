@@ -627,10 +627,11 @@ def close_positions(
                 close_volume = min(close_volume, volume)
                 
                 # 执行平仓订单
-                logger.info(f"执行平仓交易: symbol={symbol}, direction={direction}, volume={close_volume}, price={adjusted_price}, order_id={body.order_id}")
+                logger.info(f"[平仓开始] symbol={symbol}, direction={direction}, volume={close_volume}, price={adjusted_price}, order_id={body.order_id}, user_id={user.id}")
                 try:
                     if body.order_id:
                         # 基于订单ID平仓
+                        logger.info(f"[平仓方式] 基于订单ID: {body.order_id}")
                         order = future_executor.close_order(
                             order_id=body.order_id,
                             volume=close_volume,
@@ -639,6 +640,7 @@ def close_positions(
                         )
                     else:
                         # 常规平仓
+                        logger.info(f"[平仓方式] 常规平仓")
                         order = future_executor.place_order(
                             symbol=tqsdk_symbol,
                             direction=direction,
@@ -648,11 +650,11 @@ def close_positions(
                         )
                     
                     if order:
-                        logger.info(f"平仓订单下单成功: {order.order_id}")
+                        logger.info(f"[平仓成功] order_id={order.order_id}, symbol={symbol}, volume={close_volume}, price={adjusted_price}")
                         
                         # 同步到数据库
                         future_executor.sync_to_db(db)
-                        logger.info("数据库同步完成")
+                        logger.info(f"[数据同步] 数据库同步完成，symbol={symbol}")
                         
                         # 清除所有与持仓相关的缓存
                         from app.core.cache_utils import get_cache_key
@@ -672,12 +674,12 @@ def close_positions(
                         # 记录操作日志
                         log_operation(db, user.id, "close_positions", {"symbols": body.symbols, "results": [{"symbol": symbol, "success": True, "message": "平仓成功"}]}, get_client_ip(request))
                     else:
-                        logger.error("平仓订单下单失败: 未返回订单对象")
+                        logger.error(f"[平仓失败] 未返回订单对象，symbol={symbol}, user_id={user.id}")
                         results.append({"symbol": symbol, "success": False, "message": "平仓订单下单失败"})
                 except Exception as e:
-                    logger.error(f"执行平仓订单失败: {e}")
+                    logger.error(f"[平仓异常] symbol={symbol}, error={e}, user_id={user.id}")
                     import traceback
-                    logger.error(traceback.format_exc())
+                    logger.error(f"[异常详情] {traceback.format_exc()}")
                     results.append({"symbol": symbol, "success": False, "message": f"执行平仓订单失败: {str(e)}"})
             elif has_db_position:
                 try:

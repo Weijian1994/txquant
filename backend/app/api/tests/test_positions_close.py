@@ -57,17 +57,18 @@ class TestPositionsClose(unittest.TestCase):
         with patch("app.api.positions.cache", cache_stub):
             with patch("engine.runner.format_tqsdk_symbol", return_value="SHFE.rb2605"):
                 with patch("app.api.positions.verify_password", return_value=True):
-                    with patch("app.api.positions.get_future_executor") as mock_get_executor:
-                        ex = Mock()
-                        ex.connected = True
-                        ex.get_positions.return_value = {}
-                        mock_get_executor.return_value = ex
+                    with patch("app.services.trading_rules.TradingRules.is_trading_time", return_value=True):
+                        with patch("app.api.positions.get_future_executor") as mock_get_executor:
+                            ex = Mock()
+                            ex.connected = True
+                            ex.get_positions.return_value = {}
+                            mock_get_executor.return_value = ex
 
-                        r = client.post(
-                            "/api/positions/close",
-                            headers={"Authorization": "Bearer test_token"},
-                            json={"symbols": ["rb2605"], "password": "test123"},
-                        )
+                            r = client.post(
+                                "/api/positions/close",
+                                headers={"Authorization": "Bearer test_token"},
+                                json={"symbols": ["rb2605"], "password": "test123"},
+                            )
 
         self.assertEqual(r.status_code, 200)
         body = r.json()
@@ -83,28 +84,29 @@ class TestPositionsClose(unittest.TestCase):
         with patch("app.api.positions.cache", cache_stub):
             with patch("engine.runner.format_tqsdk_symbol", return_value="SHFE.rb2605"):
                 with patch("app.api.positions.verify_password", return_value=True):
-                    with patch("app.api.positions.get_future_executor") as mock_get_executor:
-                        ex = Mock()
-                        ex.connected = True
+                    with patch("app.services.trading_rules.TradingRules.is_trading_time", return_value=True):
+                        with patch("app.api.positions.get_future_executor") as mock_get_executor:
+                            ex = Mock()
+                            ex.connected = True
 
-                        pos = Mock()
-                        pos.pos_long = 1
-                        pos.pos_short = 0
-                        pos.last_price = 4000.0
-                        ex.get_positions.return_value = {"SHFE.rb2605": pos}
+                            pos = Mock()
+                            pos.pos_long = 1
+                            pos.pos_short = 0
+                            pos.last_price = 4000.0
+                            ex.get_positions.return_value = {"SHFE.rb2605": pos}
 
-                        ex.api = None
-                        order = Mock()
-                        order.order_id = "oid"
-                        ex.place_order.return_value = order
-                        ex.sync_to_db.return_value = None
-                        mock_get_executor.return_value = ex
+                            ex.api = None
+                            order = Mock()
+                            order.order_id = "oid"
+                            ex.place_order.return_value = order
+                            ex.sync_to_db.return_value = None
+                            mock_get_executor.return_value = ex
 
-                        r = client.post(
-                            "/api/positions/close",
-                            headers={"Authorization": "Bearer test_token"},
-                            json={"symbols": ["rb2605"], "password": "test123"},
-                        )
+                            r = client.post(
+                                "/api/positions/close",
+                                headers={"Authorization": "Bearer test_token"},
+                                json={"symbols": ["rb2605"], "password": "test123"},
+                            )
 
         self.assertEqual(r.status_code, 200)
         body = r.json()

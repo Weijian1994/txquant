@@ -913,9 +913,9 @@ async def websocket_endpoint(websocket: WebSocket):
     # 保持连接
     try:
         while True:
-            # 接收消息，不设置超时，避免因心跳超时导致连接断开
+            # 设置接收超时，支持心跳检测
             try:
-                message = await websocket.receive_text()
+                message = await asyncio.wait_for(websocket.receive_text(), timeout=30.0)
                 
                 # 处理心跳
                 try:
@@ -924,8 +924,23 @@ async def websocket_endpoint(websocket: WebSocket):
                         await websocket.send_json({"type": "pong"})
                 except json.JSONDecodeError:
                     pass
-            except Exception:
-                # 处理接收消息的异常
+            except asyncio.TimeoutError:
+                # 发送心跳检测
+                try:
+                    await websocket.send_json({"type": "ping"})
+                    # 等待pong响应
+                    response = await asyncio.wait_for(websocket.receive_text(), timeout=5.0)
+                    try:
+                        data = json.loads(response)
+                        if data.get("type") != "pong":
+                            logger.warning(f"用户 {user_id} 心跳响应异常")
+                    except json.JSONDecodeError:
+                        logger.warning(f"用户 {user_id} 心跳响应格式错误")
+                except asyncio.TimeoutError:
+                    logger.warning(f"用户 {user_id} 心跳超时，断开连接")
+                    break
+            except Exception as e:
+                logger.debug(f"用户 {user_id} 连接异常: {e}")
                 break
     except WebSocketDisconnect:
         logger.debug(f"用户 {user_id} 断开连接")

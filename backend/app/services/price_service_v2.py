@@ -473,10 +473,11 @@ class PriceServiceV2:
                                     syms = configured_syms
                                     logger.info(f"无持仓，使用策略配置的品种进行行情订阅: {syms}")
                 
-                # 如果仍然没有品种，使用一个默认品种
+                # 如果仍然没有品种，使用主力连续合约（永不过期）
                 if not syms:
-                    syms = ["ag2612"]  # 使用更晚到期的合约
-                    logger.info("无持仓且无策略配置，使用默认品种进行行情订阅")
+                    # 使用主力连续合约 KQ.m@SHFE.ag，自动跟踪当前主力，不会过期
+                    syms = ["KQ.m@SHFE.ag"]  # 白银主力连续合约
+                    logger.info("无持仓且无策略配置，使用主力连续合约进行行情订阅")
                 
                 set_cache("position_symbols", syms)
                 return set(syms)
@@ -484,8 +485,12 @@ class PriceServiceV2:
                 db.close()
         except Exception as e:
             logger.error(f"获取订阅品种失败: {e}")
-            # 异常时只返回一个默认品种，减少资源占用
-            return {"ag2612"}
+            # 异常时优先使用缓存，缓存为空时使用主力连续合约
+            cached_symbols = get_cache("position_symbols")
+            if cached_symbols:
+                return set(cached_symbols)
+            # 缓存也为空时，使用主力连续合约，永不过期
+            return {"KQ.m@SHFE.ag"}  # 白银主力连续合约
 
     def _is_market_open(self) -> bool:
         """判断当前是否处于交易时间"""
